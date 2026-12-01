@@ -4,17 +4,15 @@
 //   人物・武器を替えると、大廳に立つ人物も替わる（onShow）
 import { L } from './labels.js';
 import { ruby, rubyIn } from './ruby.js';
-import { CHARACTERS, LOADOUTS, WEAPONS, SHIELDS, PLANNED, MODES, MAPS, ARMS, MUTATIONS, PHASES } from '../game/data.js';
+import { CHARACTERS, MODES, MAPS, ARMS, MUTATIONS, PHASES, HERO_ARMS, heroArm } from '../game/data.js';
 import { resolveLoadout } from '../game/match.js';
 import { createCodex } from './codex.js';
 import { LESSONS, LESSON_ORDER } from '../game/tutorial.js';
 import { ICONS } from './icons.js';
 import { takeResume } from '../core/resume.js';
 
-// 武器を選ぶ枠：右手（主の武器）・左手（楯）・持替（弓兵の近接武器）
+// 武器の枠：右手（主の武器）・左手（楯）・持替（天翔弓聖の近接武器）・護符（天啓聖者）。2026-12-01 から英雄ごとに専用の 1 つ（選ばない）
 const SLOTS = [['main', L.main], ['shield', L.shield], ['side', L.side]];
-const nameOf = (slot, id) => (slot === 'shield' ? SHIELDS[id]?.name : WEAPONS[id]?.name ?? PLANNED[id]) || id;
-const plannedOf = (slot, id) => (slot === 'shield' ? !SHIELDS[id] || SHIELDS[id].planned : !WEAPONS[id]);
 const eraOf = (char) => CHARACTERS[char].era ?? 'medieval';
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -98,7 +96,9 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
   const who = document.getElementById('hall-who');
   function renderWho() {
     const lo = loadouts[pick.char];
-    const gear = [lo.main && nameOf('main', lo.main), lo.shield && nameOf('shield', lo.shield), lo.side && nameOf('side', lo.side)].filter(Boolean);
+    // 英雄専用の武器の名前（「蒼牙」など）
+    const gear = ['main', 'shield', 'side'].filter((slot) => lo[slot]).map((slot) => heroArm(pick.char, slot, lo[slot]).name);
+    if (HERO_ARMS[pick.char]?.talisman) gear.push(HERO_ARMS[pick.char].talisman.name);
     who.innerHTML = `<b>${ruby(CHARACTERS[pick.char].name)}</b><span>${gear.map(ruby).join('・')}</span>`;
   }
 
@@ -143,14 +143,15 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
   const charPanes = [['char-select', 'char-desc', 'loadout'], ['tchar-select', 'tchar-desc', 'tloadout']]
     .map(([l, d, o]) => ({ list: document.getElementById(l), desc: document.getElementById(d), lo: document.getElementById(o) }))
     .filter((c) => c.list && c.desc && c.lo);
+  // 武器は英雄専用の 1 つ（2026-12-01。利用者の指示：選ぶのはやめる）：名前と種類を出すだけ（押せない）
   const loadoutHtml = () => {
-    const lo = LOADOUTS[pick.char], cur = loadouts[pick.char];
-    return SLOTS.filter(([slot]) => lo[slot]?.length).map(([slot, label]) => `<div class="lo-row" role="group" aria-label="${label}">
+    const cur = loadouts[pick.char];
+    const rows = SLOTS.filter(([slot]) => cur[slot]).map(([slot, label]) => [label, heroArm(pick.char, slot, cur[slot])]);
+    const t = HERO_ARMS[pick.char]?.talisman;
+    if (t) rows.push([t.kind, { name: t.name, kind: t.kind }]);
+    return rows.map(([label, a]) => `<div class="lo-row" role="group" aria-label="${label}">
       <span class="lo-label">${label}</span>
-      <div class="lo-opts">${lo[slot].map((id) => {
-        const off = plannedOf(slot, id);
-        return `<button type="button" class="lo-btn${cur[slot] === id ? ' sel' : ''}" data-slot="${slot}" data-id="${id}" aria-pressed="${cur[slot] === id}"${off ? ' disabled' : ''}>${nameOf(slot, id)}${off ? `<small>${L.planned}</small>` : ''}</button>`;
-      }).join('')}</div>
+      <div class="lo-opts"><span class="lo-btn sel lo-fixed">${a.name}<small>${a.kind}</small></span></div>
     </div>`).join('');
   };
   const renderLoadout = () => {
@@ -165,13 +166,6 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
     renderLoadout();
   };
   for (const c of charPanes) {
-    c.lo.addEventListener('click', (e) => {
-      const b = e.target.closest('.lo-btn');
-      if (!b || b.disabled) return;
-      loadouts[pick.char][b.dataset.slot] = b.dataset.id;
-      renderLoadout();
-      show();
-    });
     for (const [id, ch] of Object.entries(CHARACTERS)) {
       const b = document.createElement('button');
       b.type = 'button';
