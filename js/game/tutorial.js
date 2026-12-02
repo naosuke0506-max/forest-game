@@ -168,13 +168,13 @@ export const LESSONS = {
       place(bots[0], me, 3, 0); place(bots[1], me, 4.5, 25); place(bots[2], me, 5, -25);
     },
     steps: [
-      { text: '操ボタン（PC は B）で技を出す（祓魔僧は、神罰雷などの攻める奇跡を当てる）', done: (S) => S.controls >= 1 || S.holyMarks >= 1 },
+      { text: '操ボタン（PC は B）で技を出す（天啓聖者は、神罰雷などの攻める奇跡を当てる）', done: (S) => S.controls >= 1 || S.holyMarks >= 1 },
       { text: '待ち時間が明けたら、もう一度出す', done: (S) => S.controls >= 2 || S.holyMarks >= 2 },
     ],
   },
   shield: {
-    name: '防禦', char: 'shield', desc: '楯で攻撃を受け止め、楯擊で返す（楯劍騎士）',
-    bots: [{ char: 'sword', role: 'attacker', loadout: { main: 'longsword' } }],
+    name: '防禦', char: 'shield', desc: '楯で攻撃を受け止め、楯擊で返す（蒼溟聖騎）',
+    bots: [{ char: 'sword', role: 'attacker' }],   // 紫電劍聖（雙劍）。前は長劍を持たせた（2026-12-01 から武器は英雄ごとに 1 つ）
     setup({ me, bots }) { place(bots[0], me, 8, 0); },   // 8 m 前（まっすぐ 5 m 歩いてもぶつからない）
     steps: [
       { text: '左手ボタン（防禦。PC は K）を押したまま、敵の攻撃を楯で 3 回受ける', done: (S) => S.guarded >= 3 },
@@ -183,7 +183,7 @@ export const LESSONS = {
   },
   // 奇跡（2026-11-17。利用者の指示：祓魔僧の奇跡）：試合では刻の褒美で覚えるが、教練では初めから 4 つ覚えている
   miracle: {
-    name: '奇跡', char: 'cleric', desc: '左手の護符で奇跡を唱える。替ボタンで唱える奇跡を替える（祓魔僧）',
+    name: '奇跡', char: 'cleric', desc: '左手の護符で奇跡を唱える。替ボタンで唱える奇跡を替える（天啓聖者）',
     bots: [{ char: 'polearm', role: 'dummy' }],
     setup({ me, bots }) {
       me.miracle = { owned: [], sel: 0, cool: {} };   // 試合では初めから全部の奇跡を使えるが、教練では 4 つ（替える順番を手順に合わせる）
@@ -200,7 +200,7 @@ export const LESSONS = {
   },
   // 奇跡・攻（2026-11-17。奇跡の 2 回目）：天光柱・聖火彈・神罰雷で、離れた案山子を攻める
   miracleStrike: {
-    name: '奇跡・攻', char: 'cleric', desc: '天光柱・聖火彈・神罰雷で、離れた敵を攻める（祓魔僧）',
+    name: '奇跡・攻', char: 'cleric', desc: '天光柱・聖火彈・神罰雷で、離れた敵を攻める（天啓聖者）',
     bots: [{ char: 'polearm', role: 'dummy' }, { char: 'shield', role: 'dummy' }, { char: 'blunt', role: 'dummy' }],
     setup({ me, bots, isFree, insideHouse, heightAt, spawn }) {
       me.miracle = { owned: [], sel: 0, cool: {} };   // 教練では攻める奇跡の 3 つだけ

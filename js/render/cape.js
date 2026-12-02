@@ -1,0 +1,237 @@
+// 英雄のマント（揺れもの。2026-12-01。利用者が Tripo で作ったマントを、tools/characters/build_cape.py で体に合わせて骨の鎖を入れた物）。
+//   マントの首の輪と肩は、キャラの背骨の骨（Spine02）にくっついて動く。下は骨の鎖を、重さと揺れで動かす（Verlet）。
+//   鎖の点は、体の筒（腰〜胸・胸〜首・太もも・すね・上腕。太さは build_cape.py が体の形から測った）の外へ押し出すので、体にめり込みにくい。
+//   動いている体の「休みの形」（背骨に付いたままの形）へも少し引き戻して、形が崩れすぎないようにする。
+//   遠く（SIM.far m より先）のマントは揺らさず、休みの形のまま背骨に付ける（軽くするため）。
+//   重さ：マント 1 枚＝描画命令 1（影を落とすともう 1）・約 4000 三角形・質感の画像 1024
+import * as pc from 'playcanvas';
+import { BUILD } from '../version.js';
+
+const cache = new Map();
+/** マントの模型と情報を読み込む（無いキャラは null） */
+export function loadCape(app, id) {
+  if (!cache.has(id)) {
+    const glb = new Promise((resolve) => {
+      const asset = new pc.Asset(`cape-${id}`, 'container', { url: `assets/capes/${id}.glb?v=${BUILD}` });
+      asset.once('load', () => resolve(asset));
+      asset.once('error', (err) => { console.warn(`マントの模型 ${id}:`, err); resolve(null); });
+      app.assets.add(asset);
+      app.assets.load(asset);
+    });
+    const meta = fetch(`assets/capes/${id}.json?v=${BUILD}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    cache.set(id, Promise.all([glb, meta]).then(([asset, meta]) => (asset && meta ? { asset, meta } : null)));
+  }
+  return cache.get(id);
+}
+
+// 揺れの数（マントの json の sim で上書きできる）
+const SIM = {
+  gravity: 9.8,     // 重さ（m/秒²）
+  damping: 0.10,    // 1 歩ごとに、体に対する揺れを弱める割合（体と一緒に進む分は弱めない）
+  air: 0.02,        // 1 歩ごとに、空気に押されて遅れる割合（走る 4.5 m/秒で、真下から 30° ほど後ろへなびく。
+                    //   前は揺れと一緒に弱めていて、走ると肩の高さまで吹き上がった）
+  stiff: 0.06,      // 休みの形へ引き戻す強さ（1 歩ごと）
+  iterations: 3,    // つなぎと押し出しを繰り返す回数
+  margin: 0.035,    // 体の筒の外へ、さらに空ける（m）
+  far: 40,          // これより遠いマントは揺らさない（m）
+  step: 1 / 60,     // 1 歩の長さ（秒）
+};
+
+const _m = new pc.Mat4(), _m2 = new pc.Mat4(), _q = new pc.Quat(), _q2 = new pc.Quat(), _v = new pc.Vec3(), _v2 = new pc.Vec3(), _v3 = new pc.Vec3();
+const _a = new pc.Vec3(), _b = new pc.Vec3();
+
+/**
+ * @param {pc.Entity} body キャラの模型（instantiateRenderEntity した物。大きさ・向きを付けた所）
+ * @param {{asset, meta}} cape loadCape の返り
+ * @param {number} scale キャラの模型の縮尺（character の meta.scale）
+ * @returns {{ entity, update(dt, camPos), reset(), setVisible(v), materials }}
+ */
+export function createCape(body, cape, scale) {
+  const { asset, meta } = cape;
+  const S = { ...SIM, ...(meta.sim || {}) };
+  const ent = asset.resource.instantiateRenderEntity({ castShadows: true, receiveShadows: true });
+  body.addChild(ent);
+  const materials = [];
+  let capeMi = null;
+  for (const r of ent.findComponents('render')) {
+    for (const mi of r.meshInstances) {
+      const m = mi.material.clone();
+      m.cull = pc.CULLFACE_NONE;   // 布の裏も見える
+      m.update();
+      mi.material = m;
+      materials.push(m);
+      if (mi.skinInstance) capeMi = mi;
+    }
+  }
+  const skinOf = (root) => {
+    for (const r of root.findComponents('render')) for (const mi of r.meshInstances) if (mi.skinInstance) return mi.skinInstance.skin;
+    return null;
+  };
+  const capeSkin = capeMi?.skinInstance?.skin, bodySkin = skinOf(body);
+  const anchorBone = ent.findByName('cape_anchor'), spine = body.findByName(meta.anchor || 'Spine02');
+  if (!capeSkin || !bodySkin || !anchorBone || !spine) {
+    console.warn('マント：骨が見つからない');
+    return { entity: ent, update() {}, reset() {}, setVisible(v) { ent.enabled = v; }, materials };
+  }
+  // 休みの姿勢（模型の空間）：骨の行列 ＝ 逆の結び付けの行列の逆
+  const bind = (skin, name) => {
+    const i = skin.boneNames.indexOf(name);
+    return i < 0 ? null : new pc.Mat4().copy(skin.inverseBindPose[i]).invert();
+  };
+  const bSpine = bind(bodySkin, spine.name), bAnchor = bind(capeSkin, 'cape_anchor');
+  // 背骨 → マントの首の根もと（背骨の空間で）
+  const offset = new pc.Mat4().copy(bSpine).invert().mul(bAnchor);
+  const anchorInv = new pc.Mat4().copy(bAnchor).invert();
+  // 鎖：骨と、首の根もとの空間での点・骨の休みの回転
+  const chains = meta.chains.map((names, ci) => {
+    const bones = names.map((n) => ent.findByName(n));
+    const pts = meta.points[ci].map((p) => anchorInv.transformPoint(new pc.Vec3(...p), new pc.Vec3()));
+    const rots = names.map((n) => { const m = new pc.Mat4().copy(anchorInv).mul(bind(capeSkin, n)); return new pc.Quat().setFromMat4(m); });
+    const dirs = pts.slice(0, -1).map((p, j) => new pc.Vec3().sub2(pts[j + 1], p).normalize());
+    const lens = pts.slice(0, -1).map((p, j) => p.distance(pts[j + 1]) * scale);
+    return { bones, pts, rots, dirs, lens, p: pts.map(() => new pc.Vec3()), prev: pts.map(() => new pc.Vec3()), rest: pts.map(() => new pc.Vec3()) };
+  });
+  // 鎖のとなり同士（向きの順）：同じ段の点の、休みの間の長さ
+  const order = meta.thetas.map((t, i) => [t, i]).sort((a, b) => a[0] - b[0]).map(([, i]) => i);
+  const pairs = [];
+  for (let k = 0; k + 1 < order.length; k++) {
+    const A = chains[order[k]], B = chains[order[k + 1]];
+    for (let j = 1; j < Math.min(A.pts.length, B.pts.length); j++) pairs.push({ A, B, j, len: A.pts[j].distance(B.pts[j]) * scale });
+  }
+  // 体の筒（キャラの骨）
+  const caps = (meta.capsules || []).map((c) => ({ a: body.findByName(c.a), b: body.findByName(c.b), r: c.r * scale })).filter((c) => c.a && c.b);
+
+  const anchorW = new pc.Mat4(), anchorQ = new pc.Quat();
+  let ready = false, acc = 0;
+  const lastAnchor = new pc.Vec3();
+  const frameMove = new pc.Vec3(), bodyStep = new pc.Vec3(), shift = new pc.Vec3();   // このフレームで首の根もとが進んだ分・1 歩で進む分・まだ進んでいない分
+
+  function computeAnchor() {
+    anchorW.copy(spine.getWorldTransform()).mul(offset);
+    anchorQ.setFromMat4(anchorW);
+  }
+  /** 休みの形（世界）。back：首の根もとをこれだけ戻した所で（1 フレームを何歩かに分けて揺らすとき、体の進みも歩ごとに分ける） */
+  function restWorld(back = null) {
+    for (const c of chains) for (let j = 0; j < c.pts.length; j++) {
+      anchorW.transformPoint(c.pts[j], c.rest[j]);
+      if (back) c.rest[j].sub(back);
+    }
+  }
+  function reset() {
+    computeAnchor(); restWorld();
+    for (const c of chains) for (let j = 0; j < c.pts.length; j++) { c.p[j].copy(c.rest[j]); c.prev[j].copy(c.rest[j]); }
+    anchorW.getTranslation(lastAnchor);
+    ready = true;
+  }
+  /** 点 p を、筒（a → b、太さ r）の外へ押し出す */
+  function pushOut(p, a, b, r) {
+    _v.sub2(b, a);
+    const l2 = _v.lengthSq() || 1e-6;
+    const t = Math.max(0, Math.min(1, _v2.sub2(p, a).dot(_v) / l2));
+    _v3.copy(a).add(_v.mulScalar(t));
+    _v2.sub2(p, _v3);
+    const d = _v2.length();
+    if (d < r && d > 1e-6) p.copy(_v3).add(_v2.mulScalar(r / d));
+  }
+  /** 1 歩。back：首の根もとの、このフレームでまだ進んでいない分 */
+  function step(h, floorY, back) {
+    restWorld(back);
+    const g = S.gravity * h * h, k = 1 - S.damping, ka = 1 - S.air;
+    for (const c of chains) {
+      c.p[0].copy(c.rest[0]); c.prev[0].copy(c.rest[0]);
+      for (let j = 1; j < c.p.length; j++) {
+        const p = c.p[j], q = c.prev[j];
+        // 1 歩の動き：体に対する揺れは damping で弱め、体と一緒に進む分は弱めない。全体を空気で少し遅らせる
+        _v.sub2(p, q).sub(bodyStep).mulScalar(k).add(bodyStep).mulScalar(ka);
+        q.copy(p);
+        p.add(_v); p.y -= g;
+        // 休みの形へ少し引き戻す
+        _v.sub2(c.rest[j], p).mulScalar(S.stiff);
+        p.add(_v);
+      }
+    }
+    for (let it = 0; it < S.iterations; it++) {
+      for (const c of chains) {
+        for (let j = 1; j < c.p.length; j++) {
+          // 上の点からの長さを保つ（上の点は動かさない）
+          _v.sub2(c.p[j], c.p[j - 1]);
+          const d = _v.length() || 1e-6;
+          c.p[j].copy(c.p[j - 1]).add(_v.mulScalar(c.lens[j - 1] / d));
+        }
+      }
+      // となりの鎖と、離れすぎ・近づきすぎない
+      for (const { A, B, j, len } of pairs) {
+        _v.sub2(B.p[j], A.p[j]);
+        const d = _v.length() || 1e-6;
+        const want = Math.max(len * 0.6, Math.min(len * 1.25, d));
+        if (want === d) continue;
+        _v.mulScalar((d - want) / d * 0.5);
+        A.p[j].add(_v); B.p[j].sub(_v);
+      }
+      // 体の筒の外へ・地面より上へ
+      for (const cp of caps) {
+        _a.copy(cp.a.getPosition()).sub(back); _b.copy(cp.b.getPosition()).sub(back);   // 筒も、まだ進んでいない分だけ戻す
+        const r = cp.r + S.margin;
+        for (const c of chains) for (let j = 1; j < c.p.length; j++) pushOut(c.p[j], _a, _b, r);
+      }
+      const fy = floorY + 0.03 - back.y;
+      for (const c of chains) for (let j = 1; j < c.p.length; j++) if (c.p[j].y < fy) c.p[j].y = fy;
+    }
+  }
+  /** 骨を、鎖の点に合わせる（上から順に。首の根もとは背骨のまま） */
+  function apply() {
+    anchorW.getTranslation(_v); anchorBone.setPosition(_v); anchorBone.setRotation(anchorQ);
+    for (const c of chains) {
+      for (let j = 0; j < c.bones.length; j++) {
+        const bone = c.bones[j];
+        if (!bone) continue;
+        // 休みの向き（世界）→ 今の向き（点 j → j+1）への回転を、休みの回転にかける
+        _v.copy(c.dirs[j]); anchorQ.transformVector(_v, _v);
+        _v2.sub2(c.p[j + 1], c.p[j]).normalize();
+        _q.setFromDirections(_v, _v2);
+        _q2.copy(anchorQ).mul(c.rots[j]);
+        _q.mul(_q2);
+        bone.setPosition(c.p[j]);
+        bone.setRotation(_q);
+      }
+    }
+  }
+
+  return {
+    entity: ent,
+    materials,
+    /** 毎フレーム（体の動きを進めた後に）。camPos：カメラの位置（遠ければ揺らさない） */
+    update(dt, camPos = null) {
+      if (!ent.enabled || !body.enabled) return;
+      computeAnchor();
+      anchorW.getTranslation(_v);
+      // 初めて・遠くへ飛んだ（復活・梯子・天坑）：休みの形から
+      if (!ready || _v.distance(lastAnchor) > 1.5) reset();
+      frameMove.sub2(_v, lastAnchor);
+      lastAnchor.copy(_v);
+      const far = camPos && _v.distance(camPos) > S.far;
+      if (far || dt <= 0) {
+        if (far) { restWorld(); for (const c of chains) for (let j = 0; j < c.p.length; j++) { c.p[j].copy(c.rest[j]); c.prev[j].copy(c.rest[j]); } }
+        apply();
+        return;
+      }
+      const floorY = body.parent ? body.parent.getPosition().y : body.getPosition().y;
+      // 1 歩 S.step 秒で、このフレームの分を何歩か進める（多くて 6 歩）。体の進みは歩ごとに分けて、少しずつ動かす
+      // （フレームが重い時に、首の根もとが一度に大きく飛んで、鎖が跳ね上がらないように）
+      acc += Math.min(dt, 0.1);
+      const n = Math.min(6, Math.floor(acc / S.step));
+      acc -= n * S.step;
+      if (n > 0) {
+        bodyStep.copy(frameMove).mulScalar(1 / n);
+        for (let i = 0; i < n; i++) {
+          shift.copy(frameMove).mulScalar(1 - (i + 1) / n);
+          step(S.step, floorY, shift);
+        }
+        restWorld();
+      }
+      apply();
+    },
+    reset,
+    setVisible(v) { ent.enabled = v; },
+  };
+}

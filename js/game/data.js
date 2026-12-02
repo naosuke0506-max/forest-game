@@ -16,18 +16,20 @@
  * 防具はキャラごとに 1 つ（強化は無い）。扱える武器の全体は docs/DESIGN.md
  */
 export const CHARACTERS = {
-  shield:  { name: '楯劍騎士', model: 'shield', weight: 'medium', left: 'guard', leftLabel: '防禦',  armorName: '青鋼板金鎧', armor: 0.85, speed: 1.0,  maxHp: 105, sight: 40,
-             desc: '盾と片手武器。受けが固く、攻守のつり合いがよい（中装より少し軽い鎧）' },
-  sword:   { name: '劍騎士',   model: 'sword', weight: 'medium', left: null, leftLabel: null,     armorName: '十字兜鎧', armor: 0.8,  speed: 0.97, maxHp: 110, sight: 35,
-             desc: '両手の剣と二刀流。振りが大きく、広く斬れる（中装より少し重い鎧）' },
-  polearm: { name: '長柄騎士', model: 'polearm', weight: 'heavy', left: 'heavy', leftLabel: '薙拂', armorName: '鋲打重鎧', armor: 0.7,  speed: 0.9,  maxHp: 120, sight: 35,
-             desc: '長柄の武器。間合いが一番長く、近づく前に突ける（重めの重装）' },
-  blunt:   { name: '打擊騎士', model: 'blunt', weight: 'heavy', left: null, leftLabel: null,   armorName: '大兜鎧', armor: 0.75, speed: 0.92, maxHp: 120, sight: 30,
-             desc: '打撃武器。一撃が重く、防御の上からも響く（重装より少し軽い鎧）' },
-  archer:  { name: '弓兵',     model: 'archer', weight: 'light', left: 'switch', leftLabel: '持替',  armorName: '革鎖輕鎧', armor: 0.95, speed: 1.05, maxHp: 90, sight: 55,
-             desc: '弓で遠くから射る。引くほど強い。近寄られると弱い（軽装より少し重い）' },
-  cleric:  { name: '祓魔僧',   model: 'cleric', weight: 'light', left: 'miracle', leftLabel: '奇跡',  armorName: '祓魔法衣', armor: 1.0,  speed: 1.08, maxHp: 95, sight: 45,
-             desc: '左手の護符で聖なる奇跡を唱え、右手の鎚矛で戦う。奇跡は刻を越えるたびの褒美で増える（軽装）' },
+  // 名前は 2026-12-01 に作り直した（利用者が選んだ案 B：属性と戦い方からつけた、この作品だけの異名）。前の名前は、楯劍騎士・劍騎士・長柄騎士・打擊騎士・弓兵・祓魔僧。
+  // 中の名前（shield・sword…）は前のまま。desc は戦い方（Claude の案）。cape：マントを着る（assets/capes/。render/cape.js。2026-12-01 に Tripo の英雄の模型と一緒に）
+  shield:  { name: '蒼溟聖騎', model: 'shield', cape: true, weight: 'medium', left: 'guard', leftLabel: '防禦',  armorName: '青鋼板金鎧', armor: 0.85, speed: 1.0,  maxHp: 105, sight: 40,
+             desc: '蒼い大海を従える聖騎士。楯「溟淵」で受け止め、劍「蒼牙」と水の鞭で返す。近づいた敵を逃がさない城塞（中装より少し軽い鎧）' },
+  sword:   { name: '紫電劍聖', model: 'sword', cape: true, weight: 'medium', left: null, leftLabel: null,     armorName: '十字兜鎧', armor: 0.8,  speed: 0.97, maxHp: 110, sight: 35,
+             desc: '紫の稲妻をまとう劍の聖。雙劍「霹靂」の速い連撃と、稲妻になって一気に詰める斬り込み。楯は持たず、避けて斬る（中装より少し重い鎧）' },
+  polearm: { name: '巖嶽槍王', model: 'polearm', cape: true, weight: 'heavy', left: 'heavy', leftLabel: '薙拂', armorName: '鋲打重鎧', armor: 0.7,  speed: 0.9,  maxHp: 120, sight: 35,
+             desc: '岩山を従える槍の王。斧槍「穿嶽」の一番長い間合いで近づかせず、岩の壁で場所を作る。重い鎧で倒れにくい（重めの重装）' },
+  blunt:   { name: '紅焔鎚王', model: 'blunt', weight: 'heavy', left: null, leftLabel: null,   armorName: '大兜鎧', armor: 0.75, speed: 0.92, maxHp: 120, sight: 30,
+             desc: '燃える鎚で地を砕く王。戰鎚「灼天」の重い一撃は楯の上からも響く。爆炎と地面の火で場所を焼く（重装より少し軽い鎧）' },
+  archer:  { name: '天翔弓聖', model: 'archer', weight: 'light', left: 'switch', leftLabel: '持替',  armorName: '革鎖輕鎧', armor: 0.95, speed: 1.05, maxHp: 90, sight: 55,
+             desc: '風に乗って射る弓の聖。長弓「天穹」で一番遠くから射る。寄られたら旋風で吹き飛ばし、短劍「疾風」に持ち替える（軽装より少し重い）' },
+  cleric:  { name: '天啓聖者', model: 'cleric', weight: 'light', left: 'miracle', leftLabel: '奇跡',  armorName: '祓魔法衣', armor: 1.0,  speed: 1.08, maxHp: 95, sight: 45,
+             desc: '天の声を受けた聖者。護符「聖印」で奇跡を唱え（治癒・蘇生・光壁・光の奇跡）、鎚矛「聖裁」で戦う。長く生き残り、光で目をくらませる（軽装）' },
 };
 
 /**
@@ -158,13 +160,33 @@ export const TECH = { hold: 0.25, comboWindow: 0.4, followWindow: 0.5 };
  *   並びの最初が、選ばなかったときの物。WEAPONS・SHIELDS に無い物（PLANNED）は、模型と動きができるまで「未完」で選べない
  */
 export const LOADOUTS = {
-  shield:  { main: ['armingsword', 'mace', 'falchion'], shield: ['kite', 'buckler', 'pavise'] },
-  sword:   { main: ['longsword', 'dualsword', 'greatsword', 'falchion'] },   // 片手劍は二刀流（雙劍）にした（2026-11-10）
-  polearm: { main: ['spear', 'pike', 'halberd'] },
-  blunt:   { main: ['mace', 'warhammer', 'lucerne', 'flail'] },
-  archer:  { main: ['longbow', 'crossbow'], side: ['dagger', 'falchion', 'battleaxe'] },
-  cleric:  { main: ['mace'] },
+  // 英雄専用の武器（2026-12-01。利用者の指示：武器は選ばず、英雄ごとに 1 つ）。前は何種類から選べた（長劍・長柄鎚・鎚矛など）。
+  // 使わなくなった武器・動き（長劍・長柄鎚・打擊騎士の鎚矛…）はコードと模型に残してある（消すのは利用者の了承の後）
+  shield:  { main: ['armingsword'], shield: ['kite'] },   // 蒼溟聖騎：片手劍「蒼牙」と中楯（鳶形楯）「溟淵」
+  sword:   { main: ['dualsword'] },                       // 紫電劍聖：雙劍「霹靂」
+  polearm: { main: ['spear'] },                           // 巖嶽槍王：斧槍「穿嶽」（新しい模型ができるまで、今の槍の形と動き）
+  blunt:   { main: ['warhammer'] },                       // 紅焔鎚王：戰鎚「灼天」
+  archer:  { main: ['longbow'], side: ['dagger'] },       // 天翔弓聖：長弓「天穹」と短劍「疾風」
+  cleric:  { main: ['mace'] },                            // 天啓聖者：鎚矛「聖裁」と護符「聖印」
 };
+/**
+ * 英雄専用の武器の名前（2026-12-01。Claude の案を利用者が「この案で」と選んだ）：人物 → 枠（main・shield・side・talisman）→ { name, kind }。
+ *   kind は武器の種類の名前（無ければ WEAPONS・SHIELDS の名前）。巖嶽槍王は斧槍（今は槍の形。Tripo で作り直す）
+ */
+export const HERO_ARMS = {
+  shield:  { main: { name: '蒼牙' }, shield: { name: '溟淵', kind: '中楯' } },
+  sword:   { main: { name: '霹靂' } },
+  polearm: { main: { name: '穿嶽', kind: '斧槍' } },
+  blunt:   { main: { name: '灼天' } },
+  archer:  { main: { name: '天穹' }, side: { name: '疾風' } },
+  cleric:  { main: { name: '聖裁' }, talisman: { name: '聖印', kind: '護符' } },
+};
+/** 英雄の武器の名前と種類（{ name, kind }。英雄の武器でなければ種類の名前だけ） */
+export function heroArm(char, slot, id = null) {
+  const a = HERO_ARMS[char]?.[slot];
+  const kind = a?.kind ?? WEAPONS[id]?.name ?? SHIELDS[id]?.name ?? '';
+  return { name: a?.name ?? kind, kind };
+}
 /**
  * 楯の技（docs/DESIGN.md「楯の技」）。楯ごとに 2 つ：左手ボタンを短く押して離す技（tap）と、防禦の構えの間に攻擊ボタンの技（guardAttack）
  *   clip 動き（楯劍騎士の模型に入っている）、time 長さ（秒）、hit 当たる時刻（秒）、reach 間合い（m。体の太さの外から）、arc 当たる角度（度）、
@@ -470,7 +492,7 @@ export const ULTIMATE = { uses: 1, overtime: 5, overtimeUses: 1, guardAfter: 0.4
  */
 export const ULTIMATES = {
   shield:  { name: '大海嘯', element: 'water', crest: 'wave',
-             desc: '楯を頭上に掲げると、足もとから竜巻のように渦を巻く水が湧き上がって大きくあふれ出し、周りに傷と強い吹き飛ばしを与えて、楯劍騎士を覆い隠す。その後 10 秒、渦巻く水をまとい、受ける傷が半分になり、ひるまず、矢などの遠くからの攻撃を弾く' },
+             desc: '楯を頭上に掲げると、足もとから竜巻のように渦を巻く水が湧き上がって大きくあふれ出し、周りに傷と強い吹き飛ばしを与えて、蒼溟聖騎を覆い隠す。その後 10 秒、渦巻く水をまとい、受ける傷が半分になり、ひるまず、矢などの遠くからの攻撃を弾く' },
   sword:   { name: '雷霆一閃', element: 'thunder', crest: 'swords',
              desc: '閃光で目をくらませて稲妻になり、稲妻の姿のまま超高速で 12 回ほど折れ曲がって敵を貫く（貫かれた敵はしびれ続ける）。体に戻ると同時に構え、カメラの向きへ一瞬で踏み込んで間の敵を斬り裂き、最後に落雷が落ちる。その後 10 秒、雷をまとい、回避と疾驅で稲妻になる（回避は遠くまで動けて、その間は無敵。どちらも時々自分に落雷が落ちる）' },
   polearm: { name: '千岩槍獄', element: 'earth', crest: 'mountain',

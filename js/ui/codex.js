@@ -3,7 +3,7 @@
 //   動きの再生は、動作監督の画面と同じ作り：動きの一覧（見出しごと）・流す／止める・繰り返す・速さ・時刻のつまみ
 import { L } from './labels.js';
 import { ruby, rubyIn } from './ruby.js';
-import { CHARACTERS, LOADOUTS, WEAPONS, SHIELDS, PLANNED, ARMS, MUTATIONS, PHASES, SKILL_TYPES, SHARED_SKILLS, TECHNIQUES, SHIELD_SKILLS, MIRACLES, MIRACLE_SLOTS, ULTIMATES, ULTIMATE, ELEMENT_KINDS, AILMENTS, CONTROL } from '../game/data.js';
+import { CHARACTERS, LOADOUTS, WEAPONS, SHIELDS, PLANNED, ARMS, MUTATIONS, PHASES, SKILL_TYPES, SHARED_SKILLS, TECHNIQUES, SHIELD_SKILLS, MIRACLES, MIRACLE_SLOTS, ULTIMATES, ULTIMATE, ELEMENT_KINDS, AILMENTS, CONTROL, HERO_ARMS, heroArm } from '../game/data.js';
 import { crestSvg } from './crests.js';
 import { attackStats } from '../game/combat.js';
 import { resolveLoadout } from '../game/match.js';
@@ -184,7 +184,8 @@ export function createCodex({ hall }) {
   // ---- 人物 ----
   function renderPerson() {
     const c = CHARACTERS[char], lo = LOADOUTS[char];
-    const gear = (slot) => (lo[slot] || []).map((id) => `${esc(weaponName(id))}${isPlanned(id) ? `<small>${L.planned}</small>` : ''}`).join('・');
+    // 英雄専用の武器（2026-12-01）：名前（蒼牙など）と種類
+    const gear = (slot) => (lo[slot] || []).map((id) => { const a = heroArm(char, slot, id); return `${ruby(a.name)}<small>${esc(a.kind)}</small>`; }).join('・');
     const skills = [...new Set([...(lo.main || []), ...(lo.shield || []), ...(lo.side || [])])].filter((id) => WEAPON_ARTS[id]);
     const g = CHAR_GUIDE[char], ex = ULTIMATES[char];
     return `<div class="char-select codex-chars">${Object.entries(CHARACTERS).map(([id, ch]) => `<button type="button" class="char-btn${id === char ? ' sel' : ''}" data-char="${id}">${esc(ch.name)}</button>`).join('')}</div>
@@ -214,6 +215,7 @@ export function createCodex({ hall }) {
       <p class="gear"><span>${L.main}</span>${gear('main')}</p>
       ${lo.shield ? `<p class="gear"><span>${L.shield}</span>${gear('shield')}</p>` : ''}
       ${lo.side ? `<p class="gear"><span>${L.side}</span>${gear('side')}</p>` : ''}
+      ${HERO_ARMS[char]?.talisman ? `<p class="gear"><span>${esc(HERO_ARMS[char].talisman.kind)}</span>${ruby(HERO_ARMS[char].talisman.name)}</p>` : ''}
       <h4 class="codex-head">技</h4>
       ${skills.map((id) => `<p class="skill-of">${esc(weaponName(id))}</p>${skillList(WEAPON_ARTS[id])}`).join('')}
       <p class="skill-of">共通</p>${skillList(COMMON_ARTS)}`;
@@ -251,19 +253,26 @@ export function createCodex({ hall }) {
 
   // ---- 武器 ----
   function renderWeapon() {
-    const all = [...Object.keys(WEAPONS), ...Object.keys(SHIELDS), ...Object.keys(PLANNED)];
+    // 英雄専用の武器だけ（2026-12-01。使わなくなった武器は出さない）。札は「蒼牙」など、英雄の武器の名前
+    const all = [...new Set(Object.values(LOADOUTS).flatMap((lo) => [...(lo.main || []), ...(lo.shield || []), ...(lo.side || [])]))];
+    if (!all.includes(weapon)) weapon = all[0];
+    const holder = (id) => Object.entries(LOADOUTS).find(([, lo]) => [...(lo.main || []), ...(lo.shield || []), ...(lo.side || [])].includes(id));
+    const label = (id) => { const h = holder(id); if (!h) return esc(weaponName(id)); const slot = ['main', 'shield', 'side'].find((k) => (h[1][k] || []).includes(id)); return ruby(heroArm(h[0], slot, id).name); };
     const w = WEAPONS[weapon], sh = SHIELDS[weapon];
     const users = Object.entries(LOADOUTS).filter(([, lo]) => [...(lo.main || []), ...(lo.side || []), ...(lo.shield || [])].includes(weapon)).map(([id]) => CHARACTERS[id].name);
-    let stats = '';
+    // 英雄の武器の名前と種類（斧槍「穿嶽」は、新しい模型ができるまで槍の形）
+    const hh = holder(weapon), hslot = hh && ['main', 'shield', 'side'].find((k) => (hh[1][k] || []).includes(weapon));
+    const ha = hh ? heroArm(hh[0], hslot, weapon) : null;
+    let stats = ha ? row('名', `${ruby(ha.name)}（${esc(ha.kind)}）`) : '';
     if (w && w.kind === 'bow') {
-      stats = row('種類', esc(WEAPON_KIND[weapon] || '射')) + row('威力', w.damage) + row('引絞', `${w.drawTime} 秒`) + row('矢速', `${w.speed} 米/秒`) + row('氣力', w.stamina);
+      stats += row('種類', esc(WEAPON_KIND[weapon] || '射')) + row('威力', w.damage) + row('引絞', `${w.drawTime} 秒`) + row('矢速', `${w.speed} 米/秒`) + row('氣力', w.stamina);
     } else if (w) {
-      stats = row('種類', esc(WEAPON_KIND[weapon] || '')) + row('威力', w.damage) + row('間合', `${w.reach} 米`) + row('振幅', `${w.arc}°`)
+      stats += row('種類', esc(WEAPON_KIND[weapon] || '')) + row('威力', w.damage) + row('間合', `${w.reach} 米`) + row('振幅', `${w.arc}°`)
         + row('出', `${w.windup} 秒`) + row('隙', `${w.recovery} 秒`) + row('氣力', w.stamina) + row('貫通', `${Math.round((w.guardPierce || 0) * 100)}%`);
     } else if (sh) {
-      stats = row('種類', '楯');
+      stats += row('種類', '楯');
     }
-    return `<div class="char-select codex-weapons">${all.map((id) => `<button type="button" class="char-btn${id === weapon ? ' sel' : ''}" data-weapon="${id}">${esc(weaponName(id))}${isPlanned(id) ? `<small>${L.planned}</small>` : ''}</button>`).join('')}</div>
+    return `<div class="char-select codex-weapons">${all.map((id) => `<button type="button" class="char-btn${id === weapon ? ' sel' : ''}" data-weapon="${id}">${label(id)}</button>`).join('')}</div>
       ${isPlanned(weapon) ? `<p class="codex-note">この武器の模型と動きはこれから作る（${L.planned}）</p>` : ''}
       ${stats ? `<dl class="cx-stats">${stats}</dl>` : ''}
       <p class="gear"><span>使用</span>${users.map(esc).join('・') || '―'}</p>
@@ -285,7 +294,7 @@ export function createCodex({ hall }) {
       <p class="codex-note">全キャラ共通。刻（試合の区切り）を越えるたびの褒美で、ここから 3 つ出て 1 つ選ぶ（最大 4 つ）</p>
       ${Object.values(SHARED_SKILLS).map((s) => skillCard(s)).join('')}
       <h4 class="codex-head">奇跡</h4>
-      <p class="codex-note">祓魔僧だけ。${esc(MIRACLE_NOTE)}</p>
+      <p class="codex-note">天啓聖者だけ。${esc(MIRACLE_NOTE)}</p>
       ${Object.values(MIRACLES).map(miracleCard).join('')}`;
   }
   function renderBeast() {

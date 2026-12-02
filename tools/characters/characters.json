@@ -1,28 +1,83 @@
 {
-  "_説明": "キャラの模型をゲーム用に作る設定。source は source_models/characters/ の Tripo の GLB、group は動きの元（魔境争覇の剣士）の武器の種類",
+  "_説明": "キャラの模型をゲーム用に作る設定。source は source_models/characters/ の Tripo の GLB、group は動きの元（魔境争覇の剣士）の武器の種類。2026-12-01：蒼溟聖騎・紫電劍聖・巖嶽槍王は、利用者が Tripo で作った英雄の模型（*_hero.glb）に替えた（前の *_knight.glb は残してある）",
   "targetTris": 15000,
   "textureSize": 2048,
   "height": 1.8,
   "characters": {
     "shield": {
-      "source": "shield_knight.glb",
+      "source": "shield_hero.glb",
       "group": "1hs",
       "guard": "1hs_sguard",
       "onehand": true,
-      "mace": true
+      "mace": true,
+      "cape": {
+        "source": "shield_cape.glb",
+        "lift": 0.0,
+        "back": 0.0,
+        "chains": [
+          -75,
+          -45,
+          -15,
+          15,
+          45,
+          75
+        ],
+        "segments": 4,
+        "tris": 4000,
+        "bottom": 0.22,
+        "widen": 1.0
+      }
     },
     "sword": {
-      "source": "sword_knight.glb",
+      "source": "sword_hero.glb",
       "group": "2h",
       "onehand": true,
       "dual": true,
       "longsword": true,
-      "fixArms": true
+      "fixArms": true,
+      "cape": {
+        "source": "sword_cape.glb",
+        "lift": 0.0,
+        "back": 0.0,
+        "chains": [
+          -60,
+          -30,
+          0,
+          30,
+          60,
+          90,
+          120
+        ],
+        "segments": 4,
+        "tris": 4000,
+        "bottom": 0.3,
+        "widen": 1.0
+      }
     },
     "polearm": {
-      "source": "polearm_knight.glb",
+      "source": "polearm_hero.glb",
       "group": "sp",
-      "heavy": "hb_heavy"
+      "heavy": "hb_heavy",
+      "cape": {
+        "source": "polearm_cape.glb",
+        "lift": 0.0,
+        "back": 0.0,
+        "chains": [
+          -150,
+          -110,
+          -70,
+          -35,
+          0,
+          35,
+          70,
+          110,
+          150
+        ],
+        "segments": 3,
+        "tris": 4000,
+        "bottom": 0.32,
+        "widen": 1.15
+      }
     },
     "blunt": {
       "source": "blunt_knight.glb",
@@ -44,5 +99,6 @@
       "talisman": true
     }
   },
-  "_技": "技の動きを入れるキャラ：onehand 片手劍・longsword 長劍・mace 鎚矛・warhammer 戰鎚・lucerne 長柄鎚・dagger 短劍・dual 雙劍（劍騎士の二刀流。左手の剣は socket_L2）・talisman 護符（祓魔僧の奇跡。左手の拳の socket_L2 から下げる）（tools/characters/*_moves.py）"
+  "_技": "技の動きを入れるキャラ：onehand 片手劍・longsword 長劍・mace 鎚矛・warhammer 戰鎚・lucerne 長柄鎚・dagger 短劍・dual 雙劍（劍騎士の二刀流。左手の剣は socket_L2）・talisman 護符（祓魔僧の奇跡。左手の拳の socket_L2 から下げる）（tools/characters/*_moves.py）",
+  "_マント": "cape：英雄のマント（tools/characters/build_cape.py。2026-12-01）。source は source_models/capes/、bottom＝マントの下の端の高さ（体の高さを 1 として）、widen＝横だけ広げる倍率、lift・back＝首の輪の高さ・背中へのずれ（模型の大きさ 1 に対して）、chains＝骨の鎖を作る向き（度。0＝真後ろ、正＝体の左）、segments＝鎖 1 本の骨の数"
 }

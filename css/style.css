@@ -206,6 +206,8 @@ canvas#app {
 .lo-btn.sel { border-color: var(--gold); color: var(--gold-hi); background: linear-gradient(180deg, rgba(90, 70, 34, .9), rgba(40, 30, 14, .9)); box-shadow: 0 0 10px rgba(217, 180, 95, .22); }
 .lo-btn:disabled { opacity: .45; border-style: dashed; cursor: default; }
 .lo-btn small { margin-left: 6px; font-size: 11px; color: var(--dim); letter-spacing: .05em; }
+/* 英雄専用の武器（2026-12-01）：選ばないので押せない。名前（蒼牙など）と、小さく種類（片手劍など） */
+.lo-btn.lo-fixed { display: inline-flex; align-items: baseline; cursor: default; }
 
 /* ===== 大廳と、試合の前に選ぶ画面（後ろに 3D の広間。横長は右に、縦長は下に出す） ===== */
 body.in-hall #glare, body.in-hall #dazzle { display: none; }   /* 森の太陽のまぶしさは出さない */
