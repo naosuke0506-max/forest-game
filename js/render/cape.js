@@ -2,7 +2,8 @@
 //   マントの首の輪と肩は、キャラの背骨の骨（Spine02）にくっついて動く。下は骨の鎖を、重さと揺れで動かす（Verlet）。
 //   腰に巻く布（2026-12-02。天翔弓聖の燕尾・天啓聖者の前垂れと後ろ垂れ）は、帯が腰の骨（Hip）にくっつく（どの骨かは json の anchor）。
 //   wrap（体をぐるりと囲む布）は、一番後ろの向きの鎖と一番前の向きの鎖の間もつなぐ
-//   鎖の点は、体の筒（腰〜胸・胸〜首・太もも・すね・上腕。太さは build_cape.py が体の形から測った）の外へ押し出すので、体にめり込みにくい。
+//   鎖の点は、体の筒（腰〜胸・胸〜首・太もも・すね・足・上腕。太さは build_cape.py が体の形から測った）の外へ押し出すので、体にめり込みにくい。
+//   点と点の間（鎖の区間・となりの鎖の間の横の線と四角）も押し出す（2026-12-02。走って蹴り上げた足が布の間から出たため）。
 //   動いている体の「休みの形」（背骨に付いたままの形）へも少し引き戻して、形が崩れすぎないようにする。
 //   遠く（SIM.far m より先）のマントは揺らさず、休みの形のまま背骨に付ける（軽くするため）。
 //   重さ：マント 1 枚＝描画命令 1（影を落とすともう 1）・約 4000 三角形・質感の画像 1024
@@ -176,6 +177,22 @@ export function createCape(body, cape, scale) {
     const w = 1 / ((1 - s) * (1 - s) + s * s);
     p0.add(_v.copy(_s3).mulScalar((1 - s) * w)); p1.add(_s3.mulScalar(s * w));
   }
+  /**
+   * となりの鎖の間の布（4 つの点で囲んだ四角）の真ん中が筒の中なら、四角ごと外へ押す（2026-12-02）。
+   * 鎖と鎖の間は 30° 空いているので、走って後ろへ蹴り上げた足が、鎖の間の布から出た。
+   * fixedTop：上の 2 点が根もと（動かせない。その時は下の 2 点を 2 倍動かす＝真ん中が同じだけ動く）
+   */
+  function pushQuad(a0, b0, a1, b1, a, b, r, fixedTop) {
+    _s1.copy(a0).add(b0).add(a1).add(b1).mulScalar(0.25);
+    const d = axisDist(_s1, a, b);   // _v3 に軸の一番近い所
+    if (d >= r || d < 1e-6) return;
+    if (axisDist(a1, a, b) < r || axisDist(b1, a, b) < r) return;   // 下の 2 点は、点の押し出しの後なら外にある
+    if (!fixedTop && (axisDist(a0, a, b) < r || axisDist(b0, a, b) < r)) return;
+    axisDist(_s1, a, b);
+    _s2.sub2(_s1, _v3).mulScalar((r - d) / d);
+    if (fixedTop) { _s2.mulScalar(2); a1.add(_s2); b1.add(_s2); return; }
+    a0.add(_s2); b0.add(_s2); a1.add(_s2); b1.add(_s2);
+  }
   /** 1 歩。back：首の根もとの、このフレームでまだ進んでいない分 */
   function step(h, floorY, back) {
     restWorld(back);
@@ -217,6 +234,10 @@ export function createCape(body, cape, scale) {
         const r = cp.r + S.margin;
         for (const c of chains) for (let j = 1; j < c.p.length; j++) pushOut(c.p[j], _a, _b, r);
         for (const c of chains) for (let j = 1; j < c.p.length; j++) pushSeg(c.p[j - 1], c.p[j], _a, _b, r, j === 1);
+        for (const { A, B, j } of pairs) {   // となりの鎖の間の布（横の線と、四角の真ん中）
+          pushSeg(A.p[j], B.p[j], _a, _b, r, false);
+          pushQuad(A.p[j - 1], B.p[j - 1], A.p[j], B.p[j], _a, _b, r, j === 1);
+        }
       }
       const fy = floorY + 0.03 - back.y;
       for (const c of chains) for (let j = 1; j < c.p.length; j++) if (c.p[j].y < fy) c.p[j].y = fy;
