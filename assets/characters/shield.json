@@ -1,5 +1,5 @@
 {
- "scale": 1.8014,
+ "scale": 1.798,
  "tris": 15000,
  "group": "1hs",
  "clips": {
@@ -11,17 +11,17 @@
   "walk": {
    "duration": 2.9333,
    "loop": true,
-   "speed": 0.4646
+   "speed": 0.4558
   },
   "back": {
    "duration": 0.7333,
    "loop": true,
-   "speed": 0.9179
+   "speed": 0.8914
   },
   "run": {
    "duration": 0.7333,
    "loop": true,
-   "speed": 1.5777
+   "speed": 1.5284
   },
   "a1": {
    "duration": 0.6,
@@ -41,7 +41,7 @@
   "heavy": {
    "duration": 0.9333,
    "loop": false,
-   "speed": 0.064
+   "speed": 0.0634
   },
   "guard": {
    "duration": 0.4667,
@@ -96,7 +96,7 @@
   "crawl": {
    "duration": 1.3,
    "loop": true,
-   "speed": 0.2472
+   "speed": 0.2448
   },
   "prone_up": {
    "duration": 1.3,

@@ -17,12 +17,12 @@
  */
 export const CHARACTERS = {
   // 名前は 2026-12-01 に作り直した（利用者が選んだ案 B：属性と戦い方からつけた、この作品だけの異名）。前の名前は、楯劍騎士・劍騎士・長柄騎士・打擊騎士・弓兵・祓魔僧。
-  // 中の名前（shield・sword…）は前のまま。desc は戦い方（Claude の案）
-  shield:  { name: '蒼溟聖騎', model: 'shield', weight: 'medium', left: 'guard', leftLabel: '防禦',  armorName: '青鋼板金鎧', armor: 0.85, speed: 1.0,  maxHp: 105, sight: 40,
+  // 中の名前（shield・sword…）は前のまま。desc は戦い方（Claude の案）。cape：マントを着る（assets/capes/。render/cape.js。2026-12-01 に Tripo の英雄の模型と一緒に）
+  shield:  { name: '蒼溟聖騎', model: 'shield', cape: true, weight: 'medium', left: 'guard', leftLabel: '防禦',  armorName: '青鋼板金鎧', armor: 0.85, speed: 1.0,  maxHp: 105, sight: 40,
              desc: '蒼い大海を従える聖騎士。楯「溟淵」で受け止め、劍「蒼牙」と水の鞭で返す。近づいた敵を逃がさない城塞（中装より少し軽い鎧）' },
-  sword:   { name: '紫電劍聖', model: 'sword', weight: 'medium', left: null, leftLabel: null,     armorName: '十字兜鎧', armor: 0.8,  speed: 0.97, maxHp: 110, sight: 35,
+  sword:   { name: '紫電劍聖', model: 'sword', cape: true, weight: 'medium', left: null, leftLabel: null,     armorName: '十字兜鎧', armor: 0.8,  speed: 0.97, maxHp: 110, sight: 35,
              desc: '紫の稲妻をまとう劍の聖。雙劍「霹靂」の速い連撃と、稲妻になって一気に詰める斬り込み。楯は持たず、避けて斬る（中装より少し重い鎧）' },
-  polearm: { name: '巖嶽槍王', model: 'polearm', weight: 'heavy', left: 'heavy', leftLabel: '薙拂', armorName: '鋲打重鎧', armor: 0.7,  speed: 0.9,  maxHp: 120, sight: 35,
+  polearm: { name: '巖嶽槍王', model: 'polearm', cape: true, weight: 'heavy', left: 'heavy', leftLabel: '薙拂', armorName: '鋲打重鎧', armor: 0.7,  speed: 0.9,  maxHp: 120, sight: 35,
              desc: '岩山を従える槍の王。斧槍「穿嶽」の一番長い間合いで近づかせず、岩の壁で場所を作る。重い鎧で倒れにくい（重めの重装）' },
   blunt:   { name: '紅焔鎚王', model: 'blunt', weight: 'heavy', left: null, leftLabel: null,   armorName: '大兜鎧', armor: 0.75, speed: 0.92, maxHp: 120, sight: 30,
              desc: '燃える鎚で地を砕く王。戰鎚「灼天」の重い一撃は楯の上からも響く。爆炎と地面の火で場所を焼く（重装より少し軽い鎧）' },

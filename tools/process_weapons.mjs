@@ -32,6 +32,11 @@ const WEAPONS = {
   lucerne:     { kind: 'hammer', length: 2.05, grip: 0.25, tris: 3000, tex: 512, error: 0.06, face: -1 },   // 長柄鎚：両手。柄の先（石突きの側）を持つ（利用者の指示 2026-11-09）：右手（前の手）は石突きから 25%（0.51 m）、左手はその 0.42 m 後ろ（石突きのすぐ上）。三つ又と嘴の長さがほぼ同じで見分けられないので、向きを決めて書く
   dagger:      { kind: 'sword', length: 0.40, grip: 0.45, tris: 2000, tex: 512, error: 0.06 },   // 短劍：片手
   kite_shield: { kind: 'shield', length: 0.9, tris: 3000, tex: 1024 },
+  // 英雄専用の武器（2026-12-01。利用者が Tripo で作った模型。元は decimate_weapon.py で 4 万、ここへ渡す前に 3000 三角形にした物）
+  soga:        { kind: 'sword', length: 0.95, grip: 0.4, tris: 3000, tex: 512, error: 0.06 },    // 蒼溟聖騎の片手劍「蒼牙」
+  hekireki:    { kind: 'sword', length: 0.95, grip: 0.4, tris: 3000, tex: 512, error: 0.06 },    // 紫電劍聖の雙劍「霹靂」（同じ模型を両手に 1 本ずつ）
+  sengaku:     { kind: 'spear', length: 2.5,  grip: 0.25, tris: 3000, tex: 512, error: 0.06 },   // 巖嶽槍王の斧槍「穿嶽」（持ち方は今の槍と同じ）
+  meien:       { kind: 'shield', length: 0.9, tris: 3000, tex: 1024, aux: 512, error: 0.06, flipFront: true },   // 蒼溟聖騎の中楯「溟淵」（表裏を逆に。凹凸・金属感の画像は 512）
 };
 
 const [srcDir, outDir, ...only] = process.argv.slice(2);   // only：名前を渡すと、その武器だけ作り直す
@@ -162,7 +167,8 @@ function orient(id, opt, P) {
   let sum = 0;
   for (let i = thin; i < P.length; i += 3) sum += P[i];
   const meanT = sum / (P.length / 3);
-  const front = (thi - meanT) > (meanT - tlo) ? 1 : -1;
+  // flipFront：形から見つけた表裏が逆の楯（溟淵は裏の取っ手が大きく出っ張っていて、裏を表と見てしまった。2026-12-01）
+  const front = ((thi - meanT) > (meanT - tlo) ? 1 : -1) * (opt.flipFront ? -1 : 1);
   const ey = unit(long, top), ex = unit(thin, front), ez = cross(ex, ey);
   return { m: frame(ex, ey, ez, mid, opt.length / L), note: `上 ${top > 0 ? '+' : '-'} 表 ${front > 0 ? '+' : '-'}` };
 }
@@ -191,11 +197,13 @@ for (const [id, opt] of Object.entries(WEAPONS)) {
   const tris = () => prim.getIndices().getCount() / 3;
   const before = tris();
   if (tris() > opt.tris) await doc.transform(weld(), simplify({ simplifier: MeshoptSimplifier, ratio: opt.tris / tris(), error: opt.error ?? 0.02, lockBorder: false }));
-  // 質感の画像を小さくする
+  // 質感の画像を小さくする（aux：色の画像の外＝凹凸・金属感の画像の大きさ。書かなければ tex と同じ）
+  const baseTex = new Set(root.listMaterials().map((mt) => mt.getBaseColorTexture()).filter(Boolean));
   for (const tex of root.listTextures()) {
     const img = tex.getImage();
     if (!img) continue;
-    const out = await sharp(Buffer.from(img)).resize(opt.tex, opt.tex, { fit: 'inside' }).jpeg({ quality: 85 }).toBuffer();
+    const px = baseTex.has(tex) ? opt.tex : (opt.aux ?? opt.tex);
+    const out = await sharp(Buffer.from(img)).resize(px, px, { fit: 'inside' }).jpeg({ quality: 85 }).toBuffer();
     tex.setImage(new Uint8Array(out)).setMimeType('image/jpeg');
   }
   await doc.transform(prune(), dedup(), quantize({ pattern: /^(NORMAL|TEXCOORD_0)$/, quantizeNormal: 8, quantizeTexcoord: 12 }));

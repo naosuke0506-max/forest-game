@@ -237,6 +237,7 @@ export function createHall(app, config) {
       for (const mi of r.meshInstances) mi.material = hallMaterial(mi.material.clone());
     }
   }
+  let figure = null;   // 立っている人物（確認用に向きを変える）
   async function show(char, loadout) {
     const key = `${char}|${JSON.stringify(loadout || {})}`;
     if (key === showing) return;
@@ -244,6 +245,7 @@ export function createHall(app, config) {
     const my = ++token;
     const f = createFighter({ id: 'hall', name: '', char, isPlayer: false, color: [1, 1, 1], loadout });
     f.x = ORIGIN[0]; f.y = ORIGIN[1] + DAIS; f.z = ORIGIN[2]; f.yaw = 195;   // こちらを向き、少し右（選ぶ画面の側）へ向いて立つ
+    figure = f;
     const [model] = await Promise.all([
       loadCharacterModel(app, char),
       loadWeaponModels(app, [f.primary, ...(f.sidearm ? [f.sidearm] : []), ...(f.shield ? ['shield'] : []), ...(f.left === 'miracle' ? ['talisman'] : [])]),
@@ -356,6 +358,8 @@ export function createHall(app, config) {
     setLoop(v) { if (directed) directed.loop = v; },
     setSpeed(v) { if (directed) directed.speed = v; },
     seek(t) { if (!directed || !view) return; directed.playing = false; view.anim.speed = 0; view.anim.baseLayer.activeStateCurrentTime = Math.max(0, Math.min(directed.duration - 0.001, t)); directed.lastT = t; },
+    /** 確認用（自動テストから）：立っている人物の向き（度。195 が前向き。15 で後ろ姿） */
+    turn(yaw) { if (figure) figure.yaw = yaw; },
     /** 立っている人物が持つ動きの名前（模型を読み終わるまでは空） */
     get clipNames() { return view ? view.clipNames : []; },
     /** 圖鑑：武器を見せる（null で人物に戻す） */

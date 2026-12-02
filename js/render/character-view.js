@@ -10,6 +10,8 @@ import { stanceShape } from '../game/stance.js';
 import { createWeaponModel, createShieldModel, createArrowModel } from './weapons.js';
 import { COVER_SPEED } from '../game/cover.js';
 import { BUILD } from '../version.js';
+import { CHARACTERS } from '../game/data.js';
+import { loadCape, createCape } from './cape.js';
 
 const cache = new Map();
 
@@ -27,7 +29,9 @@ export function loadCharacterModel(app, id) {
       if (!r.ok) throw new Error(`キャラの情報 ${id}: ${r.status}`);
       return r.json();
     });
-    cache.set(id, Promise.all([glb, meta]).then(([asset, meta]) => ({ asset, meta })));
+    // 英雄のマント（揺れもの。2026-12-01。render/cape.js）：CHARACTERS の cape が付いた人物だけ。読めなくても体は出す
+    const cape = CHARACTERS[id]?.cape ? loadCape(app, id) : Promise.resolve(null);
+    cache.set(id, Promise.all([glb, meta, cape]).then(([asset, meta, cape]) => ({ asset, meta, cape })));
   }
   return cache.get(id);
 }
@@ -35,7 +39,7 @@ export function loadCharacterModel(app, id) {
 const RUN_FROM = 1.6;   // これより速いと走りの動き（m/秒）
 const BLEND = 0.15;     // 動きを切り替えるときに混ぜる時間（秒）
 
-export function createCharacterView(app, fighter, terrain, { asset, meta }) {
+export function createCharacterView(app, fighter, terrain, { asset, meta, cape = null }) {
   const root = new pc.Entity(`fighter-${fighter.id}`);
   const body = asset.resource.instantiateRenderEntity({ castShadows: true, receiveShadows: true });
   body.setLocalScale(meta.scale, meta.scale, meta.scale);
@@ -56,6 +60,9 @@ export function createCharacterView(app, fighter, terrain, { asset, meta }) {
       materials.push(m);
     }
   }
+  // マント：体の模型の中に付け、背骨に付いて揺れる。攻撃を受けた時の赤い光・焦げるのも体と同じ
+  const capeView = cape ? createCape(body, cape, meta.scale) : null;
+  for (const m of capeView?.materials || []) { m.emissive = new pc.Color(0.6, 0.06, 0.03); m.emissiveIntensity = 0; m.update(); materials.push(m); }
 
   // 武器と盾：模型の手に付けた「持ち手の点」（socket）に付ける。
   // 点の向きは +Y が刃先（弓は上の先）。点は模型の縮尺の中にあるので、武器は縮尺を打ち消して付ける
@@ -420,6 +427,16 @@ export function createCharacterView(app, fighter, terrain, { asset, meta }) {
     const st = name.split('_')[0];
     return Object.keys(WEAPONS).find((id) => WEAPONS[id].stance === st) || null;
   };
+  // マント：一人称の自分は出さない（首の輪が目の前をふさぐ）。タンス・ベッドに隠れている間も出さない（家具の外へはみ出す）。
+  // カメラから遠い（cape.js の SIM.far より先）マントは揺らさず、背骨に付いた形のまま（軽くするため）
+  function updateCape(dt) {
+    if (!capeView) return;
+    const show = !firstPerson && !fighter.hidden;
+    capeView.setVisible(show);
+    if (!show) return;
+    const cam = app.systems.camera.cameras.find((c) => c.enabled && c.entity.enabled);
+    capeView.update(dt, cam ? cam.entity.getPosition() : null);
+  }
   return {
     root,
     /** 扉を開ける・閉める：左手を伸ばして押す動きを 1 回（利用者の指示 2026-11-16）。動きの無い模型では何もしない */
@@ -443,8 +460,8 @@ export function createCharacterView(app, fighter, terrain, { asset, meta }) {
       }
       if (stopLeft > 0) stopLeft = Math.max(0, stopLeft - dt);
       if (body.anim && body.anim.playing !== !(stopLeft > 0)) body.anim.playing = !(stopLeft > 0);
-      if (paused) return;   // 時間が止まっている（刻が変わった直後）：姿もそのまま
-      if (directed) return;  // 圖鑑：選んだ動きをそのまま流す（時刻は圖鑑が動かす）
+      if (paused) { updateCape(0); return; }   // 時間が止まっている（刻が変わった直後）：姿もそのまま（マントも止める）
+      if (directed) { updateCape(dt); return; }  // 圖鑑：選んだ動きをそのまま流す（時刻は圖鑑が動かす。マントはその動きに合わせて揺らす）
       upperWant = 0;
       updateAnim(dt);
       // 扉を開ける・閉める：左手を伸ばして押す動きを、上半身だけに重ねる（動きの時刻は、押してからの時間に合わせる）
@@ -468,6 +485,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta }) {
       if (firstPerson && fighter.alive) applyFirstPerson(dt);
       else if (headHidden && headBone) headBone.setLocalScale(0.001, 0.001, 0.001);   // 三人称のカメラが頭のすぐ後ろまで寄った
       if (nocked) placeArrow();
+      updateCape(dt);   // マントは、体の動き（腰のひねり・頭の向きも）を決めた後で揺らす
     },
     /** 一人称で自分の体を映すか（頭を隠し、上体を視線に合わせる）。外すと頭を戻す */
     setFirstPerson(v) {

@@ -211,7 +211,9 @@ tools/process_props.mjs  森の小物をゲーム用に軽くする道具（開�
 tools/process_tripo_props.mjs, tools/props_blender/  Tripo の小物を Blender で軽くして色を焼き付け直す道具（開発用）
 source_models/props/     倒木・キノコ・焚き火の元の模型（Tripo AI。まだゲームでは使っていない）
 assets/characters/       キャラの模型（骨と動き入り、軽くしたもの）と、動きの長さ・速さ（.json）
-source_models/characters/ キャラの元の模型（Tripo AI で骨付けした GLB。ゲームは読み込まない）
+source_models/characters/ キャラの元の模型（Tripo AI で骨付けした GLB。ゲームは読み込まない。英雄 3 人は *_hero.glb。2026-12-01）
+source_models/capes/     英雄のマントの元の模型（Tripo AI。骨なし。ゲームは読み込まない）
+assets/capes/            英雄のマント（tools/characters/build_cape.py で体に合わせ、揺れる骨の鎖を入れた物。名前.json に鎖と体の筒）
 assets/weapons/          武器・盾の模型（持ち手を原点にそろえたもの）
 source_models/weapons/   武器・盾の元の模型（Tripo AI の GLB。ゲームは読み込まない）
 tools/process_weapons.mjs 武器・盾の模型の向きと持ち手をそろえ、軽くする道具（開発用。cd tools && npm ci）
@@ -242,6 +244,7 @@ js/
   game/miracles.js       祓魔僧の奇跡：覚える（初めから全部）・選ぶ・替える・待ち時間・加護と炎・目くらまし・しびれの残り。唱える・光壁・燃える・蘇る・天光柱・聖火彈・神罰雷は game/combat.js
   game/tutorial.js       教練（チュートリアル）：教練の一覧・置き方・手順と、動きの決まった相手。PlayCanvas に依存しない
   render/character-view.js 戦う人の見た目（キャラの模型と動き。戦闘の状態に合わせて動きを切り替える）
+  render/cape.js         英雄のマント（揺れもの）：首と肩は背骨に付け、下は骨の鎖を重さと揺れで動かし、体の筒の外へ押し出す
   render/fighter-view.js 仮の人形（キャラの模型が読み込めなかったときに使う）
   render/viewmodel.js    一人称で手元に見える武器と盾
   render/weapons.js      武器・盾の模型の読み込み（模型が無い武器と矢は仮の形）
@@ -404,6 +407,8 @@ blender -b --python tools/characters/make_motions.py -- source_models/motions/cr
 - `tools/characters/warhammer_moves.py`：戰鎚の技（薙擊・返擊・天墜・袈裟返・旋擊・碎顱）と、両手で持つ待機・歩き・後ろ歩き・走り。`"warhammer": true` のキャラ（打擊騎士）
 - `tools/characters/lucerne_moves.py`：長柄鎚の技（打落・撥上・大薙・車輪・碎顱）と、柄の先を持って立てる待機・歩きなど。`"lucerne": true` のキャラ（打擊騎士）
 - `tools/characters/dagger_moves.py`：短劍の技（斜斬・斬上・刺突・亂斬・雙斬・暗殺の背刺）。`"dagger": true` のキャラ（弓兵）
+- `tools/characters/build_cape.py`：英雄のマント（揺れもの。2026-12-01）。`blender -b --python tools/characters/build_cape.py -- <キャラ名>`。
+  体（`assets/characters/<名前>.glb`）を先に作ってから回す。数は `characters.json` の `cape`（source・bottom・widen・lift・back・chains・segments）
 - `tools/characters/ctrl_moves.py`：操の専用の動き（楯劍騎士 `sh_whip`・長柄騎士 `sp_wall`・弓兵 `bw_gale`）。時刻は `js/game/data.js` の `CONTROL` とそろえる。打擊騎士の爆炎は今ある叩きつけの動きを使い、劍騎士の雷步は動きを作らない
 - `tools/characters/ult_moves.py`：必殺技の専用の動き（楯劍騎士 `sh_ult`・劍騎士の長劍 `ls_flash`・弓兵 `bw_ult`・長柄騎士 `sp_ult`・打擊騎士 `mc_ult`/`wh_ult`/`lc_ult`・祓魔僧 `cl_gate`）。全キャラで呼び、その人物の物だけ作る。時刻は `js/game/data.js` の `ULT_SPECS` とそろえる
 - `tools/characters/weapon_common.py`：4 つの武器で共通の道具（溜めの震え・回転・両手持ちの姿勢の書き方 `two_hand`・鈍器の暗殺 `blunt_assassin_keys`）。

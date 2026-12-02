@@ -7,9 +7,11 @@ import { BUILD } from '../version.js';
 
 // 模型がある武器（武器の名前 → assets/weapons/ のファイル名）
 const MODEL_FILES = {
-  armingsword: 'armingsword', longsword: 'longsword', spear: 'spear', shield: 'kite_shield',
+  // 英雄専用の武器（2026-12-01。利用者が Tripo で作った模型）：蒼溟聖騎の片手劍「蒼牙」・中楯「溟淵」、紫電劍聖の雙劍「霹靂」（両手に 1 本ずつ）、
+  // 巖嶽槍王の斧槍「穿嶽」（中は spear）。前の片手劍・鳶形楯・槍の模型（armingsword・kite_shield・spear）は、ファイルを残してある
+  armingsword: 'soga', shield: 'meien', dualsword: 'hekireki', spear: 'sengaku',
+  longsword: 'longsword',
   mace: 'mace', warhammer: 'warhammer', lucerne: 'lucerne', dagger: 'dagger',   // 利用者が送った模型（2026-11-09）
-  dualsword: 'armingsword',   // 雙劍（二刀流）：片手劍の模型を両手に 1 本ずつ
   talisman: 'talisman',       // 祓魔僧の護符（奇跡。tools/make_talisman.py で Blender が作った。2026-11-17）
 };
 const models = new Map();
