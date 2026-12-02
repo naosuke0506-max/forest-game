@@ -1,5 +1,7 @@
 // 英雄のマント（揺れもの。2026-12-01。利用者が Tripo で作ったマントを、tools/characters/build_cape.py で体に合わせて骨の鎖を入れた物）。
 //   マントの首の輪と肩は、キャラの背骨の骨（Spine02）にくっついて動く。下は骨の鎖を、重さと揺れで動かす（Verlet）。
+//   腰に巻く布（2026-12-02。天翔弓聖の燕尾・天啓聖者の前垂れと後ろ垂れ）は、帯が腰の骨（Hip）にくっつく（どの骨かは json の anchor）。
+//   wrap（体をぐるりと囲む布）は、一番後ろの向きの鎖と一番前の向きの鎖の間もつなぐ
 //   鎖の点は、体の筒（腰〜胸・胸〜首・太もも・すね・上腕。太さは build_cape.py が体の形から測った）の外へ押し出すので、体にめり込みにくい。
 //   動いている体の「休みの形」（背骨に付いたままの形）へも少し引き戻して、形が崩れすぎないようにする。
 //   遠く（SIM.far m より先）のマントは揺らさず、休みの形のまま背骨に付ける（軽くするため）。
@@ -96,6 +98,10 @@ export function createCape(body, cape, scale) {
   const pairs = [];
   for (let k = 0; k + 1 < order.length; k++) {
     const A = chains[order[k]], B = chains[order[k + 1]];
+    for (let j = 1; j < Math.min(A.pts.length, B.pts.length); j++) pairs.push({ A, B, j, len: A.pts[j].distance(B.pts[j]) * scale });
+  }
+  if (meta.wrap && order.length > 2) {   // ぐるりと囲む布：最後と最初の鎖もつなぐ
+    const A = chains[order[order.length - 1]], B = chains[order[0]];
     for (let j = 1; j < Math.min(A.pts.length, B.pts.length); j++) pairs.push({ A, B, j, len: A.pts[j].distance(B.pts[j]) * scale });
   }
   // 体の筒（キャラの骨）

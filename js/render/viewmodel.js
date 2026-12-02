@@ -5,6 +5,7 @@ import { attackStats } from '../game/combat.js';
 import { createWeaponModel, createShieldModel, createArrowModel } from './weapons.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
+const NOCK = new pc.Vec3(0, 0, 0.36), _nock = new pc.Vec3();   // 矢の後ろ端（矢の模型は -Z が鏃、長さ 0.75）
 const ease = (t) => t * t * (3 - 2 * t);
 const lerp3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
@@ -156,6 +157,8 @@ export function createViewModel(camera, fighter) {
       }
       grip.setLocalPosition(pos[0] + bob[0], pos[1] + bob[1], pos[2]);
       grip.setLocalEulerAngles(...rot);
+      // 弓の弦（模型に弦が無い弓は render/weapons.js が張る。2026-12-02）：引いている間は、番えた矢の後ろ端へ引く
+      if (weapon.bowString) weapon.bowString(arrow?.enabled ? arrow.getWorldTransform().transformPoint(NOCK, _nock) : null);
 
       if (shield) {
         // ふだんは左下の奥に縁だけ見え、構えると正面へ上がる

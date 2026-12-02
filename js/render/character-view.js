@@ -78,13 +78,14 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     return holder;
   };
   // 手に持つ武器。持ち替え（弓兵の弓 ↔ ダガー）のときは付け直す
-  let weaponHolder = null, leftHolder = null, shownWeapon = null;
+  let weaponHolder = null, leftHolder = null, shownWeapon = null, shownModel = null;
   function showWeapon(id) {
     weaponHolder?.destroy();
     leftHolder?.destroy();
     leftHolder = null;
     shownWeapon = id;
     const model = createWeaponModel(id);
+    shownModel = model;
     if (WEAPONS[id].kind === 'bow') {
       // 弓の形は「Z の向きに弓の先、+Y の側に弦」。持ち手の点は「+Y が上の弓の先、+X が弦の側」なので、
       // (1,1,1) の軸で -120 度回して Z→Y、Y→X、X→Z に入れ替える
@@ -102,18 +103,28 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   // 表を体の前へ向ける。真ん中の琥珀の玉は、奇跡を唱える間に明るく光る（render/miracle-fx.js が talismanGlow を決める）
   const sockL2 = body.findByName('socket_L2');
   const talisman = fighter.left === 'miracle' && sockL2 ? createWeaponModel('talisman', { shadows: false }) : null;   // 小さいので影は落とさない（胸に大きな黒い影が映った）
-  const gemMats = [];
+  const gemMats = [], discMats = [];
   if (talisman) {
     // 人物の入れ物の子にする（位置と向きは毎フレーム世界の座標で決める）。大廳は人物を大廳の層と光へ移すので、護符も一緒に移る
     root.addChild(talisman);
     for (const r of talisman.findComponents('render')) {
       for (const mi of r.meshInstances) {
-        if (!/gem/i.test(mi.material.name)) continue;
-        const m = mi.material.clone();
-        m.emissive = new pc.Color(1, 0.48, 0.12);
-        m.update();
-        mi.material = m;
-        gemMats.push(m);
+        if (/gem/i.test(mi.material.name)) {
+          const m = mi.material.clone();
+          m.emissive = new pc.Color(1, 0.48, 0.12);
+          m.update();
+          mi.material = m;
+          gemMats.push(m);
+        } else if (/disc/i.test(mi.material.name)) {
+          // 聖印（2026-12-02）：琥珀の玉が無いので、唱える間は板の絵ごと金色に光らせる（唱えていない間は光らない）
+          const m = mi.material.clone();
+          m.emissiveMap = m.diffuseMap;
+          m.emissive = new pc.Color(1, 0.82, 0.5);
+          m.emissiveIntensity = 0;
+          m.update();
+          mi.material = m;
+          discMats.push(m);
+        }
       }
     }
   }
@@ -158,7 +169,11 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     talisman.setRotation(tQuat);
     // 琥珀の玉の光
     const g = Math.round((0.6 + (fighter.talismanGlow || 0) * 7) * 20) / 20;
-    if (g !== glowShown) { glowShown = g; for (const m of gemMats) { m.emissiveIntensity = g; m.update(); } }
+    if (g !== glowShown) {
+      glowShown = g;
+      for (const m of gemMats) { m.emissiveIntensity = g; m.update(); }
+      for (const m of discMats) { m.emissiveIntensity = (g - 0.6) * 0.3; m.update(); }   // 玉の 0.6〜7.6 → 板の 0〜2.1
+    }
   }
   // 弓を引いている間の矢：右手（弦を引く手）から弓の握りへ向けて番える（矢の模型は -Z が鏃）
   const sockR = body.findByName('socket_R'), sockBow = body.findByName('socket_bow');
@@ -168,6 +183,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   function placeArrow() {
     const drawing = fighter.alive && root.enabled && fighter.action?.kind === 'draw' && WEAPONS[fighter.weapon]?.kind === 'bow';
     nocked.enabled = drawing;
+    shownModel?.bowString?.(drawing ? sockR.getPosition() : null);   // 弦（天穹）：引いている間は右手へ
     if (!drawing) return;
     const hand = sockR.getPosition(), grip = sockBow.getPosition();
     arrowDir.sub2(grip, hand).normalize();

@@ -9,6 +9,12 @@
 # 4. 首のまわりの向き（chains：度。0＝真後ろ、正＝体の左）ごとに、マントの表面に沿って上から下へ骨の鎖を作る（segments 本ずつ）。
 #    首の輪と肩の所（鎖の始まりより上）は、首の根もとの骨 cape_anchor にくっつけ、下は鎖に付ける（向きと高さでなめらかに分ける）
 # 5. 骨付きの GLB と <名前>.json（鎖の骨の名前・体に当たる筒・揺れの数）を書き出す。揺らすのは js/render/cape.js
+#
+# 腰に巻く布（mount: "waist"。2026-12-02：天翔弓聖の燕尾・天啓聖者の前垂れと後ろ垂れ）は、首の代わりに腰の帯で付ける：
+#   帯の上の端を腰の骨（Waist）の高さ（＋lift）へ置き、丈（bottom まで）で縦の大きさを、帯が体を gap だけ空けて囲むように横と奥行きの大きさを決める
+#   （Tripo の布は帯の穴に比べて丈がとても長いので、縦に縮むことになる）。
+#   鎖の向きは体の真ん中から測り、帯の上の端から start 下で鎖を始める。帯は腰の骨 Hip にくっつける。
+#   wrap: true は、鎖が体をぐるりと囲む（一番後ろの向きの鎖と一番前の向きの鎖の間もつなぐ。前の真ん中で布が裂けないように）
 import bpy, sys, os, json, math
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -58,6 +64,8 @@ span = max(q.x for q in slab) - min(q.x for q in slab)
 depth = max(q.y for q in slab) - min(q.y for q in slab)
 backY = max(q.y for q in slab)
 up = Vector((0, 0, 1))
+MOUNT = C.get('mount', 'neck')
+WRAP = bool(C.get('wrap', False))
 print('体：首', tuple(round(v, 3) for v in neck), '胴の幅', round(span, 3), '厚み', round(depth, 3), '背中', round(backY, 3),
       '高さ', round(max(v.z for v in BV) - min(v.z for v in BV), 3))
 
@@ -86,16 +94,53 @@ zt = max(v.co.z for v in V); zb = min(v.co.z for v in V); H = zt - zb
 # 首の輪：上の 6% の頂点の真ん中。上の方（上から 25%）の幅を肩幅に合わせる
 topv = [v.co for v in V if v.co.z > zt - 0.06 * H]
 ring = Vector(((min(p.x for p in topv) + max(p.x for p in topv)) / 2, (min(p.y for p in topv) + max(p.y for p in topv)) / 2, zt))
-# 大きさは丈で決める：首の輪の上の端から、bottom（体の高さを 1 として、マントの下の端の高さ）まで。
-# 胴の幅で合わせると、鎧の肩当てや T ポーズの腕が入って測れず、大きすぎたり小さすぎたりした。横だけ widen 倍に広げられる
-s = (neck2.z + C.get('lift', 0.0) - C['bottom']) / H
 WID = C.get('widen', 1.0)
-# 首の輪の上の端を、首の骨（NeckTwist02）の少し下へ
-target = Vector((neck.x, neck.y + C.get('back', 0.0), neck2.z + C.get('lift', 0.0)))
-for v in V:
-    d = (v.co - ring) * s
-    d.x *= WID
-    v.co = target + d
+if MOUNT == 'waist':
+    # 腰の帯：帯の上の端を腰の骨（Waist）の高さへ置き、丈（bottom まで）で大きさを決める（縦横同じ倍率。柄がつぶれない）。
+    # Tripo のマントは帯の穴に比べて丈がとても長い（燕尾は約 4 倍）ので、そのままでは帯が腰より細い。
+    # そこで高さごとに、体を囲むのに要るだけ横と奥行きを広げる（体の半径＋gap ÷ 布の内側の半径。帯で一番広げ、下へ行くほど元の幅へ戻す）
+    wz = B['Waist'].z + C.get('lift', 0.0)
+    wsl = [q for q in BV if wz - 0.05 < q.z < wz - 0.01 and abs(q.x - hip.x) < 0.3]
+    bx0, bx1 = min(q.x for q in wsl), max(q.x for q in wsl)
+    by0, by1 = min(q.y for q in wsl), max(q.y for q in wsl)
+    s = (wz - C['bottom']) / H
+    target = Vector(((bx0 + bx1) / 2, (by0 + by1) / 2 + C.get('back', 0.0), wz))
+    for v in V:
+        d = (v.co - ring) * s
+        d.x *= WID
+        v.co = target + d
+    cape.data.update()
+    gap = C.get('gap', 0.012)
+    cv = BVHTree.FromPolygons([v.co.copy() for v in V], [tuple(p.vertices) for p in cape.data.polygons])
+    # 帯の所（上から 2〜8%）で、体を gap だけ空けて囲むのに要る横の倍率（体の半径＋gap ÷ 布の内側の半径。一番大きい向き）
+    need = 1.0
+    L = wz - C['bottom']
+    for frac in (0.02, 0.04, 0.06, 0.08):
+        z = wz - L * frac
+        for ang in range(0, 360, 15):
+            r = math.radians(ang); dv = Vector((math.sin(r), math.cos(r), 0))
+            c0 = Vector((target.x, target.y, z))
+            hc = cv.ray_cast(c0, dv, 1.0)                    # 布の内側（真ん中から外へ、最初に当たる所）
+            hb = bvh.ray_cast(c0 + dv * 1.0, -dv, 1.0)       # 体の外側（外から真ん中へ、最初に当たる所）
+            if hc[0] is None or hb[0] is None: continue
+            rc, rb = hc[3], 1.0 - hb[3]
+            if rc > 1e-4 and rb > 0: need = max(need, (rb + gap) / rc)
+    # 横と奥行きを同じ倍率で広げる（帯がちょうど腰を囲む。裾の広がりの割合は元のまま）。縦は丈のまま＝柄は縦に縮む
+    for v in V:
+        v.co.x = target.x + (v.co.x - target.x) * need
+        v.co.y = target.y + (v.co.y - target.y) * need
+    print('腰の帯：高さ', round(wz, 3), '体の幅', round(bx1 - bx0, 3), '厚み', round(by1 - by0, 3), '丈の倍率', round(s, 3),
+          '横の倍率', round(s * need, 3), '（縦に', round(need, 2), '分の 1 に縮めた）')
+else:
+    # 大きさは丈で決める：首の輪の上の端から、bottom（体の高さを 1 として、マントの下の端の高さ）まで。
+    # 胴の幅で合わせると、鎧の肩当てや T ポーズの腕が入って測れず、大きすぎたり小さすぎたりした。横だけ widen 倍に広げられる
+    s = (neck2.z + C.get('lift', 0.0) - C['bottom']) / H
+    # 首の輪の上の端を、首の骨（NeckTwist02）の少し下へ
+    target = Vector((neck.x, neck.y + C.get('back', 0.0), neck2.z + C.get('lift', 0.0)))
+    for v in V:
+        d = (v.co - ring) * s
+        d.x *= WID
+        v.co = target + d
 cape.data.update()
 print('マント：大きさ', round(s, 3), '三角形', tris, '→', sum(len(p.vertices) - 2 for p in cape.data.polygons))
 
@@ -114,12 +159,16 @@ print('押し出した頂点', pushed, '/', len(V))
 
 # ---- 4. 骨の鎖 ----
 zt = max(v.co.z for v in V); zb = min(v.co.z for v in V)
-z0 = min(shL.z, zt - 0.02) - C.get('start', 0.02)   # 鎖の始まり（肩の高さの少し下）。ここより上は首の根もとにくっつける
-ctr = Vector((neck.x, neck.y, 0))
+if MOUNT == 'waist':
+    z0 = zt - C.get('start', 0.04)                       # 鎖の始まり（帯の上の端の少し下）。ここより上は腰にくっつける
+    ctr = Vector((target.x, target.y, 0))                # 向きは体の真ん中から測る
+else:
+    z0 = min(shL.z, zt - 0.02) - C.get('start', 0.02)   # 鎖の始まり（肩の高さの少し下）。ここより上は首の根もとにくっつける
+    ctr = Vector((neck.x, neck.y, 0))
 
 
 def ang_of(p):
-    """首の真上から見た向き（度）。0＝真後ろ（+Y）、正＝体の左（+X）"""
+    """首（腰に巻く布は体の真ん中）の真上から見た向き（度）。0＝真後ろ（+Y）、正＝体の左（+X）"""
     return math.degrees(math.atan2(p.x - ctr.x, p.y - ctr.y))
 
 
@@ -133,11 +182,14 @@ cbvh = BVHTree.FromPolygons([v.co.copy() for v in V], [tuple(p.vertices) for p i
 def surface_at(theta, z, band=0.03, spread=14):
     """向き theta・高さ z で、マントの一番外側の面の点（外から首の軸へ向けて光線を飛ばし、最初に当たった所。無ければ None）。
     頂点を探す前のやり方は、減らした形では頂点がまばらで、途中の高さで点が見つからないことがあった"""
-    r = math.radians(theta)
-    d = Vector((math.sin(r), math.cos(r), 0))
-    o = Vector((ctr.x, ctr.y, z)) + d * 1.5
-    hit, nrm, idx, dist = cbvh.ray_cast(o, -d, 1.5)
-    return hit.copy() if hit is not None else None
+    # 布の重なりのすき間を光線が抜けることがある（腰に巻く布）ので、当たらなければ少し横の向きも試す
+    for off in (0, 4, -4, 8, -8):
+        r = math.radians(theta + off)
+        d = Vector((math.sin(r), math.cos(r), 0))
+        o = Vector((ctr.x, ctr.y, z)) + d * 1.5
+        hit, nrm, idx, dist = cbvh.ray_cast(o, -d, 1.5)
+        if hit is not None: return hit.copy()
+    return None
 
 
 chains = []
@@ -164,7 +216,9 @@ scn.collection.objects.link(rig)
 bpy.context.view_layer.objects.active = rig
 bpy.ops.object.mode_set(mode='EDIT')
 eb = ad.edit_bones
-an = eb.new('cape_anchor'); an.head = Vector((neck.x, neck.y, neck.z)); an.tail = an.head + up * 0.05
+ANCHOR = 'Hip' if MOUNT == 'waist' else 'Spine02'      # キャラのこの骨にくっつく（腰に巻く布は腰の骨）
+pin = hip if MOUNT == 'waist' else neck
+an = eb.new('cape_anchor'); an.head = Vector((pin.x, pin.y, pin.z)); an.tail = an.head + up * 0.05
 names = []
 for ci, c in enumerate(chains):
     prev = an; row = []
@@ -189,7 +243,11 @@ for v in V:
     a = ang_of(p)
     # 両どなりの鎖と割合
     ths = [chains[i]['theta'] for i in order]
-    if a <= ths[0]: pair = [(order[0], 1.0)]
+    if WRAP and (a <= ths[0] or a >= ths[-1]):
+        # ぐるりと囲む布：一番後ろの向きの鎖（ths[-1]）から、回って一番初めの鎖（ths[0]）までの間を分ける
+        t = ((a - ths[-1]) % 360) / max(1e-6, ths[0] + 360 - ths[-1])
+        pair = [(order[-1], 1 - t), (order[0], t)]
+    elif a <= ths[0]: pair = [(order[0], 1.0)]
     elif a >= ths[-1]: pair = [(order[-1], 1.0)]
     else:
         k = next(k for k in range(len(ths) - 1) if ths[k] <= a <= ths[k + 1])
@@ -247,7 +305,8 @@ rig.select_set(True); cape.select_set(True)
 bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=True, export_animations=False,
                           export_image_format='JPEG', export_jpeg_quality=85)
 meta = {
-    'anchor': 'Spine02',             # キャラのこの骨に付いて動く（首の輪と肩）
+    'anchor': ANCHOR,                # キャラのこの骨に付いて動く（首の輪と肩。腰に巻く布は帯で、腰の骨 Hip）
+    'wrap': WRAP,                    # 鎖が体をぐるりと囲む（一番後ろと一番前の鎖もつなぐ）
     'chains': names,                 # 鎖ごとの骨（上から下）
     # 鎖の点（骨の頭と、一番下の骨の先）。glTF の向き（Y が上）・模型の大きさ 1 に対して
     'points': [[[round(q.x, 4), round(q.z, 4), round(-q.y, 4)] for q in c['pts']] for c in chains],

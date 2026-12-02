@@ -211,13 +211,13 @@ tools/process_props.mjs  森の小物をゲーム用に軽くする道具（開�
 tools/process_tripo_props.mjs, tools/props_blender/  Tripo の小物を Blender で軽くして色を焼き付け直す道具（開発用）
 source_models/props/     倒木・キノコ・焚き火の元の模型（Tripo AI。まだゲームでは使っていない）
 assets/characters/       キャラの模型（骨と動き入り、軽くしたもの）と、動きの長さ・速さ（.json）
-source_models/characters/ キャラの元の模型（Tripo AI で骨付けした GLB。ゲームは読み込まない。英雄 3 人は *_hero.glb。2026-12-01）
+source_models/characters/ キャラの元の模型（Tripo AI で骨付けした GLB。ゲームは読み込まない。英雄 6 人は *_hero.glb。2026-12-01・12-02）
 source_models/capes/     英雄のマントの元の模型（Tripo AI。骨なし。ゲームは読み込まない）
 assets/capes/            英雄のマント（tools/characters/build_cape.py で体に合わせ、揺れる骨の鎖を入れた物。名前.json に鎖と体の筒）
 assets/weapons/          武器・盾の模型（持ち手を原点にそろえたもの）
 source_models/weapons/   武器・盾の元の模型（Tripo AI の GLB。ゲームは読み込まない）
 tools/process_weapons.mjs 武器・盾の模型の向きと持ち手をそろえ、軽くする道具（開発用。cd tools && npm ci）
-tools/decimate_weapon.py 数十万三角形ある Tripo の武器を、Blender で 4 万三角形に減らす道具（開発用。process_weapons.mjs の前に使う）
+tools/decimate_weapon.py 数十万三角形ある Tripo の武器を、Blender で 4 万三角形に減らす道具（開発用。process_weapons.mjs の前に使う。3 つ目の引数で目標の数）
 tools/characters/        キャラの模型を作る道具（Blender 4.2 で動かす開発用。下の「キャラの模型を作り直す」）
 tools/strip_clips.mjs    模型から、名前で指定した動きだけを外す道具（開発用。cd tools && node strip_clips.mjs ../assets/characters/archer.glb ma1 ma2 ma3）
 js/
@@ -244,10 +244,10 @@ js/
   game/miracles.js       祓魔僧の奇跡：覚える（初めから全部）・選ぶ・替える・待ち時間・加護と炎・目くらまし・しびれの残り。唱える・光壁・燃える・蘇る・天光柱・聖火彈・神罰雷は game/combat.js
   game/tutorial.js       教練（チュートリアル）：教練の一覧・置き方・手順と、動きの決まった相手。PlayCanvas に依存しない
   render/character-view.js 戦う人の見た目（キャラの模型と動き。戦闘の状態に合わせて動きを切り替える）
-  render/cape.js         英雄のマント（揺れもの）：首と肩は背骨に付け、下は骨の鎖を重さと揺れで動かし、体の筒の外へ押し出す
+  render/cape.js         英雄のマント（揺れもの）：首と肩は背骨に付け（腰に巻く布は腰の骨に）、下は骨の鎖を重さと揺れで動かし、体の筒の外へ押し出す
   render/fighter-view.js 仮の人形（キャラの模型が読み込めなかったときに使う）
   render/viewmodel.js    一人称で手元に見える武器と盾
-  render/weapons.js      武器・盾の模型の読み込み（模型が無い武器と矢は仮の形）
+  render/weapons.js      武器・盾の模型の読み込み（模型が無い武器と矢は仮の形）。弓の模型には弦が無いので、細い円柱 2 本の弦を張り、引く間は右手へ寄せる
   render/projectiles.js  飛んでいる矢の見た目（鷹目の貫く矢は金色の光の筋を引く）
   render/heat-vision.js  鷹の目（前は弓兵の鷹目。2 回目で弓兵の必殺技に使う）の見え方：画面を白黒にし、敵の体温を壁越しに 2D の絵で重ねて描く
   render/ult-dust.js     砂煙（広がり、舞い上がる。前は劍騎士の奧義。今は必殺技の地の属性）
@@ -361,6 +361,13 @@ blender -b --python tools/make_gate.py -- <質感のフォルダ> <出力先フ�
 blender -b --python tools/make_talisman.py -- assets/weapons/talisman.glb
 ```
 
+天啓聖者の護符「聖印」（2026-12-02）は、利用者が Tripo で作った円い板に、同じ道具で鎖と手の輪を付けます。2 つ目に板の模型を渡すと、
+板の一番薄い向きを前後に向け、直径 12 cm にして鎖の下に吊るします（板の材質の名前は `talisman_disc`。ゲームで唱える間に光らせる）。
+
+```
+blender -b --python tools/make_talisman.py -- assets/weapons/seiin.glb source_models/weapons/seiin.glb
+```
+
 ## 村の乗り物と給油機を作り直す（開発用）
 
 車 3 種（小さい車・ワゴン・荷台のある車）・トラクター・自転車・給油機を、Blender 4.2 で形から作ります（写真や画像は使わない）。
@@ -408,7 +415,9 @@ blender -b --python tools/characters/make_motions.py -- source_models/motions/cr
 - `tools/characters/lucerne_moves.py`：長柄鎚の技（打落・撥上・大薙・車輪・碎顱）と、柄の先を持って立てる待機・歩きなど。`"lucerne": true` のキャラ（打擊騎士）
 - `tools/characters/dagger_moves.py`：短劍の技（斜斬・斬上・刺突・亂斬・雙斬・暗殺の背刺）。`"dagger": true` のキャラ（弓兵）
 - `tools/characters/build_cape.py`：英雄のマント（揺れもの。2026-12-01）。`blender -b --python tools/characters/build_cape.py -- <キャラ名>`。
-  体（`assets/characters/<名前>.glb`）を先に作ってから回す。数は `characters.json` の `cape`（source・bottom・widen・lift・back・chains・segments）
+  体（`assets/characters/<名前>.glb`）を先に作ってから回す。数は `characters.json` の `cape`（source・bottom・widen・lift・back・chains・segments）。
+  `"mount": "waist"` なら首ではなく腰に巻く布（2026-12-02。天翔弓聖・天啓聖者）：帯の上を腰の骨の高さに、帯が体を `gap` の隙間で囲む大きさにそろえ、
+  丈は `bottom` の高さまで（縦だけ縮める）。腰の布は腰の骨（Hip）に付けて動く。`"wrap": true` は体を一周する布（最後と最初の鎖もつなぐ）。`start` は帯から鎖が始まる深さ
 - `tools/characters/ctrl_moves.py`：操の専用の動き（楯劍騎士 `sh_whip`・長柄騎士 `sp_wall`・弓兵 `bw_gale`）。時刻は `js/game/data.js` の `CONTROL` とそろえる。打擊騎士の爆炎は今ある叩きつけの動きを使い、劍騎士の雷步は動きを作らない
 - `tools/characters/ult_moves.py`：必殺技の専用の動き（楯劍騎士 `sh_ult`・劍騎士の長劍 `ls_flash`・弓兵 `bw_ult`・長柄騎士 `sp_ult`・打擊騎士 `mc_ult`/`wh_ult`/`lc_ult`・祓魔僧 `cl_gate`）。全キャラで呼び、その人物の物だけ作る。時刻は `js/game/data.js` の `ULT_SPECS` とそろえる
 - `tools/characters/weapon_common.py`：4 つの武器で共通の道具（溜めの震え・回転・両手持ちの姿勢の書き方 `two_hand`・鈍器の暗殺 `blunt_assassin_keys`）。

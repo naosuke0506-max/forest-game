@@ -12,6 +12,8 @@
 //   鎚（鎚矛・戰鎚・長柄鎚）：槍と同じく太い方が頭。頭の一番広い向きを X にし、鎚の面（嘴より短く出ている側）を +X にする
 //     （技の動きの「打つ側」が +X。鎚矛は頭が丸いので、どちらでもよい）
 //   盾：一番薄い軸が厚み。横幅の広い側が上。真ん中の出っ張り（ボス）が出ている側が表
+//   弓：握りが原点、弓の先が Z の向き、弦の側が +Y（js/render/weapons.js の仮の弓と同じ）。反りの軸（残りの 2 軸の広い方）で、
+//     両端（弓の先）が握りより出ている側が弦の側。弦は模型に無いので、弓の先の点（tips）を書き出し、ゲームが張る
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { NodeIO } from '@gltf-transform/core';
@@ -37,6 +39,11 @@ const WEAPONS = {
   hekireki:    { kind: 'sword', length: 0.95, grip: 0.4, tris: 3000, tex: 512, error: 0.06 },    // 紫電劍聖の雙劍「霹靂」（同じ模型を両手に 1 本ずつ）
   sengaku:     { kind: 'spear', length: 2.5,  grip: 0.25, tris: 3000, tex: 512, error: 0.06 },   // 巖嶽槍王の斧槍「穿嶽」（持ち方は今の槍と同じ）
   meien:       { kind: 'shield', length: 0.9, tris: 3000, tex: 1024, aux: 512, error: 0.06, flipFront: true },   // 蒼溟聖騎の中楯「溟淵」（表裏を逆に。凹凸・金属感の画像は 512）
+  // 残りの 3 人の英雄の武器（2026-12-02。同じ作り方。長さと持つ位置は、前の戰鎚・鎚矛・短劍と同じ）
+  shakuten:    { kind: 'hammer', length: 1.15, grip: 0.31, tris: 3000, tex: 512, error: 0.06 },  // 紅焔鎚王の戰鎚「灼天」
+  seisai:      { kind: 'hammer', length: 0.75, grip: 0.2, tris: 3000, tex: 512, error: 0.06 },   // 天啓聖者の鎚矛「聖裁」
+  hayate:      { kind: 'sword', length: 0.40, grip: 0.45, tris: 3000, tex: 512, error: 0.06 },   // 天翔弓聖の短劍「疾風」
+  tenkyu:      { kind: 'bow', length: 1.3, tris: 3000, tex: 512, error: 0.06 },                   // 天翔弓聖の長弓「天穹」（弦は無いので、ゲームが張る。弓の先の点を weapons.json の tips に書く）
 };
 
 const [srcDir, outDir, ...only] = process.argv.slice(2);   // only：名前を渡すと、その武器だけ作り直す
@@ -156,6 +163,20 @@ function orient(id, opt, P) {
     const origin = [...mid]; origin[long] = gripPos;
     return { m: frame(ex, ey, ez, origin, opt.length / L), note: `穂先 ${a > b ? '始め' : '終わり'}側` };
   }
+  if (opt.kind === 'bow') {
+    const others = [0, 1, 2].filter((k) => k !== long);
+    const curve = size[others[0]] >= size[others[1]] ? others[0] : others[1];   // 反りの軸
+    let tip = 0, nt = 0, grip = 0, ng = 0;
+    for (let i = 0; i < P.length; i += 3) {
+      const t = (P[i + long] - lo) / L;
+      if (t < 0.06 || t > 0.94) { tip += P[i + curve]; nt++; } else if (t > 0.45 && t < 0.55) { grip += P[i + curve]; ng++; }
+    }
+    tip /= Math.max(1, nt); grip /= Math.max(1, ng);
+    const str = tip > grip ? 1 : -1;                        // 弓の先が出ている側が弦
+    const ez = unit(long, 1), ey = unit(curve, str), ex = cross(ey, ez);
+    const origin = [...mid]; origin[long] = (lo + hi) / 2; origin[curve] = grip;
+    return { m: frame(ex, ey, ez, origin, opt.length / L), note: `弦 ${str > 0 ? '+' : '-'}（先 ${tip.toFixed(3)} / 握り ${grip.toFixed(3)}）` };
+  }
   // 盾
   const thin = size.indexOf(Math.min(...size));
   const side = [0, 1, 2].find((k) => k !== thin && k !== long);
@@ -215,6 +236,15 @@ for (const [id, opt] of Object.entries(WEAPONS)) {
   const Q = readPositions(prim);
   const box = [0, 1, 2].map((k) => extent(Q, k).map((v) => +v.toFixed(3)));
   meta[id] = { kind: opt.kind, triangles: tris(), box };
+  if (opt.kind === 'bow') {
+    // 弓の先（弦を掛ける所）：両端で一番外の点
+    const ends = [[Infinity, null], [-Infinity, null]];
+    for (let i = 0; i < Q.length; i += 3) {
+      if (Q[i + 2] < ends[0][0]) ends[0] = [Q[i + 2], i];
+      if (Q[i + 2] > ends[1][0]) ends[1] = [Q[i + 2], i];
+    }
+    meta[id].tips = ends.map(([, i]) => [Q[i], Q[i + 1], Q[i + 2]].map((v) => +v.toFixed(3)));
+  }
   console.log(`${id}: ${before} → ${tris()} 三角形  ${note}  範囲 X${box[0]} Y${box[1]} Z${box[2]}  ${Math.round((await fs.stat(out)).size / 1024)}KB`);
 }
 await fs.writeFile(path.join(outDir, 'weapons.json'), JSON.stringify(meta, null, 2) + '\n');

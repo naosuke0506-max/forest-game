@@ -5,11 +5,11 @@
 | `shield.glb` | 蒼溟聖騎（前の盾剣騎士） | 利用者が Tripo AI で作成（骨付けも Tripo）。2026-12-01 に英雄の模型（`source_models/characters/shield_hero.glb`）へ替えた | 下記 |
 | `sword.glb` | 紫電劍聖（前の剣騎士） | 同上（`sword_hero.glb`。2026-12-01） | 下記 |
 | `polearm.glb` | 巖嶽槍王（前の長柄騎士） | 同上（`polearm_hero.glb`。2026-12-01） | 下記 |
-| `blunt.glb` | 打撃騎士 | 同上 | 下記 |
-| `archer.glb` | 弓兵 | 同上 | 下記 |
-| `cleric.glb` | 聖職者 | 同上 | 下記 |
+| `blunt.glb` | 紅焔鎚王（前の打撃騎士） | 同上（`blunt_hero.glb`。2026-12-02） | 下記 |
+| `archer.glb` | 天翔弓聖（前の弓兵） | 同上（`archer_hero.glb`。2026-12-02） | 下記 |
+| `cleric.glb` | 天啓聖者（前の聖職者） | 同上（`cleric_hero.glb`。2026-12-02） | 下記 |
 
-- 元の模型（Tripo の書き出しそのまま）は `source_models/characters/` にある（前の騎士の模型 `*_knight.glb` も残してある）
+- 元の模型（Tripo の書き出しそのまま）は `source_models/characters/` にある（前の模型 `*_knight.glb`・`archer.glb`・`cleric.glb` も残してある）
 - 英雄のマント（`assets/capes/`。2026-12-01）は、利用者が Tripo AI で作ったマント（`source_models/capes/`）を、`tools/characters/build_cape.py` で体に合わせ、揺れる骨の鎖を入れた物
 - 動きは、利用者の以前のゲーム「魔境争覇」の剣士の模型（非公開のリポジトリ）から、`tools/characters/build_character.py` で Tripo の骨へ移したもの。
   元の動きは、歩き・走りなどが利用者の Mixamo から書き出した動作、武器の技が手付け。魔境争覇の剣士の模型そのものはこのリポジトリに入れていない
