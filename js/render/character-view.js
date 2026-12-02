@@ -36,6 +36,12 @@ export function loadCharacterModel(app, id) {
   return cache.get(id);
 }
 
+// 一人称で弓が前をふさがないように（2026-12-02。applyFirstPerson）。down・out：引いていない間に左腕を下げる・外へ開く角度、
+// cant：引いている間に弓を握りのまわりで右へ傾ける角度（度）
+export const BOW_FP = { down: 30, out: 25, cant: 25 };
+// 弓の形は「Z の向きに弓の先、+Y の側に弦」。持ち手の点は「+Y が上の弓の先、+X が弦の側」なので、(1,1,1) の軸で -120 度回して Z→Y、Y→X、X→Z に入れ替える
+const BOW_HOLD = new pc.Quat().setFromAxisAngle(new pc.Vec3(1, 1, 1).normalize(), -120);
+const fpAxis = new pc.Vec3();
 const RUN_FROM = 1.6;   // これより速いと走りの動き（m/秒）
 const BLEND = 0.15;     // 動きを切り替えるときに混ぜる時間（秒）
 
@@ -87,9 +93,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     const model = createWeaponModel(id);
     shownModel = model;
     if (WEAPONS[id].kind === 'bow') {
-      // 弓の形は「Z の向きに弓の先、+Y の側に弦」。持ち手の点は「+Y が上の弓の先、+X が弦の側」なので、
-      // (1,1,1) の軸で -120 度回して Z→Y、Y→X、X→Z に入れ替える
-      weaponHolder = attach('socket_bow', model, null, [0, 0, 0], new pc.Quat().setFromAxisAngle(new pc.Vec3(1, 1, 1).normalize(), -120));
+      weaponHolder = attach('socket_bow', model, null, [0, 0, 0], BOW_HOLD);
     } else {
       // 武器は -Z の向きへ伸びているので、+Y（刃先）へ起こす。槍は後ろ寄りを持つ
       weaponHolder = attach('socket_R', model, [90, 0, 0], id === 'spear' ? [0, 0, 0.55] : [0, 0, 0]);
@@ -372,6 +376,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   const AIM = { stand: 0.9, crouch: 0.8, prone: 0.25 };   // 上下の向きのうち、上体を傾ける割合（伏せていると少し）
   // 楯を持つ左腕：目の前に楯が来て前が見えなくならないよう、一人称のときだけ肩から下げて外へ開く（度。ほかの人から見える姿は変えない）
   const SHIELD_FP = { down: 24, out: 20 };
+  let bowFp = 0;   // 一人称で弓を引いている割合（0〜1。なめらかに変える）
   const EYE_UP = -0.04, EYE_FWD = 0.1;                    // 頭の骨の付け根から目までの高さ・前（m。目の高さが今までの 1.65 m になるように）
   function applyFirstPerson(dt) {
     if (!headBone) return;
@@ -390,6 +395,27 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       qArm.setFromAxisAngle(pc.Vec3.UP, SHIELD_FP.out);
       qBone.mul2(qArm, qBone);
       lArm.setRotation(qBone);
+    } else if (WEAPONS[fighter.weapon]?.kind === 'bow' && lArm && weaponHolder) {
+      // 弓（2026-12-02）：天穹は太くて飾りが大きく、目の近くで前をふさいだ。一人称のときだけ、
+      // 引いていない間は左腕を下げて外へ開き（弓の上の先が目の横に来ないように）、引いている間は弓を握りのまわりで右へ傾ける（上の弓の先が狙いの右へ逃げる）
+      const drawing = fighter.action?.kind === 'draw';
+      bowFp += ((drawing ? 1 : 0) - bowFp) * Math.min(1, dt * 12);
+      const rest = 1 - bowFp;
+      if (rest > 0.01) {
+        qArm.setFromAxisAngle(root.right, -BOW_FP.down * rest);
+        qBone.mul2(qArm, lArm.getRotation());
+        qArm.setFromAxisAngle(pc.Vec3.UP, BOW_FP.out * rest);
+        qBone.mul2(qArm, qBone);
+        lArm.setRotation(qBone);
+      }
+      weaponHolder.setLocalRotation(BOW_HOLD);
+      if (bowFp > 0.01 && sockR) {
+        // 矢の向き（右手 → 弓の握り）のまわりに回す。前から見て時計回り＝上の先が右へ
+        fpAxis.sub2(weaponHolder.getPosition(), sockR.getPosition()).normalize();
+        qArm.setFromAxisAngle(fpAxis, BOW_FP.cant * bowFp);
+        qBone.mul2(qArm, weaponHolder.getRotation());
+        weaponHolder.setRotation(qBone);
+      }
     }
     // 頭（兜）を潰して隠す（目の前に兜の内側が映らないように）
     headBone.setLocalScale(0.001, 0.001, 0.001);
@@ -508,6 +534,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       if (v === firstPerson) return;
       firstPerson = v;
       eyeReady = false;
+      if (!v && weaponHolder && WEAPONS[shownWeapon]?.kind === 'bow') { weaponHolder.setLocalRotation(BOW_HOLD); bowFp = 0; }   // 一人称で傾けた弓を戻す
       if (!v && !headHidden) headBone?.setLocalScale(1, 1, 1);
     },
     /** 一人称で、左腕（と楯）を隠す（暗殺などの決まった動きの間）。外すと戻す */
