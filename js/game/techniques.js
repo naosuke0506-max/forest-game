@@ -47,10 +47,12 @@ function start(f, tech, name, step, ctx, charge = 0, paid = false) {
  */
 export function controlTech(f, set, input, now, ctx) {
   const a = f.action;
-  if (ctx.pressed) f._press = { at: now, follow: now <= (f._followUntil ?? -1), used: false };
+  // held：押している（コントローラーの R2 も含む）。instant：R2 で押した＝長押しを待たずに溜める（2026-12-03）
+  const held = ctx.held ?? input.attack;
+  if (ctx.pressed) f._press = { at: ctx.instant ? now - TECH.hold : now, follow: now <= (f._followUntil ?? -1), used: false };
   const p = f._press;
   // 長押しになった：溜攻撃 1 のすぐ後なら 2 段目を待つ（溜攻撃 1 の一撃の後なら、戻りを待たずに移る）。ほかは溜め始める
-  if (input.attack && p && !p.used && now - p.at >= TECH.hold) {
+  if (held && p && !p.used && now - p.at >= TECH.hold) {
     if (p.follow && set.charge2 && (!a || (a.kind === 'attack' && a.name === 'charge' && a.hit))) {
       p.used = true;
       f.action = { kind: 'charge2', t: 0 };
@@ -66,7 +68,7 @@ export function controlTech(f, set, input, now, ctx) {
   }
   // 溜めている間にボタンが離れていれば、離した瞬間を見逃していても放つ（隠れる・ひるむなどで入力を受けなかったとき）
   const charging = a?.kind === 'charge' || a?.kind === 'charge2';
-  if (!ctx.released && !(charging && !input.attack)) return;
+  if (!ctx.released && !(charging && !held)) return;
   // 離した：溜めていれば放つ。短く押しただけなら通常攻撃（攻撃の途中なら、次の段として覚えておく）
   if (a?.kind === 'charge') start(f, set.charge, 'charge', 0, ctx, Math.min(1, a.t / set.charge.full), true);
   else if (a?.kind === 'charge2') { if (!start(f, set.charge2, 'charge2', 0, ctx)) f.action = null; }

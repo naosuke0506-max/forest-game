@@ -179,6 +179,11 @@
 - **捕捉（ロックオン）**（2026-11-24。利用者の指示）：右の「捕捉」ボタン（PC は Tab）。選ぶ・続ける・狙う所は `js/game/lockon.js`（数は `data.js` の `LOCK`）、
   体を向けるのは `controller.js` の `lockAim`（`updateLook` と `pitch`）、ボタン・照準（`#lockmark`）・外れる訳は `match-session.js` の「捕捉」。
   確かめは作業用の場所の `locktest.js`（教練・基本の案山子で、捕まえる・向き直る・付いていく・解除・遠い・家の壁越し・見失う）
+- **コントローラー**（2026-12-03。利用者の指示：画面のボタンで風景が隠れるので、PS5 の DualSense で遊べるように。割り当ては利用者が決めた。決まっていない分は Claude の案）：
+  読むのは `js/input/gamepad.js`（Gamepad API。試合の中は `input.js` の `read()` の形に、選ぶ画面は十字キー・○・× で部品を押す）。コントローラーの間は body に `.pad` が付いて
+  画面のボタンを隠し、右下の札（`js/ui/pad-hud.js`。隠したボタンから写す）だけを出す。**ボタン・操作を足すときは**、`gamepad.js` の割り当て・`pad-hud.js` の `ITEMS`・
+  教練の文の書き換え（`tutor-panel.js` の `PAD_KEYS`）・`docs/DESIGN.md` と `README.md` の表にも足す。選ぶ画面を足すときは `gamepad.js` の `LAYERS`（と `PREFER`・`BACK`）に足す。
+  確かめは作業用の場所の `padtest.js`（偽のコントローラーで、題の画面 → 大廳 → 開戰 → 試合の各ボタン）。本物の iPad と DualSense では、まだ確かめていない
 - **太陽・月のさえぎり**（2026-11-22。利用者の指示：全ての時間帯で、建物や障害物越しに太陽が見えないように）：まぶしさ（`sun-glare.js`）と太陽・月の円盤（`sky-lights.js`）は、
   `sun-glare.js` の `createSkyOcclusion`（地面の起伏・`game/sight.js` の視線をさえぎる物・木の葉）で隠す。新しい建物や大きな物を足すときは、`sight` にも登録する
   （bot の目・三人称のカメラ・太陽が同じ形を使う）。確かめは作業用の場所の `sunshot.js`（朝・昼・夕暮れ・夜に、家の中・家の陰・教会の塔の陰から太陽の方を撮る）

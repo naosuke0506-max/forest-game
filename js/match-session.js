@@ -40,6 +40,7 @@ import { returnToHall } from './core/resume.js';
 import { createLanterns } from './render/lantern.js';
 import { createTimeGate } from './ui/time-gate.js';
 import { createLockOn } from './game/lockon.js';
+import { createPadHud } from './ui/pad-hud.js';
 
 const PLAYER_COLOR = '#ffd75e';
 const BOT_COLORS = ['#e0574a', '#5aa6e0', '#7cc070'];
@@ -167,6 +168,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     return [f, m ? createCharacterView(app, f, terrain, m) : createFighterView(app, f, terrain)];
   }));
   const hud = createHud(match, me, { label: lesson ? ['教練', lesson.name] : null, trial: !lesson && phaseDuration && phaseDuration < 1e5 ? phaseDuration : null });   // 教練では残り時間の代わりに教練の名前
+  const padHud = createPadHud();   // コントローラーで遊ぶ間の右下の札（ui/pad-hud.js）
   // 試合の前に選んだ兵器・變異：その刻を越えたときに届く（中身はまだ無いので、今は知らせだけ）
   const arms = ARMS[loadout?.arms], mutation = MUTATIONS[loadout?.mutation];
   me.arms = null; me.potion = null;
@@ -451,6 +453,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   let attackMode = '';   // 攻撃ボタンの今の表示（ふつう / 暗殺 / とどめ）
   const refreshAttack = (mode = attackMode) => {
     attackMode = mode;
+    attackBtn.dataset.mode = mode;   // コントローラーの札（ui/pad-hud.js）が「とどめ」を出すのに読む
     if (mode === 'assassinate') setBtn(attackBtn, ICONS.dagger, L.assassinate);
     else if (mode === 'finisher') setBtn(attackBtn, ICONS.skull, L.finisher);
     else setBtn(attackBtn, weaponIconOf(me.weapon), attackLabel());
@@ -461,7 +464,15 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   // 右のボタン（出る・隠れる・壁に背を付ける・壁から離れる）
   const useBtn = document.getElementById('btn-use');
   let nearSpot = null, nearWall = null, useTimer = 0;
-  const held = { use: false, sprint: false, door: false, lantern: false, lock: false };   // 前のフレームにボタンを押していたか
+  const held = { use: false, sprint: false, door: false, lantern: false, lock: false, context: false };   // 前のフレームにボタンを押していたか
+  // コントローラーの ○（その場でできること。2026-12-03）：隠れている・壁に背を付けている・梯子の前なら「出る・離れる・掴む」、
+  // 扉と隠れ場所が両方近ければ近い方、扉だけなら扉、ほかは隠れる・壁に背を付ける（壁は扉の横にもあるので、扉を先にする）
+  const ctxChoice = () => {
+    if (me.hidden || me.cover || ladderNear) return 'use';
+    if (!nearDoor) return 'use';
+    if (nearSpot && Math.hypot(nearSpot.x - me.x, nearSpot.z - me.z) < Math.hypot(nearDoor.cx - me.x, nearDoor.cz - me.z)) return 'use';
+    return 'door';
+  };
   // 捕捉（ロックオン。2026-11-24。利用者の指示。game/lockon.js・数は data.js の LOCK）：「捕捉」ボタン（PC は Tab）で、
   // 近くの直接見える敵を捕まえる。捕まえている間は体が自動でその敵へ向き（player/controller.js の lockAim）、胸に照準の印が出る。
   // もう一度押す（「解除」）か、相手が倒れる・隠れる・遠ざかる・見えなくなる、自分が倒れる・隠れる・壁に背を付ける・梯子を掴むと外れる
@@ -820,9 +831,10 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       player.turnScale = !me.alive ? 0 : (me.stun > 0 ? 0.3 : 1) * (me.stance === 'prone' ? 0.35 : me.stance === 'crouch' ? 0.75 : 1);
       player.noRun = !canRun(me);
       // ボタンは押した瞬間だけ働かせる（押している間ずっと働くと、指を離すまでの数フレームで入って出てしまう：壁裏隠れ・疾驅）
-      const usePressed = input.use && !held.use, sprintPressed = input.sprint && !held.sprint, doorPressed = input.door && !held.door;
+      const ctxPressed = input.context && !held.context, ctx = ctxPressed ? ctxChoice() : '';
+      const usePressed = (input.use && !held.use) || ctx === 'use', sprintPressed = input.sprint && !held.sprint, doorPressed = (input.door && !held.door) || ctx === 'door';
       const lanternPressed = input.lantern && !held.lantern, lockPressed = input.lock && !held.lock;
-      held.use = !!input.use; held.sprint = !!input.sprint; held.door = !!input.door; held.lantern = !!input.lantern; held.lock = !!input.lock;
+      held.use = !!input.use; held.sprint = !!input.sprint; held.door = !!input.door; held.lantern = !!input.lantern; held.lock = !!input.lock; held.context = !!input.context;
       // 捕捉（ロックオン）：押すと、近くの直接見える敵を捕まえる。捕まえていれば外す
       const lockFree = running && me.alive && !me.hidden && !me.cover && !player.ladder && !spectating;
       if (lockPressed && lockFree) {
@@ -973,6 +985,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
           const dm = nearDoor ? (nearDoor.open ? 'close' : 'open') : '';
           if (dm && doorBtn.dataset.label !== dm) { doorBtn.dataset.label = dm; setBtn(doorBtn, ICONS.door, dm === 'open' ? L.doorOpen : L.doorClose); }
         }
+        // コントローラーの ○ が今どちらを押すか（ui/pad-hud.js が ○ の札にする）
+        { const c = ctxChoice(); useBtn.classList.toggle('pad-ctx', c === 'use'); doorBtn?.classList.toggle('pad-ctx', c === 'door'); }
         // 攻撃ボタン：無防備な相手が近くにいれば「とどめ」（暗殺は別の暗殺ボタン）
         const helplessNear = fighters.some((f) => f !== me && f.alive && f.helpless > 0 && Math.hypot(f.x - me.x, f.z - me.z) < 2.6);
         const want = helplessNear ? 'finisher' : '';
@@ -1092,6 +1106,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         if (lockMark.hidden === on) lockMark.hidden = !on;
       }
       hud.update(dt);
+      padHud.update(dt);
       hud.updateVitals(me);
       minimap.update(dt, spectating || me);
       if (zones && me.alive && (zoneTimer -= dt) <= 0) {

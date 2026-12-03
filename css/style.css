@@ -1111,3 +1111,27 @@ canvas.heat { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 12;
 
 /* bot の札（順位・結果の名前の横） */
 .bot-tag { margin-left: 5px; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; font: 400 10px var(--mono); color: var(--dim); letter-spacing: .03em; vertical-align: 1px; }
+
+/* コントローラーで遊ぶ間（2026-12-03。js/input/gamepad.js が body に .pad を付ける。画面に触れると外れる）：
+   風景が広く見えるよう、試合の画面のボタンと移動スティックを隠し、右下に小さな札だけを出す（js/ui/pad-hud.js） */
+body.pad #hud .act-btn, body.pad #hud .icon-btn, body.pad #stick { display: none !important; }
+/* 選ぶ画面で、十字キーで選んでいる部品（○ で押す） */
+.pad-focus { outline: 2px solid var(--gold-hi) !important; outline-offset: 3px; box-shadow: 0 0 0 5px rgba(217, 180, 95, .28), 0 0 18px rgba(243, 220, 154, .45) !important; }
+.padbar { position: absolute; right: calc(18px + var(--safe-r)); bottom: calc(18px + var(--safe-b)); display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
+.padbar[hidden], .pad-chip[hidden] { display: none; }
+.pad-chip { position: relative; display: flex; align-items: center; gap: 8px; min-width: 112px; padding: 4px 12px 4px 5px; overflow: hidden;
+  border: 1px solid rgba(217, 180, 95, .55); border-radius: 18px; background: linear-gradient(180deg, rgba(28, 22, 13, .78), rgba(12, 10, 7, .78));
+  font-family: var(--serif); font-weight: 600; font-size: 14px; letter-spacing: .1em; color: #fff3d6; text-shadow: 0 1px 2px rgba(0, 0, 0, .8); }
+.pad-chip.on { border-color: var(--gold-hi); box-shadow: 0 0 10px rgba(243, 220, 154, .45); }
+.pad-chip.cool { color: rgba(255, 243, 214, .55); }
+/* ボタンの印（PS の形の色：○ 赤・× 青・□ 桃・△ 緑。L・R・十字キーは金） */
+.pc-key { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 5px; box-sizing: border-box; border-radius: 13px;
+  background: rgba(0, 0, 0, .55); border: 1px solid var(--gold-dim); color: var(--gold-hi); font: 700 12px var(--sans); letter-spacing: 0; white-space: nowrap; }
+.pc-key small { margin-left: 2px; font: 600 9px var(--serif); color: #fff3d6; }
+.pc-key.circle { color: #ff6f6f; } .pc-key.cross { color: #8fb4ff; } .pc-key.square { color: #ff9ad8; } .pc-key.triangle { color: #7fe0b8; }
+.pc-label { white-space: nowrap; }
+.pc-label small { display: none; }
+.pc-num { font: 600 12px var(--sans); color: var(--gold-hi); letter-spacing: 0; }
+.pc-num:empty { display: none; }
+/* 待ち時間：札の下の細い線が減っていく */
+.pc-cd { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: rgba(243, 220, 154, .8); }
