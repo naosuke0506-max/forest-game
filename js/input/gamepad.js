@@ -6,6 +6,8 @@
 //     × 迴避（長押しで疾驅）・□ 屈身（長押しで伏せる）・○ その場でできること（隠れる・出る・扉・梯子・壁。長押しで搜索）
 //   Claude の案（まだ決まっていない分）：R3 捕捉・△ 操・L3 點燈・L3＋R3 必殺・オプション 設定（長押しで視點）
 //   クリエイトと PS ボタンは iPad が使う（画面の写真・ホーム）ので使わない。
+//   上は初めの割り当て。設定の「操縱器」で操作ごとにボタンを替えられ、この端末に保存する（2026-12-03。input/pad-map.js・ui/pad-remap.js）。
+//   オプションと、選ぶ画面の十字キー・○・× は替えない
 //   使い始めると body に .pad が付き、画面のボタンが隠れる（css/style.css・ui/pad-hud.js）。画面に触れると戻る
 
 export const PAD = {
@@ -20,14 +22,15 @@ export const PAD = {
   repeat: [0.38, 0.13],  // 選ぶ画面で、十字キーを押し続けた時に次へ進む間（初め・続き。秒）
   menuStick: 0.55,       // 選ぶ画面で、左スティックをこれより倒すと十字キーと同じ
 };
-const B = { cross: 0, circle: 1, square: 2, triangle: 3, l1: 4, r1: 5, l2: 6, r2: 7, options: 9, l3: 10, r3: 11, up: 12, down: 13, left: 14, right: 15 };
+import { BTN as B, ACTIONS, padMap, onPadMap, keyParts, padCapture } from './pad-map.js';
 const COUNT = 16;
 
 // 選ぶ画面（上にあるものから）。ここに無い時に試合の画面（#hud）が出ていれば、試合の操作
-const LAYERS = ['settings', 'reward', 'result', 'matching', 'intro', 'coffin', 'title', 'lobby'];
+const LAYERS = ['namer', 'settings', 'reward', 'result', 'matching', 'intro', 'coffin', 'title', 'lobby'];   // namer：名乘（設定の上にも出る）
 // 開いた時に光らせる部品（無ければ、十字キーを押すまで光らせない）
 const PREFER = {
-  settings: ['#settings-close'],
+  namer: ['#namer-ok'],
+  settings: ['.set-tab[aria-pressed="true"]', '#settings-close'],
   reward: ['.reward-card:not([disabled])'],
   result: ['#again'],
   coffin: ['#coffin-open'],
@@ -36,7 +39,7 @@ const PREFER = {
   lobby: ['.sel', '[aria-pressed="true"]', '.menu [data-go]', '.start'],
 };
 // × で戻る
-const BACK = { settings: '#settings-close', matching: '#matching-back', intro: '#intro-skip', lobby: '#lobby-back' };
+const BACK = { namer: '#namer-cancel', settings: '#settings-close', matching: '#matching-back', intro: '#intro-skip', lobby: '#lobby-back' };
 
 /** 見えていて押せるか */
 function usable(el) {
@@ -62,9 +65,27 @@ export function createGamepadInput(cb) {
   const prev = new Array(COUNT).fill(false);
   const mute = new Set();   // 場面が替わった時に押していたボタン（離すまで使わない）
   let mode = 'none', last = 0, padOn = false;
-  let crossAt = null, circleAt = null, optAt = null;
-  const s3 = { l: null, r: null, chord: false };
+  let optAt = null;
+  const tapAt = { dodge: null, context: null };   // 短く押す／長く押す：押し始めた時刻
   let squareDown = false;
+  // 割り当て（input/pad-map.js）を、ボタンごとに引ける形にしておく（設定で替えたら作り直す）
+  let plan = null;
+  const rebuild = () => {
+    const m = padMap();
+    const solo = [];     // [操作, ボタン]
+    const chords = [];   // [操作, [ボタン, ボタン]]
+    const comp = new Set();   // 同時押しに使っているボタン
+    for (const a of ACTIONS) for (const k of m[a.id] || []) {
+      if (typeof k === 'string') { const ps = keyParts(k); chords.push([a.id, ps]); ps.forEach((i) => comp.add(i)); } else solo.push([a.id, k]);
+    }
+    plan = { solo, chords, comp };
+  };
+  rebuild();
+  onPadMap(() => { rebuild(); clearPlay(); });
+  // 同時押しに使うボタン：押した事を少し待つ（その間にもう片方が押されたら同時押し、押されなければ普通に押した事にする）
+  const eff = new Array(COUNT).fill(false), effPrev = new Array(COUNT).fill(false);
+  const pend = new Array(COUNT).fill(null), used = new Array(COUNT).fill(false), pulse = new Array(COUNT).fill(false);
+  const chordOn = new Map(), chordEdge = new Map();   // 同時押しの操作 → 押している間 true・このフレームに押した（down）／離した（up）
   // 選ぶ画面
   let focus = null, focusLayer = null, navDir = null, navNext = 0, refocusAt = 0;
 
@@ -91,8 +112,8 @@ export function createGamepadInput(cb) {
     state.moveX = state.moveY = 0; state.lookX = state.lookY = 0;
     for (const k in held) held[k] = false;
     for (const k in latched) latched[k] = false;
-    crossAt = circleAt = optAt = null;
-    s3.l = s3.r = null; s3.chord = false;
+    optAt = null; tapAt.dodge = tapAt.context = null;
+    eff.fill(false); effPrev.fill(false); pend.fill(null); used.fill(false); pulse.fill(false); chordOn.clear(); chordEdge.clear();
     if (squareDown) { squareDown = false; cb.stanceUp(); }
   }
 
@@ -148,12 +169,59 @@ export function createGamepadInput(cb) {
     }
   }
 
+  /**
+   * 操作 1 つを、そのボタンの押した・離した・押している、で動かす
+   * @param {string} id 操作（input/pad-map.js の ACTIONS）
+   */
+  let nowMs = 0;
+  function fire(id, isDown, isUp, isHeld = false) {
+    const now = nowMs;
+    switch (id) {
+      case 'attack': case 'heavy': case 'guard': case 'cast': case 'control':
+        if (isHeld || isDown) held[id] = true;
+        break;
+      case 'dodge':
+        // 短く押して離す＝迴避、長押し＝疾驅
+        if (isDown) tapAt.dodge = now;
+        if (isHeld && tapAt.dodge != null && now - tapAt.dodge >= PAD.tap * 1000) { latched.sprint = true; tapAt.dodge = null; }
+        // 離した時も、押していた長さで決める（フレームが遅れて、長押しの間に読めなかった時のため）
+        if (isUp && tapAt.dodge != null) { if (now - tapAt.dodge >= PAD.tap * 1000) latched.sprint = true; else latched.dodge = true; tapAt.dodge = null; }
+        break;
+      case 'context':
+        // 短く押して離す＝その場でできること、長押し＝搜索。倒れて見ている間は「觀次」、教練を終えたら「歸」
+        if (isDown) tapAt.context = now;
+        if ((isHeld || isUp) && tapAt.context != null && now - tapAt.context >= PAD.ctxHold * 1000) { latched.search = true; tapAt.context = null; }
+        if (isUp && tapAt.context != null) {
+          tapAt.context = null;
+          const done = document.querySelector('#tutor .tu-done'), spec = document.getElementById('spectate');
+          if (shown(done)) document.getElementById('tutor-back')?.click();
+          else if (shown(spec)) document.getElementById('spectate-next')?.click();
+          else latched.context = true;
+        }
+        break;
+      case 'stance':
+        // 屈身（押して離す＝しゃがむ・立つ、長押し＝伏せる）
+        if (isDown) { squareDown = true; cb.stanceDown(); }
+        if (isUp && squareDown) { squareDown = false; cb.stanceUp(); }
+        break;
+      default:
+        // 押した時：持ち替え・奇跡を替える（次・前）・捕捉・點燈・必殺
+        if (isDown && id in latched) latched[id] = true;
+    }
+  }
+
   function poll(now) {
     requestAnimationFrame(poll);
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
-    last = now;
+    last = now; nowMs = now;
     const gp = anyPad();
     if (!gp) { if (mode === 'play') clearPlay(); return; }
+    // 設定で「押したボタン」を拾っている間（ui/pad-remap.js）：ボタンは使わず、離すまで押した事にしない
+    if (padCapture.on) {
+      for (let i = 0; i < COUNT; i++) if (gp.buttons[i]?.pressed) mute.add(i);
+      prev.fill(false);
+      return;
+    }
     // ボタン（L2・R2 は引いた深さで）
     const cur = new Array(COUNT);
     for (let i = 0; i < COUNT; i++) {
@@ -208,40 +276,33 @@ export function createGamepadInput(cb) {
       const curve = (v) => Math.sign(v) * v * v;
       state.lookX += curve(rx) * PAD.lookYaw * dt;
       state.lookY += curve(ry) * PAD.lookPitch * dt;
-      held.attack = cur[B.r1];
-      held.heavy = cur[B.r2];
-      held.guard = cur[B.l1];
-      held.cast = cur[B.l2];
-      held.control = cur[B.triangle];
-      // ×：短く押して離す＝迴避、長押し＝疾驅
-      if (down(B.cross)) crossAt = now;
-      if (cur[B.cross] && crossAt != null && now - crossAt >= PAD.tap * 1000) { latched.sprint = true; crossAt = null; }
-      // 離した時も、押していた長さで決める（フレームが遅れて、長押しの間に読めなかった時のため）
-      if (up(B.cross) && crossAt != null) { if (now - crossAt >= PAD.tap * 1000) latched.sprint = true; else latched.dodge = true; crossAt = null; }
-      // ○：短く押して離す＝その場でできること、長押し＝搜索。倒れて見ている間は「觀次」、教練を終えたら「歸」
-      if (down(B.circle)) circleAt = now;
-      if (cur[B.circle] && circleAt != null && now - circleAt >= PAD.ctxHold * 1000) { latched.search = true; circleAt = null; }
-      if (up(B.circle) && circleAt != null && now - circleAt >= PAD.ctxHold * 1000) { latched.search = true; circleAt = null; }
-      if (up(B.circle) && circleAt != null) {
-        circleAt = null;
-        const done = document.querySelector('#tutor .tu-done'), spec = document.getElementById('spectate');
-        if (shown(done)) document.getElementById('tutor-back')?.click();
-        else if (shown(spec)) document.getElementById('spectate-next')?.click();
-        else latched.context = true;
+      // ボタン → 試合の操作（割り当ては input/pad-map.js。設定で替えられる）
+      // 同時押しに使うボタンは、決める間（PAD.chord 秒）だけ押した事を待つ。eff：待った後の「押している」
+      for (let i = 0; i < COUNT; i++) {
+        effPrev[i] = eff[i];
+        if (!plan.comp.has(i)) { eff[i] = cur[i]; continue; }
+        if (pulse[i]) { pulse[i] = false; eff[i] = false; continue; }   // 短く押して離した：1 フレームだけ押した事にした後
+        if (down(i)) { pend[i] = now; used[i] = false; }
+        if (cur[i]) { if (!used[i] && pend[i] != null && now - pend[i] >= PAD.chord * 1000) { pend[i] = null; eff[i] = true; } }
+        else {
+          if (pend[i] != null && !used[i]) { eff[i] = true; pulse[i] = true; }   // 決める間に離した：今だけ押した事に
+          else eff[i] = false;
+          pend[i] = null;
+        }
       }
-      // □：屈身（押して離す＝しゃがむ・立つ、長押し＝伏せる）
-      if (down(B.square)) { squareDown = true; cb.stanceDown(); }
-      if (up(B.square) && squareDown) { squareDown = false; cb.stanceUp(); }
-      // 十字キー：左右＝持ち替え、上下＝奇跡を替える（下＝次・上＝前）
-      if (down(B.left) || down(B.right)) latched.switchW = true;
-      if (down(B.down)) latched.swap = true;
-      if (down(B.up)) latched.swapBack = true;
-      // L3＝點燈・R3＝捕捉（離した時）。両方をほぼ同時に押す＝必殺
-      if (down(B.l3)) s3.l = now;
-      if (down(B.r3)) s3.r = now;
-      if (s3.l != null && s3.r != null && !s3.chord && Math.abs(s3.l - s3.r) <= PAD.chord * 1000) { latched.ult = true; s3.chord = true; }
-      if (up(B.l3)) { if (!s3.chord && s3.l != null) latched.lantern = true; s3.l = null; if (s3.r == null) s3.chord = false; }
-      if (up(B.r3)) { if (!s3.chord && s3.r != null) latched.lock = true; s3.r = null; if (s3.l == null) s3.chord = false; }
+      // 同時押し：決める間に両方を押した（その 2 つのボタンは、離すまで普通には使わない）
+      chordEdge.clear();
+      for (const [id, ps] of plan.chords) {
+        const all = ps.every((i) => cur[i]), was = chordOn.get(id) || false;
+        if (!was && all && ps.every((i) => pend[i] != null)) {
+          for (const i of ps) { used[i] = true; pend[i] = null; eff[i] = false; }
+          chordOn.set(id, true); chordEdge.set(id, 'down');
+        } else if (was && !all) { chordOn.set(id, false); chordEdge.set(id, 'up'); }
+      }
+      const eDown = (i) => eff[i] && !effPrev[i], eUp = (i) => !eff[i] && effPrev[i];
+      for (const k in held) held[k] = false;
+      for (const [id, i] of plan.solo) fire(id, eDown(i), eUp(i), eff[i]);
+      for (const [id] of plan.chords) fire(id, chordEdge.get(id) === 'down', chordEdge.get(id) === 'up', !!chordOn.get(id));
       // オプション：押して離す＝設定、長押し＝視點（一人稱・三人稱）
       if (down(B.options)) optAt = now;
       if (cur[B.options] && optAt != null && now - optAt >= PAD.optHold * 1000) { optAt = null; document.getElementById('view-btn')?.click(); }
