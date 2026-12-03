@@ -41,6 +41,8 @@ import { createSettings } from './ui/settings.js';
 import { ICONS } from './ui/icons.js';
 import { startPracticeMatch, planRoster } from './match-session.js';
 import { createMatching } from './ui/matching.js';
+import { createTransport } from './net/transport.js';
+import { createHostLobby, joinLobby } from './net/lobby.js';
 import { L } from './ui/labels.js';
 import { createIntro } from './render/intro.js';
 import { createCoffins } from './render/coffin.js';
@@ -312,14 +314,33 @@ async function boot() {
     // 相手を探す画面：相手の顔ぶれを先に決めて、枠が埋まっていくのを見せる（「歸」で、開戰の前の画面へ戻る）。教練には無い
     const lesson = loadout?.tutorial || null;
     const staged = !lesson && CONFIG.intro !== 'off';
-    const roster = lesson ? null : planRoster(myChar);
-    if (staged) {
+    let roster = lesson ? null : planRoster(myChar);
+    // マルチ（2026-12-03。?net=host・?net=join）：親は同じ合言葉の子を待ち、空いた枠を bot で埋める。子は親を探して加わり、親の顔ぶれで始める
+    let net = null;
+    if (CONFIG.net && !lesson) {
+      const transport = createTransport({ room: CONFIG.room });
+      const lo = { main: loadout?.main, side: loadout?.side, shield: loadout?.shield };
+      const where = { room: CONFIG.room, mode: loadout?.mode, map: loadout?.map };
+      if (CONFIG.net === 'host') {
+        const lobby = createHostLobby(transport, { char: myChar, loadout: lo });
+        const got = await matching.runHost(lobby, { ...where, quick: CONFIG.intro !== 'on',
+          fill: (people) => planRoster(myChar, 3 - people.length, people.map((p) => p.char)) });
+        if (!got) { transport.close(); return false; }
+        roster = [...got.people.map((p) => ({ char: p.char, name: p.name, peer: p.peer, loadout: p.loadout })), ...got.bots];
+        net = { role: 'host', transport };
+      } else {
+        const start = await matching.runGuest((onLobby) => joinLobby(transport, { char: myChar, loadout: lo }, { onLobby }), { ...where, myChar, selfId: transport.id });
+        if (!start) { transport.close(); return false; }
+        net = { role: 'guest', transport, start };
+      }
+      matching.moving();
+    } else if (staged) {
       const ok = await matching.run([{ me: true, name: L.you, char: myChar }, ...roster], { mode: loadout?.mode, map: loadout?.map, quick: CONFIG.intro === 'quick' });
       if (!ok) return false;
       matching.moving();   // ここからは戻れない（人物の模型を読み込んで、戦場へ移る）
     }
     session = await startPracticeMatch({
-      roster, staged,
+      roster, staged, net,
       app, config: CONFIG, terrain, obstacles, player, myChar, loadout, timeOfDay, zones, buildings: [...(village?.footprints || []), ...(cave?.footprints || [])],
       trees: trees?.canopies || [],
       trunks: trees?.trunks || [],   // 木の幹（火炎の人が触れると火が移る。game/combat.js）
@@ -347,7 +368,7 @@ async function boot() {
       input.reset();
       stage = 'play';
     };
-    if (!staged) { enter(); return true; }
+    if (!staged) { matching.close(); enter(); return true; }   // マルチの ?intro=0 は索敵の画面を出しているので閉じる
     // マップの紹介 → 棺桶の中 → 蓋を開けて出る → 操作できる（この間、試合の時間は進まない。相手も棺桶の中で待つ）
     coffins.place(session.fighters.map((f) => ({ x: f.x, z: f.z, yaw: f.yaw, isPlayer: f.isPlayer })));
     groundCover?.setClear(session.fighters.map((f) => ({ x: f.x, z: f.z, r: 1.5 })));   // 棺桶の中と、開いた蓋の下には草を生やさない

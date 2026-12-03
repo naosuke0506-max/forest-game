@@ -41,17 +41,20 @@ import { createLanterns } from './render/lantern.js';
 import { createTimeGate } from './ui/time-gate.js';
 import { createLockOn } from './game/lockon.js';
 import { createPadHud } from './ui/pad-hud.js';
+import { createNetHost } from './net/net-host.js';
+import { createNetGuest } from './net/net-guest.js';
 
 const PLAYER_COLOR = '#ffd75e';
 const BOT_COLORS = ['#e0574a', '#5aa6e0', '#7cc070'];
 
 /**
  * 相手の顔ぶれを決める（開戰の前のマッチング画面 ui/matching.js に出すので、試合を作る前に決める）。
- * 今は本当の相手を探す仕組みが無いので、全員 bot。自分と違う人物から選ぶ（毎回入れ替わる）
+ * 自分と違う人物から選ぶ（毎回入れ替わる）。マルチでは、空いた枠の分だけ（net/lobby.js）
  * @returns {{ char: string, name: string, bot: boolean }[]}
  */
-export function planRoster(myChar, count = 3) {
-  const others = Object.keys(CHARACTERS).filter((c) => c !== myChar);
+export function planRoster(myChar, count = 3, exclude = []) {
+  // マルチ（2026-12-03）：人が選んだ英雄は、bot に使わない（exclude）
+  const others = Object.keys(CHARACTERS).filter((c) => c !== myChar && !exclude.includes(c));
   for (let i = others.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [others[i], others[j]] = [others[j], others[i]];
@@ -68,27 +71,51 @@ export function planRoster(myChar, count = 3) {
  *   roster：相手の顔ぶれ（planRoster。無ければここで決める）
  *   staged：試合を作っても、すぐには始めない（マップ紹介 → 棺桶から出る、の後で begin() を呼ぶ。それまで update は呼ばれない）
  *   loadout：試合の前に選んだ武器 { main, side, shield }（game/data.js の LOADOUTS から。無ければキャラの最初の物）
+ *   net：マルチ（2026-12-03。net/）。{ role: 'host', transport } ＝親（試合を計算する。roster の peer のある人は、ほかの人の iPad が動かす）・
+ *        { role: 'guest', transport, start } ＝子（試合の計算はせず、親から届く様子を写す。start：親が決めた顔ぶれと出る場所）
  */
-export async function startPracticeMatch({ app, config, terrain, obstacles, player, myChar, loadout = null, timeOfDay = null, zones = null, buildings = [], trees = [], groundAt = null, insideHouse = null, hides = [], covers = [], furniture = null, sight = null, debug = false, phaseDuration = null, houses = [], tutorial = null, doors = null, church = null, roster = null, staged = false, trunks = [], villageMaterials = null }) {
+export async function startPracticeMatch({ app, config, terrain, obstacles, player, myChar, loadout = null, timeOfDay = null, zones = null, buildings = [], trees = [], groundAt = null, insideHouse = null, hides = [], covers = [], furniture = null, sight = null, debug = false, phaseDuration = null, houses = [], tutorial = null, doors = null, church = null, roster = null, staged = false, trunks = [], villageMaterials = null, net = null }) {
   const rng = createRandom(config.seed + 9000);
 
-  // 戦う人：あなた（0 番）と bot 3 体。bot は、あなたと違うキャラから選ぶ（毎回入れ替わる。planRoster）。bot の武器は、選べる物から乱数で選ぶ
-  const names = [...BOT_NAMES];
-  const fighters = [createFighter({ id: 0, name: L.you, char: myChar, isPlayer: true, color: PLAYER_COLOR, loadout })];
-  // 教練（game/tutorial.js）：相手はその教練で決まった人物と動き。ほかは bot 3 体
+  // マルチ（2026-12-03）：親（host）は試合を計算し、ほかの人の体を、その人の iPad から届く操作で動かす。子（guest）は計算せず、親の様子を写す
+  const isHost = net?.role === 'host', isGuest = net?.role === 'guest';
   const lesson = tutorial ? LESSONS[tutorial] : null;
-  const foes = lesson ? lesson.bots : (roster || planRoster(myChar));
-  foes.forEach((b, i) => {
-    const name = b.name || names.splice(Math.floor(rng.next() * names.length), 1)[0];
-    fighters.push(createFighter({ id: i + 1, name, char: b.char, isPlayer: false, color: BOT_COLORS[i % BOT_COLORS.length], loadout: b.loadout || randomLoadout(b.char, () => rng.next()) }));
-    fighters.at(-1).bot = true;   // bot（マッチング画面・順位に「bot」と書く。利用者の指示 2026-11-14）
-  });
-  const me = fighters[0];
+  let fighters, me;
+  if (isGuest) {
+    // 子：親が決めた顔ぶれ（番号・名前・英雄・武器・出る場所）をそのまま使う。自分は「汝」
+    const S = net.start;
+    if (S.phaseDuration !== undefined) phaseDuration = S.phaseDuration;
+    let ci = 0;
+    fighters = S.fighters.map((e) => {
+      const mine = e.peer === net.transport.id;
+      const f = createFighter({ id: e.id, name: mine ? L.you : e.name, char: e.char, isPlayer: mine, color: mine ? PLAYER_COLOR : BOT_COLORS[ci++ % BOT_COLORS.length], loadout: e.loadout });
+      f.human = !!e.human;
+      if (e.bot) f.bot = true;
+      f.x = e.x; f.z = e.z; f.yaw = e.yaw;
+      return f;
+    });
+    me = fighters.find((f) => f.isPlayer);
+  } else {
+    // 戦う人：あなた（0 番）と bot 3 体。bot は、あなたと違うキャラから選ぶ（毎回入れ替わる。planRoster）。bot の武器は、選べる物から乱数で選ぶ
+    // マルチの親：roster の peer のある人は、ほかの人（その人の iPad が動かす。remote）
+    const names = [...BOT_NAMES];
+    fighters = [createFighter({ id: 0, name: L.you, char: myChar, isPlayer: true, color: PLAYER_COLOR, loadout })];
+    // 教練（game/tutorial.js）：相手はその教練で決まった人物と動き。ほかは bot 3 体
+    const foes = lesson ? lesson.bots : (roster || planRoster(myChar));
+    foes.forEach((b, i) => {
+      const name = b.name || names.splice(Math.floor(rng.next() * names.length), 1)[0];
+      fighters.push(createFighter({ id: i + 1, name, char: b.char, isPlayer: false, color: BOT_COLORS[i % BOT_COLORS.length], loadout: b.loadout || randomLoadout(b.char, () => rng.next()) }));
+      const f = fighters.at(-1);
+      if (isHost && b.peer) { f.remote = true; f.peer = b.peer; f.human = true; }
+      else f.bot = true;   // bot（マッチング画面・順位に「bot」と書く。利用者の指示 2026-11-14）
+    });
+    me = fighters[0];
+  }
   const match = createMatch({ fighters, rng, phaseDuration });
 
-  // 出現する場所：最初の範囲の中で、互いに 80m 以上離れ、木や岩から離れた所
+  // 出現する場所：最初の範囲の中で、互いに 80m 以上離れ、木や岩から離れた所（子は、親が決めた場所）
   const spots = [];
-  for (const f of fighters) {
+  for (const f of isGuest ? [] : fighters) {
     let best = null;
     for (let k = 0; k < 200; k++) {
       const r = 6 + Math.sqrt(rng.next()) * (match.areaRadius - 30);   // 周りの山の斜面には出さない
@@ -140,7 +167,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     lesson.setup(lessonCtx());
     for (const f of foeFighters) if (!f.hidden) f.y = (groundAt || ((x, z) => terrain.heightAt(x, z)))(f.x, f.z, f.y ?? null);
   }
-  const bots = fighters.filter((f) => !f.isPlayer).map((f, i) => (lesson ? createTutorBot(f, lesson.bots[i].role, me)
+  const bots = (isGuest ? [] : fighters.filter((f) => !f.isPlayer && !f.remote)).map((f, i) => (lesson ? createTutorBot(f, lesson.bots[i].role, me)
     : createBot(f, createRandom(config.seed + 100 + i), fighters)));
   const botOf = new Map(bots.map((b) => [b.fighter, b]));
   combat.on('swing', ({ fighter }) => senses.noise(fighter, 'swing'));
@@ -151,6 +178,13 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   combat.on('fire', ({ fighter }) => senses.noise(fighter, 'bow'));
   combat.on('searchStart', ({ fighter }) => senses.noise(fighter, 'search'));
   hiding.on('hide', ({ fighter }) => senses.noise(fighter, 'hide'));
+  // マルチ（2026-12-03。net/）：親は子へ顔ぶれと出る場所をすぐ送る（子が模型の読み込みを、親と同じ頃に始められるように）。
+  // 子は、親が選ばせる刻の報酬を親へ送る（選ぶのは親の計算）
+  const netNote = (t) => hud?.addFeed(t);
+  const netHost = isHost ? createNetHost({ transport: net.transport, fighters, match, combat, hiding, cover, spots: hides, onNote: netNote }) : null;
+  const netGuest = isGuest ? createNetGuest({ transport: net.transport, fighters, me, match, combat, hiding, cover, doors, spots: hides, onNote: netNote }) : null;
+  netHost?.sendStart({ phaseDuration, mode: loadout?.mode, map: loadout?.map, me });
+  if (isGuest) match.chooseReward = (f, i) => { if (f === me) netGuest.chooseReward(i); };
 
   // 見た目
   // キャラの模型を読み込む。読み込めなかったキャラは、仮の人形で続ける（画面下に知らせを出す）
@@ -502,6 +536,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   // 角燈（ランタン）のボタン：いつでも、腰の角燈を灯す・外す（PC は N。render/lantern.js）。相手（bot）は洞窟の中で灯す
   const lanternBtn = document.getElementById('btn-lantern') || document.createElement('button');
   const lanterns = createLanterns(app, fighters, views, { cave: terrain.land?.cave || null });
+  netHost?.attach({ lanterns }); netGuest?.attach({ lanterns });
   let lanternShown = null, botLanternTimer = 0;
   const showLantern = () => {
     const on = lanterns.isOn(me);
@@ -516,6 +551,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   let nearDoor = null, botDoorTimer = 0;
   doors?.setAll(!!lesson);
   doors?.on(({ door, open, by }) => {
+    netHost?.event('d', 'toggle', { id: door.id, open, by });   // マルチ：子の扉も開け閉めする（net/net-guest.js）
     const who = by || { x: door.cx, z: door.cz, y: door.y };
     sfx.door(who, open);
     if (by) senses.noise(by, 'search');   // 扉の音は、探す音と同じくらい遠くまで聞こえる
@@ -542,6 +578,16 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   setBtn(assassinBtn, ICONS.dagger, L.assassinate);
   // 試合の計算が体を動かす行動（暗殺する・される）：その間はプレイヤーの操作の位置と向きを、戦う人の記録に合わせる
   const SCRIPTED = new Set(['assassinate', 'assassinated', 'hideIn', 'hideOut', 'search', 'drag', 'dragged']);
+  /**
+   * 試合の計算が体を動かしている間か（回避・必殺技・操・暗殺などの行動・押されて下がる・疾驅攻撃の踏み込み）。
+   * マルチ（2026-12-03）：この間は、子の iPad が送る位置ではなく、親の計算の位置を使う（子は親から届いた位置に合わせる）
+   */
+  const combatDriven = (f) => {
+    const a = f.action, k = a?.kind;
+    if (SCRIPTED.has(k) || k === 'dodge' || k === 'ult' || k === 'control') return true;
+    if (f.react && f.react.push > 0 && f.react.t <= f.react.time) return true;
+    return k === 'attack' && ((a.tech?.dash && a.t <= DASH.lungeTime + 0.05) || !!a.tech?.slide);
+  };
   let wasScripted = false, twistBase = null;
   setBtn(searchBtn, ICONS.eye, L.search);
   // 姿勢ボタン：押したときにすること（立っていれば「しゃがむ」、しゃがむ・伏せていれば「立つ」）。長押しで伏せる
@@ -750,6 +796,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const tutorPanel = lesson ? createTutorPanel(lesson) : null;
   // 始まりの知らせ。棺桶から出てから始まる試合（staged）では、出た時（begin）に出す
   let begun = !staged;
+  const NET_HOLD = 25;   // マルチの親が、子が棺桶から出るのを待つ長さ（秒）
+  let holdT = isHost ? 0 : NET_HOLD, holdShown = false;
   const opening = () => {
     if (lesson) hud.centerMsg(`教練・${lesson.name}`, lesson.desc);
     else hud.centerMsg(`${match.phaseInfo.name}・${TIMES[match.phaseInfo.time].name}`, match.phaseInfo.note);
@@ -762,7 +810,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
 
   // テスト用の操作：設定画面のボタンと、?debug=1 のときの画面上のボタンから使う
   function debugAction(act) {
-    if (match.state !== 'running') return;
+    if (match.state !== 'running' || isGuest) return;   // マルチの子は試合を計算しないので、確かめ用の操作もできない
     if (act === 'kill-bot') {
       const target = fighters.find((f) => !f.isPlayer && f.alive);
       if (target) match.eliminate(target, me.alive ? me : null);
@@ -780,6 +828,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   document.getElementById('again').onclick = () => returnToHall();   // 試合の後は大廳へ戻る（core/resume.js）
   let tutorDone = false;
 
+  if (begun) netGuest?.ready();   // すぐ始める時（?intro=0）は、できた所で親へ知らせる
   return {
     match,
     fighters,
@@ -792,6 +841,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       begun = true;
       for (const f of fighters) if (f !== me && f.alive) views.get(f).setVisible(true);
       opening();
+      netGuest?.ready();   // マルチの子：棺桶から出たと親へ知らせる（親は全員が出るまで時間を進めない）
     },
     get begun() { return begun; },
     /** 三人称のときは自分の体を見せ、手元の武器を隠す */
@@ -805,17 +855,22 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     update(dt, input) {
       // 1 回の計算で進める時間は最大 0.1 秒（裏から戻った直後などに、一気に動いたり判定を飛ばしたりしないように）
       dt = Math.min(dt, 0.1);
-      match.update(dt);
+      // マルチ（2026-12-03）：親は、子が全員棺桶から出るまで（長くて NET_HOLD 秒）時間を進めない。子は親から届いた様子を写す（試合の計算はしない）
+      if (isHost && begun && !netHost.allReady && holdT < NET_HOLD) holdT += dt; else if (isHost) holdT = NET_HOLD;
+      if (isGuest) netGuest.receive(dt);
+      const hold = isHost ? holdT < NET_HOLD : isGuest ? netGuest.waiting : false;
+      if (hold && !holdShown && hud) { holdShown = true; hud.centerMsg('待機', 'ほかの人が棺桶から出るのを待っています', 2.5); }
+      if (!isGuest && !hold) match.update(dt);
       // 刻が変わった直後は時間が止まる（match.freeze 秒）：誰も動けず、攻撃も当たらない（戦い・bot・矢を進めない）。報酬だけ選べる
       const frozenTime = match.state === 'running' && match.freeze > 0;
-      const running = match.state === 'running' && !frozenTime;
-      player.setFrozen(frozenTime || !me.alive);
+      const running = match.state === 'running' && !frozenTime && !hold;
+      player.setFrozen(frozenTime || hold || !me.alive);
       document.body.classList.toggle('timestop', frozenTime);
       timeGate.update(dt, frozenTime ? match.freeze : 0, me.alive && !spectating);   // 倒れて観戦している間は、門を出さない
       for (const v of views.values()) v.setPaused?.(frozenTime);
       player.setAreaRadius(match.areaRadius);
       // 姿勢：ボタン（押す＝しゃがむ／立つ、長押し＝伏せる）。しゃがむ・伏せると遅く、走れず、目が低い
-      if (input.stance && running && me.alive && !me.hidden && !me.cover) {
+      if (!isGuest && input.stance && running && me.alive && !me.hidden && !me.cover) {   // マルチの子は、姿勢のボタンを親へ送る（親が決めて返す）
         if (me.swimming) {
           // 泳いでいる間：潜る・浮く
           const r = toggleDive(me);
@@ -864,24 +919,24 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         hud.addFeed(on ? '角燈を灯した' : '角燈を外した');
       }
       // 相手（bot）：洞窟の中にいる間は灯し、出たら外す
-      if ((botLanternTimer -= dt) <= 0) {
+      if (!isGuest && (botLanternTimer -= dt) <= 0) {   // マルチの子：ほかの人の角燈は親から届く
         botLanternTimer = 0.6;
         const cv = terrain.land?.cave;
-        for (const f of fighters) if (!f.isPlayer && f.alive) lanterns.set(f, !!cv && cv.inside(f.x, f.z, f.y ?? 0) > 0.6);
+        for (const f of fighters) if (!f.human && f.alive) lanterns.set(f, !!cv && cv.inside(f.x, f.z, f.y ?? 0) > 0.6);
       }
       lanternBtn.hidden = !running || !me.alive || !!me.hidden;
       showLantern();
       // 家の扉：近くの扉を開ける・閉める（扉口に人がいる間は閉められない）
-      if (doorPressed && nearDoor && running && me.alive && !me.hidden && !(me.helpless > 0)) {
+      if (!isGuest && doorPressed && nearDoor && running && me.alive && !me.hidden && !(me.helpless > 0)) {   // マルチの子は、扉のボタンを親へ送る（開け閉めは親から届く）
         if (nearDoor.custom) { if (!nearDoor.toggle(me, fighters)) hud.addFeed('石板の上に人がいて閉められない'); }   // 教会の隠し扉の石板
         else if (!doors.toggle(nearDoor, me, fighters)) hud.addFeed('扉口に人がいて閉められない');
         useTimer = 0;
       }
       // bot は、閉じた扉へ向かって歩いているときに、自分で開ける
-      if (doors && (botDoorTimer -= dt) <= 0) {
+      if (doors && !isGuest && (botDoorTimer -= dt) <= 0) {
         botDoorTimer = 0.25;
         for (const f of fighters) {
-          if (f.isPlayer || !f.alive || f.hidden || f.helpless > 0) continue;
+          if (f.human || !f.alive || f.hidden || f.helpless > 0) continue;
           const d = doors.nearest(f.x, f.z, f.y ?? null, 1.35);
           if (!d || d.open) continue;
           const a = (f.yaw * Math.PI) / 180, dx = d.cx - f.x, dz = d.cz - f.z, dl = Math.hypot(dx, dz) || 1;
@@ -918,16 +973,19 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       // あなたの位置を、試合の記録へ写す（いずれ人間も試合の計算で動かす）
       // 隠れている間は、隠れ場所が自分の位置（体は動かない）。暗殺の動きなど、試合の計算が体を動かす間は写さない（あとで逆に合わせる）
       const scripted = SCRIPTED.has(me.action?.kind);
-      if (me.alive && !me.hidden && !me.cover && !scripted) { me.x = player.position.x; me.z = player.position.z; me.y = player.position.y; me.yaw = player.yaw; me.pitch = player.pitch; me.headYaw = player.headYaw; }
+      // マルチの子：回避・必殺技・押されて下がる間などは、親の計算の位置に合わせる（下で、その位置をプレイヤーの操作へ戻す）
+      const netDriven = isGuest && me.alive && combatDriven(me) && netGuest.target(me);
+      if (netDriven) { const T = netDriven; me.x = T.x; me.y = T.y; me.z = T.z; me.yaw = T.yaw; me.pitch = player.pitch; me.headYaw = player.headYaw; }
+      else if (me.alive && !me.hidden && !me.cover && !scripted) { me.x = player.position.x; me.z = player.position.z; me.y = player.position.y; me.yaw = player.yaw; me.pitch = player.pitch; me.headYaw = player.headYaw; }
       // 川（game/swim.js）：足もとの水の深さ・泳いでいるか。泳ぐ速さはキャラの速さとスタミナで決まる
       if (!me.alive && player.ladder) { player.leaveLadder(); me.ladder = null; }   // 梯子に掴まったまま倒れたら、手を離す
       // 下から梯子を上って、閉じた石板に頭が届いた：押し開ける（重い石の音）
-      if (player.ladder && slab && !slab.open && ladderDef && player.position.y > ladderDef.top - 1.45) { slab.toggle(me); hud.addFeed('石板を押し上げて開けた'); }
+      if (!isGuest && player.ladder && slab && !slab.open && ladderDef && player.position.y > ladderDef.top - 1.45) { slab.toggle(me); hud.addFeed('石板を押し上げて開けた'); }
       if (me.alive && !me.hidden) {
         me.waterDepth = player.waterDepth; me.waterSurface = player.waterSurface; me.swimming = player.swimming;
         me.falling = player.falling;   // 天坑の縦穴を落ちている（game/fall.js。その間は何もできない）
         me.ladder = player.ladder;     // 梯子に掴まっている（その間は何もできない。動きは render/character-view.js）
-        if (me.waterDepth > 0.35 && me.stance && me.stance !== 'stand') resetStance(me);   // 水の中ではしゃがめない・伏せられない
+        if (!isGuest && me.waterDepth > 0.35 && me.stance && me.stance !== 'stand') resetStance(me);   // 水の中ではしゃがめない・伏せられない
       }
       player.swimSpeed = swimSpeed(me);
       // 壁裏隠れ：離れるのは「離壁」か暗殺のときだけ。移動スティックを倒すと、壁に背を付けたまま壁際を歩く
@@ -951,7 +1009,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         player.setCover({ x: me.x, y: me.y, z: me.z, nx: sg.nx, nz: sg.nz, px: pd.x, pz: pd.z });
       }
       if (me.hidden) { me.yaw = player.yaw; me.pitch = player.pitch; }
-      if (running) combat.control(me, { ...input, viewYaw: player.viewYaw });   // 回避の向きは、見ている向きから（スティックの向き）
+      // 回避の向きは、見ている向きから（スティックの向き）。マルチの子は、ボタンを親へ送る（扉は、押した瞬間を 1 フレームだけ送る）
+      if (isGuest) netGuest.pushFrame({ ...input, door: doorPressed, context: false }, player.viewYaw);
+      else if (running) combat.control(me, { ...input, viewYaw: player.viewYaw });
       // 攻撃ボタン：溜めている間は縁が光り、溜めるほど強く光る（溜攻撃 2 を待つ間は満タンの光）
       {
         const a = me.action, k = a?.kind === 'charge' ? Math.min(1, a.t / a.tech.full) : a?.kind === 'charge2' ? 1 : -1;
@@ -962,9 +1022,10 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       if ((useTimer -= dt) <= 0) {
         useTimer = 0.12;
         const free = running && me.alive && !(me.helpless > 0) && !me.action && !player.ladder;   // 梯子に掴まっている間は、ほかのボタンは出ない
-        nearSpot = free && !me.hidden && !me.cover ? hiding.nearest(me) : null;
-        nearWall = free && !me.hidden && !me.cover && !nearSpot ? cover.nearest(me) : null;
-        ladderNear = free && !me.hidden && !me.cover && !nearSpot ? ladderEnd() : null;   // 教会の隠し扉の梯子
+        // マルチの子は、まだ隠れる・壁裏・梯子ができない（土台の回では、親の計算に通していない）
+        nearSpot = free && !isGuest && !me.hidden && !me.cover ? hiding.nearest(me) : null;
+        nearWall = free && !isGuest && !me.hidden && !me.cover && !nearSpot ? cover.nearest(me) : null;
+        ladderNear = free && !isGuest && !me.hidden && !me.cover && !nearSpot ? ladderEnd() : null;   // 教会の隠し扉の梯子
         const mode = me.hidden ? 'exit' : me.cover ? 'leave' : nearSpot ? 'hide' : ladderNear ? 'ladder' : nearWall ? 'wall' : '';
         useBtn.hidden = !mode;
         stanceBtn.hidden = !running || !me.alive || !!me.hidden || !!me.cover;
@@ -979,7 +1040,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         }
         searchBtn.hidden = !nearSpot;
         // 扉のボタン
-        nearDoor = free && !me.hidden && !me.cover ? (doors?.nearest(me.x, me.z, me.y ?? null) || nearSlab()) : null;
+        nearDoor = free && !me.hidden && !me.cover ? (doors?.nearest(me.x, me.z, me.y ?? null) || (isGuest ? null : nearSlab())) : null;
         if (doorBtn) {
           doorBtn.hidden = !nearDoor;
           const dm = nearDoor ? (nearDoor.open ? 'close' : 'open') : '';
@@ -994,7 +1055,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         // 暗殺ボタン：暗殺できる相手が近くにいるときだけ出る（壁裏隠れ・隠れ場所からだけ。game/assassin.js）
         assassinBtn.hidden = !(running && me.alive && combat.assassinTarget(me));
       }
-      if (usePressed && running && me.alive) {
+      if (usePressed && running && me.alive && !isGuest) {
         if (me.hidden) combat.hideOut(me);                // 出る動きをしてから出る（game/hide-acts.js）
         else if (me.cover) cover.exit(me);
         else if (nearSpot) combat.hideIn(me, nearSpot);   // 隠れる動きをしてから隠れる。誰かがいれば、覗いて見つけて引きずり出す
@@ -1010,8 +1071,27 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         }
         nearSpot = nearWall = null; useTimer = 0;
       }
+      // マルチの親：子の体（子の iPad が送った位置と姿・ボタン。net/net-host.js）。押した記録は 1 つずつ、自分の人と同じ計算に通す
+      for (const r of netHost?.remotes || []) {
+        const f = r.f;
+        netHost.applyPose(r, combatDriven(f) || !f.alive || !!f.hidden || !!f.cover);
+        if (f.waterDepth > 0.35 && f.stance && f.stance !== 'stand') resetStance(f);
+        for (const fr of netHost.take(r)) {
+          const doorP = fr.door && !r.held.door;
+          r.held.door = fr.door;
+          if (!running || !f.alive) continue;
+          if (fr.stance && !f.hidden && !f.cover) { if (f.swimming) toggleDive(f); else stanceButton(f, fr.stance); }
+          if (doorP && doors && !f.hidden && !(f.helpless > 0)) {
+            const d = doors.nearest(f.x, f.z, f.y ?? null);
+            if (d) doors.toggle(d, f, fighters);
+          }
+          combat.control(f, fr);
+        }
+        views.get(f).update(dt, f.moving || 0);
+      }
       for (const b of bots) {
         const moving = running ? b.update(dt, world) : 0;
+        b.fighter.moving = moving;   // マルチの子へ送る（子の画面で脚を動かす）
         if (b.fighter.landed) { landed(b.fighter, b.fighter.landed, b.fighter.landedWater); b.fighter.landed = 0; }   // 天坑から落ちて着いた
         if (running) combat.control(b.fighter, b.combatInput);
         views.get(b.fighter).update(dt, moving);
@@ -1020,8 +1100,14 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       // 試合が終わった後も（最後の 1 人を暗殺で倒した時など）、していた動きは最後まで進める。
       // 前は、試合が終わった瞬間に暗殺の動きが途中で止まり、体の回りに付いて回る目（一人称）が横や後ろを向いたまま動けなくなっていた
       // （2026-11-17。利用者の指摘：タンスやベッドから暗殺すると視点がおかしくなる。教練は 1 人倒すと試合が終わるので、必ず起きていた）
-      if (!frozenTime) combat.update(dt);
-      if (!frozenTime) { senses.update(dt); sfx.update(dt, fighters); }   // 時間が止まっている間は、見聞きも息遣いも止まる
+      // マルチの子：ほかの人の体を、親から届いた位置へ寄せて描く（戦いの計算はしない。動きの時刻と矢は、次が届くまで手元で進める）
+      if (isGuest) {
+        netGuest.advance(dt, frozenTime);
+        for (const f of fighters) if (f !== me) views.get(f).update(dt, f.moving || 0);
+      }
+      if (!frozenTime && !isGuest && !hold) combat.update(dt);
+      if (!frozenTime && !isGuest && !hold) senses.update(dt);
+      if (!frozenTime) sfx.update(dt, fighters);   // 時間が止まっている間は、見聞きも息遣いも止まる
       viewModel.paused = frozenTime;
       furniture?.update(dt, fighters, frozenTime);   // タンスの扉・ベッドの掛け布（隠れる・探す動きに合わせて）
       // 回避・暗殺の飛びかかり・押されて下がる（重い被弾・よろめき）は試合の計算が体を動かすので、その位置をプレイヤーの操作へ戻す
@@ -1036,6 +1122,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       // 隠れている間は合わせない（隠れた時の外を見る向き player.setHide を、家具の方を向いた体の向きで上書きしないように）
       if (me.alive && !me.hidden && (scriptedNow || wasScripted)) player.follow(me.x, me.y, me.z, me.yaw);
       wasScripted = scriptedNow;
+      me.moving = player.moving;   // マルチ：子へ送る（親の自分の脚）
       views.get(me).update(dt, player.moving);
       viewModel.update(dt, player.moving);
       arrows.update();
@@ -1118,7 +1205,14 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         if (name !== zoneNow) { zoneNow = name; hud.addFeed(`${name}に入った`); }
       }
       // 敵の頭上の名前と体力は出さない（見つけるのも、相手の残りを見極めるのも自分の目で）
+      // マルチ：親は様子を子へ、子は位置とボタンを親へ
+      netHost?.update(dt, hold);
+      netGuest?.send(dt, { x: me.x, y: me.y, z: me.z, yaw: me.yaw, pitch: player.pitch, headYaw: player.headYaw, moving: player.moving,
+        sprinting: me.sprinting, swimming: player.swimming, falling: player.falling, lamp: lanterns.isOn(me), gait: me.gait,
+        waterDepth: player.waterDepth, waterSurface: player.waterSurface });
     },
+    /** 確認用：マルチの通信の量（親か子でなければ null） */
+    get net() { return netHost ? { role: 'host', ...netHost.stats, remotes: netHost.remotes.map((r) => ({ name: r.f.name, ready: r.ready, quiet: r.quiet })) } : netGuest ? { role: 'guest', ...netGuest.stats } : null; },
     get spectating() { return spectating; },
     /** 目が水面の下にあるか（水の中では外の音がこもる。main.js） */
     get underwater() { return underShown; },

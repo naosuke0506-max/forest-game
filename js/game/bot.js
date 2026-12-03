@@ -118,7 +118,7 @@ export function createBot(fighter, rng, fighters) {
 
   /** ほかの bot と戦うか：攻撃し合った相手とは戦う。ほかは BOT_RIVALRY.fight の確率で決め、fightFor 秒はそのまま（プレイヤーとはいつも戦う） */
   function wantsFight(t) {
-    if (t.isPlayer) return true;
+    if (t.human) return true;   // 人（自分・マルチのほかの人）とはいつも戦う
     if (t.lastHitBy === f || f.lastHitBy === t) return true;
     let r = b.rivals.get(t);
     if (!r || r.until < b.clock) { r = { fight: rng.next() < BOT_RIVALRY.fight, until: b.clock + BOT_RIVALRY.fightFor }; b.rivals.set(t, r); }

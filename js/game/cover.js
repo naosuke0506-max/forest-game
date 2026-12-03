@@ -16,7 +16,8 @@ const END = 0.2;                  // 線の端からこれだけ内側までし�
  */
 export function createCover(segments, { isFree, groundAt }) {
   const listeners = {};
-  const emit = (type, data) => (listeners[type] || []).forEach((fn) => fn(data));
+  const taps = [];
+  const emit = (type, data) => { for (const t of taps) t(type, data); (listeners[type] || []).forEach((fn) => fn(data)); };
   for (const s of segments) {
     s.len = Math.hypot(s.bx - s.ax, s.bz - s.az);
     s.tx = (s.bx - s.ax) / s.len; s.tz = (s.bz - s.az) / s.len;
@@ -37,6 +38,9 @@ export function createCover(segments, { isFree, groundAt }) {
   const m = {
     segments,
     on(type, fn) { (listeners[type] ||= []).push(fn); return m; },
+    /** マルチ（2026-12-03）：全部の知らせを受ける（親が子へ送る。net/net-host.js）。replay：子の側で、親から届いた知らせを流す（net/net-guest.js） */
+    tap(fn) { taps.push(fn); },
+    replay(type, data) { (listeners[type] || []).forEach((fn) => fn(data)); },
 
     /** f の近くで背を付けられる所：{ seg, t, d } か null */
     nearest(f, reach = COVER_REACH) {

@@ -39,7 +39,8 @@ export function breathLevel(f) {
  */
 export function createHiding(spots) {
   const listeners = {};
-  const emit = (type, data) => (listeners[type] || []).forEach((fn) => fn(data));
+  const taps = [];
+  const emit = (type, data) => { for (const t of taps) t(type, data); (listeners[type] || []).forEach((fn) => fn(data)); };
   spots.forEach((s, i) => { s.id = i; s.occupant = null; });
 
   /** 隠れ場所から出す（出た所に立たせる） */
@@ -55,6 +56,9 @@ export function createHiding(spots) {
   const m = {
     spots,
     on(type, fn) { (listeners[type] ||= []).push(fn); return m; },
+    /** マルチ（2026-12-03）：全部の知らせを受ける（親が子へ送る。net/net-host.js）。replay：子の側で、親から届いた知らせを流す（net/net-guest.js） */
+    tap(fn) { taps.push(fn); },
+    replay(type, data) { (listeners[type] || []).forEach((fn) => fn(data)); },
 
     /**
      * f の近くの隠れ場所（同じ家の同じ階の部屋の中にいて、reach 以内の一番近い所）。
