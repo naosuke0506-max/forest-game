@@ -1,18 +1,24 @@
 // 教練（チュートリアル）の手順の札：画面の左に、教練の名前と手順を並べ、できた手順に印を付ける。全部できたら「教練達成」と「歸」（大廳へ。数秒で自動でも戻る）
 import { ruby, rubyIn } from './ruby.js';
 import { returnToHall } from '../core/resume.js';
+import { actionLabel, onPadMap } from '../input/pad-map.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // コントローラーで遊んでいる間（body.pad。input/gamepad.js）は、手順の「（PC は …）」を PS5 のボタンに書き換える（2026-12-03）
-const PAD_KEYS = {
-  'W A S D': '左スティック', 'マウスで引いて': '右スティックで', Q: '× 長押し', J: 'R1', 'スペース': '×', F: '○ 長押し', E: '○', R: 'R1',
-  G: 'L3＋R3', B: '△', U: 'L1 を押したまま R1', H: '十字キー↓',
+//   ボタンの印は設定の割り当てから（input/pad-map.js。替えた後もその割り当てで書く）
+const padKeys = () => {
+  const k = (a) => actionLabel(a, true);
+  return {
+    'W A S D': '左スティック', 'マウスで引いて': '右スティックで', Q: `${k('dodge')} 長押し`, J: k('attack'), 'スペース': k('dodge'), F: `${k('context')} 長押し`, E: k('context'), R: k('attack'),
+    G: k('ult'), B: k('control'), U: `${k('guard')} を押したまま ${k('attack')}`, H: k('swap'),
+  };
 };
 function stepText(text, pad) {
   if (!pad) return text;
+  const keys = padKeys();
   return text.replace(/（(防禦。)?PC は\s*([^）]*)）/g, (all, guard, key) => {
-    const k = key === 'K' ? (guard ? 'L1' : 'L2') : PAD_KEYS[key];   // K は、楯の防禦なら L1、奇跡なら L2
+    const k = key === 'K' ? actionLabel(guard ? 'guard' : 'cast', true) : keys[key];   // K は、楯の防禦なら防禦のボタン、奇跡なら奇跡のボタン
     return k ? `（${guard || ''}コントローラーは ${k}）` : all;
   });
 }
@@ -40,5 +46,6 @@ export function createTutorPanel(lesson) {
   }
   render();
   window.addEventListener('padmode', render);   // コントローラーと画面の指を替えたら、書き直す（教練は大廳へ戻る時に読み込み直すので、外さなくてよい）
+  onPadMap(render);   // 設定でボタンの割り当てを替えたら、書き直す
   return { show };
 }

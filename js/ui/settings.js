@@ -1,51 +1,58 @@
-// 設定：性能表示、テスト用（フェーズの長さ・フェーズを飛ばす など）。設定はこの端末に保存する（保存できない環境でも動く）
+// 設定（2026-12-03 に作り直した：画面全部を使い、札「基本」「操縱器」で分ける）。
+//   基本：名乘（名前。core/profile.js）・視點・音・性能表示。操縱器：コントローラーのボタンの割り当て（ui/pad-remap.js）。
+//   試驗用の欄（進刻・斃傀儡・自斃・刻之長）は、2026-12-03 に利用者の指示で無くした（確かめる時は URL の ?debug=1・?phase=秒 を使う）。
+//   設定はこの端末に保存する（保存できない環境でも動く）
 import { returnToHall } from '../core/resume.js';
+import { getName } from '../core/profile.js';
+import { askName } from './namer.js';
+import { createPadRemap } from './pad-remap.js';
 
 const KEY = 'forest-game.settings';
-const DEFAULTS = { stats: 'on', phaseLen: 'normal', sound: 'mid', view: 'first' };   // view：視點（一人稱・三人稱）（題曲の版は 2026-11-21 に無くした。題の曲は歷代だけ）
+const DEFAULTS = { stats: 'on', sound: 'mid', view: 'first' };   // view：視點（一人稱・三人稱）（題曲の版は 2026-11-21 に、刻之長は 2026-12-03 に無くした）
 
 /** この端末に保存した設定（無ければ初めの値）。設定の画面を作る前に読むとき用 */
 export function loadSettings() { return load(); }
-// 試驗用の「刻之長」は端末に残さない（2026-11-17：前に試した 60 秒が残ったままで、刻が 1 分になっていた）。
-//   今のタブの間だけ覚える（sessionStorage。大廳へ戻る読み込み直しでは残り、アプリを開き直すと通常に戻る）
-const SESSION_KEYS = ['phaseLen'];
 function load() {
   let s;
   try { s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { s = { ...DEFAULTS }; }
   delete s.titleBgm; delete s.titleBgmV2;   // 前の題曲の版の設定（2026-11-21 に無くした）は捨てる
-  for (const k of SESSION_KEYS) {
-    let v = null;
-    try { v = sessionStorage.getItem(`${KEY}.${k}`); } catch { /* 読めなければ初めの値 */ }
-    s[k] = v ?? DEFAULTS[k];   // 端末に残っていた前の値は使わない
-  }
+  delete s.phaseLen;                        // 前の試驗用の刻之長（2026-12-03 に無くした）は捨てる
+  try { sessionStorage.removeItem(`${KEY}.phaseLen`); } catch { /* 消せなくてもよい */ }
   return s;
 }
 function save(s) {
-  const kept = { ...s };
-  for (const k of SESSION_KEYS) {
-    delete kept[k];
-    try { sessionStorage.setItem(`${KEY}.${k}`, s[k]); } catch { /* 保存できなくても続ける */ }
-  }
-  try { localStorage.setItem(KEY, JSON.stringify(kept)); } catch { /* 保存できなくても続ける */ }
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* 保存できなくても続ける */ }
 }
 
 /**
  * @param {(settings: object) => void} onChange 設定が変わったとき（起動直後にも 1 回呼ぶ）
- * @param {(action: string) => void} onTest テスト用のボタンを押したとき（skip / kill-bot / die）
  */
-export function createSettings(onChange, onTest = () => {}) {
+export function createSettings(onChange) {
   const panel = document.getElementById('settings');
   const settings = load();
+  const remap = createPadRemap();
+
+  // 札（基本・操縱器）
+  let tab = 'basic';
+  const showTab = (t) => {
+    tab = t;
+    for (const b of panel.querySelectorAll('.set-tab')) b.setAttribute('aria-pressed', String(b.dataset.tab === t));
+    for (const p of panel.querySelectorAll('.set-pane')) p.hidden = p.dataset.pane !== t;
+    panel.querySelector('.set-body').scrollTop = 0;
+  };
+  const nameNow = document.getElementById('set-name-now');
+  const drawName = () => { if (nameNow) nameNow.textContent = getName() || '—'; };
+  window.addEventListener('namechange', drawName);
 
   function render() {
     for (const seg of panel.querySelectorAll('.seg')) {
       for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', settings[seg.dataset.key] === b.dataset.val);
     }
+    drawName();
   }
   panel.addEventListener('click', (e) => {
-    // テスト用のボタン：押したら設定を閉じて試合に戻る
-    const t = e.target.closest('[data-test]');
-    if (t) { onTest(t.dataset.test); panel.hidden = true; return; }
+    const t = e.target.closest('.set-tab');
+    if (t) { showTab(t.dataset.tab); return; }
     const b = e.target.closest('.seg button');
     if (!b) return;
     settings[b.closest('.seg').dataset.key] = b.dataset.val;
@@ -53,16 +60,20 @@ export function createSettings(onChange, onTest = () => {}) {
     render();
     onChange(settings);
   });
-  const open = () => { render(); panel.hidden = false; };
+  // 改名：名乘の画面を開く（止で戻れる）
+  document.getElementById('set-name-edit')?.addEventListener('click', () => { askName().then(drawName); });
+
+  const open = () => { render(); showTab(tab); panel.hidden = false; };
+  const close = () => { remap.close(); panel.hidden = true; };
   document.getElementById('settings-btn').addEventListener('click', open);
   // 大廳の「設定」からも開く（保存する設定には入れない）
   Object.defineProperty(settings, 'open', { value: open, enumerable: false });
   // 設定の画面の外（試合中の視點のボタン）で変えたときに保存する
   Object.defineProperty(settings, 'save', { value: () => { save(settings); render(); }, enumerable: false });
-  document.getElementById('settings-close').addEventListener('click', () => { panel.hidden = true; });
+  document.getElementById('settings-close').addEventListener('click', close);
   // 退出：試合・教練の間だけ出る（main.js が setInMatch(true) で出す）。押すと大廳へ戻る（core/resume.js）
   const leave = document.getElementById('settings-leave');
-  leave?.addEventListener('click', () => { panel.hidden = true; returnToHall(); });
+  leave?.addEventListener('click', () => { close(); returnToHall(); });
   Object.defineProperty(settings, 'setInMatch', { value: (v) => { if (leave) leave.hidden = !v; }, enumerable: false });
 
   render();

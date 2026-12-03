@@ -78,7 +78,7 @@ export function createInput(layer, stickEl, config) {
   document.addEventListener('visibilitychange', resetButtons);
 
   const frame = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, turnX: 0, turnY: 0, attack: false, left: false, dodge: false, use: false, search: false, assassinate: false, shield: false, sprint: false, ult: false, door: false, lantern: false, swap: false, lock: false, control: false, stance: null,
-    // コントローラーだけのボタン（game/combat.js・match-session.js が読む）：heavy＝R2 強攻擊・padGuard＝L1 防禦・padCast＝L2 奇跡・padSwitch＝十字キー左右 持ち替え・
+    // コントローラーだけのボタン（game/combat.js・match-session.js が読む。ボタンは初めの割り当て。設定の操縱器で替えられる＝input/pad-map.js）：heavy＝R2 強攻擊・padGuard＝L1 防禦・padCast＝L2 奇跡・padSwitch＝十字キー左右 持ち替え・
     // swapBack＝十字キー上（前の奇跡へ）・context＝○ その場でできること
     heavy: false, padGuard: false, padCast: false, padSwitch: false, swapBack: false, context: false };
 

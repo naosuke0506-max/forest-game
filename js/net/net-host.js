@@ -6,6 +6,7 @@
 //   ・親は 1 秒に 20 回、試合の様子（時計・戦う人の記録の変わった所・矢や火など・出来事）を子へ送る（net/wire.js の形）
 import { createEncoder, fighterDelta } from './wire.js';
 import { humanName } from './lobby.js';
+import { getName } from '../core/profile.js';
 
 export const SNAP_RATE = 20;      // 親が様子を送る回数（1 秒に）
 export const FULL_EVERY = 10;     // 全部を送り直す間（秒。途中で何か抜けても、ここで揃う）
@@ -100,7 +101,7 @@ export function createNetHost({ transport, fighters, match, combat, hiding = nul
         type: 'start', phaseDuration, mode, map,
         fighters: fighters.map((f) => ({
           id: f.id, peer: f.remote ? f.peer : f === me ? transport.id : null,
-          name: f === me ? humanName(1) : f.name, char: f.char, bot: !!f.bot, human: !!f.human,
+          name: f === me ? (getName() || humanName(1)) : f.name,   // 親の名前は名乘で決めた名前（自分の画面では「汝」） char: f.char, bot: !!f.bot, human: !!f.human,
           loadout: { main: f.primary, side: f.sidearm, shield: f.shield },
           x: f.x, z: f.z, yaw: f.yaw,
         })),

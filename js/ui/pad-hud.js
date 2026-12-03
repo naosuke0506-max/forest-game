@@ -3,18 +3,21 @@
 // 中身は隠したボタンから写す（名前・数・待ち時間 --cd・出ているか）ので、試合の仕組みは変えない。
 // 試合中の右下のボタンと同じく、ふりがなは付けない（利用者の返事 2026-11-14）
 
-// 上から順に並べる。key：コントローラーのボタン、cls：ボタンの印の色（PS の形の色）、when：出す時（無ければ、元のボタンが出ている時）
+import { actionLabel, actionClass, onPadMap } from '../input/pad-map.js';
+
+// 上から順に並べる。act：その札のボタンの操作（印は設定の割り当てから。input/pad-map.js）、hold：長押しの方、
+// when：出す時（無ければ、元のボタンが出ている時）
 const ITEMS = [
-  { id: 'btn-assassinate', key: 'R1' },
-  { id: 'btn-attack', key: 'R1', when: (el) => el.dataset.mode === 'finisher' },
-  { id: 'btn-use', key: '○', cls: 'circle', when: (el) => el.classList.contains('pad-ctx') },
-  { id: 'btn-door', key: '○', cls: 'circle', when: (el) => el.classList.contains('pad-ctx') },
-  { id: 'btn-search', key: '○', hold: true, cls: 'circle' },
-  { id: 'btn-ult', key: 'L3+R3' },
-  { id: 'btn-ctrl', key: '△', cls: 'triangle' },
-  { id: 'btn-left', key: 'L2', when: (el) => el.classList.contains('miracle') },
-  { id: 'btn-swap', key: '↓', when: (el) => !el.closest('[hidden]') && el.textContent.trim() !== '' },
-  { id: 'btn-sprint', key: '×', hold: true, cls: 'cross' },
+  { id: 'btn-assassinate', act: 'attack' },
+  { id: 'btn-attack', act: 'attack', when: (el) => el.dataset.mode === 'finisher' },
+  { id: 'btn-use', act: 'context', when: (el) => el.classList.contains('pad-ctx') },
+  { id: 'btn-door', act: 'context', when: (el) => el.classList.contains('pad-ctx') },
+  { id: 'btn-search', act: 'context', hold: true },
+  { id: 'btn-ult', act: 'ult' },
+  { id: 'btn-ctrl', act: 'control' },
+  { id: 'btn-left', act: 'cast', when: (el) => el.classList.contains('miracle') },
+  { id: 'btn-swap', act: 'swap', when: (el) => !el.closest('[hidden]') && el.textContent.trim() !== '' },
+  { id: 'btn-sprint', act: 'dodge', hold: true },
 ];
 
 export function createPadHud() {
@@ -24,11 +27,20 @@ export function createPadHud() {
     const src = document.getElementById(it.id);
     const row = document.createElement('div');
     row.className = 'pad-chip';
-    row.innerHTML = `<span class="pc-key ${it.cls || ''}">${it.key}${it.hold ? '<small>長</small>' : ''}</span><span class="pc-label"></span><span class="pc-num"></span><i class="pc-cd"></i>`;
+    row.innerHTML = '<span class="pc-key"></span><span class="pc-label"></span><span class="pc-num"></span><i class="pc-cd"></i>';
     row.hidden = true;
     bar.appendChild(row);
-    return { it, src, row, label: row.querySelector('.pc-label'), num: row.querySelector('.pc-num'), cd: row.querySelector('.pc-cd'), shownLabel: null };
+    return { it, src, row, key: row.querySelector('.pc-key'), label: row.querySelector('.pc-label'), num: row.querySelector('.pc-num'), cd: row.querySelector('.pc-cd'), shownLabel: null };
   });
+  // ボタンの印：設定で割り当てを替えたら書き直す
+  const drawKeys = () => {
+    for (const r of rows) {
+      r.key.className = `pc-key ${actionClass(r.it.act)}`;
+      r.key.innerHTML = `${actionLabel(r.it.act)}${r.it.hold ? '<small>長</small>' : ''}`;
+    }
+  };
+  drawKeys();
+  onPadMap(drawKeys);
   let t = 0;
   function update(dt) {
     const on = document.body.classList.contains('pad');

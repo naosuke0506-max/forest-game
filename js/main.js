@@ -38,6 +38,8 @@ import { createEraBackdrop } from './render/era-backdrop.js';
 import { createMusic } from './audio/music.js';
 import { playTimeStart, TIME_START_PEAK } from './audio/ui-sounds.js';
 import { createSettings } from './ui/settings.js';
+import { setupNamer } from './ui/namer.js';
+import { getName } from './core/profile.js';
 import { ICONS } from './ui/icons.js';
 import { startPracticeMatch, planRoster } from './match-session.js';
 import { createMatching } from './ui/matching.js';
@@ -54,16 +56,17 @@ import { refreshIfStale } from './core/freshness.js';
 
 // 題の画面と大廳（大廳の 3D の広間は、森を組み立てた後に作る。それまでは押されない）
 //   最初に画面に触れたら音を出せるようにして題の曲を流し、「入」で「時が動き出す音」を鳴らして大廳へ（大廳の曲に替える）
-let hall = null, titleScene = null, applyWorld = null, debugRef = null, eraBackdrop = null;
+let hall = null, titleScene = null, applyWorld = null, eraBackdrop = null;
 const music = createMusic(BUILD);
 window.__music = music;   // 確認用（自動テストから題の曲の拍を読むため）
-// 設定（性能表示・音の大きさ・視點・試験用）：題の画面からも開けるよう、森を読み込む前に作る。
+// 設定（名乘・視點・音の大きさ・性能表示・コントローラーの割り当て）：題の画面からも開けるよう、森を読み込む前に作る。
 // 森に関わる分（視点）は、森ができてから applyWorld で反映する
+setupNamer();   // 名乘（名前を決める画面。初めて「入」を押した時と、設定の「改名」から開く）
 const settings = createSettings((st) => {
   document.getElementById('stats').hidden = st.stats === 'off';
   audio.setVolume({ high: 1, mid: 0.7, low: 0.4, off: 0 }[st.sound] ?? 0.7);
   applyWorld?.(st);
-}, (act) => debugRef?.(act));
+});
 const titleScreen = createLobby({
   onGate: () => { music.unlock(); music.play('title', { fade: 3 }); },
   onEnter: () => {
@@ -302,7 +305,6 @@ async function boot() {
   viewBtn.addEventListener('click', toggleView);
   window.addEventListener('keydown', (e) => { if (e.code === 'KeyV' && !e.repeat && session) toggleView(); });
   applyWorld(settings);
-  debugRef = (act) => session?.debugAction(act);
 
   // 音：iPad は指で触ったときにしか音を出し始められない。試合を始めるボタンで出し、
   // 裏から戻ったなどで止まっていたら、次に画面に触れたときに再び出す
@@ -322,14 +324,14 @@ async function boot() {
       const lo = { main: loadout?.main, side: loadout?.side, shield: loadout?.shield };
       const where = { room: CONFIG.room, mode: loadout?.mode, map: loadout?.map };
       if (CONFIG.net === 'host') {
-        const lobby = createHostLobby(transport, { char: myChar, loadout: lo });
+        const lobby = createHostLobby(transport, { char: myChar, loadout: lo, name: getName() });
         const got = await matching.runHost(lobby, { ...where, quick: CONFIG.intro !== 'on',
           fill: (people) => planRoster(myChar, 3 - people.length, people.map((p) => p.char)) });
         if (!got) { transport.close(); return false; }
         roster = [...got.people.map((p) => ({ char: p.char, name: p.name, peer: p.peer, loadout: p.loadout })), ...got.bots];
         net = { role: 'host', transport };
       } else {
-        const start = await matching.runGuest((onLobby) => joinLobby(transport, { char: myChar, loadout: lo }, { onLobby }), { ...where, myChar, selfId: transport.id });
+        const start = await matching.runGuest((onLobby) => joinLobby(transport, { char: myChar, loadout: lo, name: getName() }, { onLobby }), { ...where, myChar, selfId: transport.id });
         if (!start) { transport.close(); return false; }
         net = { role: 'guest', transport, start };
       }
@@ -352,7 +354,7 @@ async function boot() {
       debug: CONFIG.debug,
       tutorial: loadout?.tutorial || null,   // 教練（大廳の「教練」から。game/tutorial.js）
       // フェーズの長さ：URL の ?phase= があればそれ、無ければ設定画面の「テスト用」。教練では時間で刻が進まない
-      phaseDuration: loadout?.tutorial ? 1e6 : CONFIG.phaseDuration ?? (settings.phaseLen === 'normal' ? null : Number(settings.phaseLen)),
+      phaseDuration: loadout?.tutorial ? 1e6 : CONFIG.phaseDuration ?? null,   // 刻の長さ（短くして確かめる時は URL の ?phase=秒）
     });
     // 大廳を片付けて、森のカメラに戻す
     hall.setActive(false, player.camera);

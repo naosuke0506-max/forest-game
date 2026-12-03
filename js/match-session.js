@@ -1,4 +1,5 @@
 // 練習モードの試合：あなた＋bot 3 体。試合の計算（game/）と、見た目・画面（render/・ui/）をつなぐ
+import { cleanName } from './core/profile.js';
 import * as pc from 'playcanvas';
 import { CHARACTERS, BOT_NAMES, WEAPONS, AREA_RADIUS, ARMS, MUTATIONS, SHIELD_SKILLS, SHIELD_MOVES, SPRINT, DASH, MIRACLES, ELEMENTS, CONTROL } from './game/data.js';
 import { selectedMiracle, miraclesOf, miracleCool } from './game/miracles.js';
@@ -88,7 +89,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     let ci = 0;
     fighters = S.fighters.map((e) => {
       const mine = e.peer === net.transport.id;
-      const f = createFighter({ id: e.id, name: mine ? L.you : e.name, char: e.char, isPlayer: mine, color: mine ? PLAYER_COLOR : BOT_COLORS[ci++ % BOT_COLORS.length], loadout: e.loadout });
+      const f = createFighter({ id: e.id, name: mine ? L.you : cleanName(e.name) || '旅人', char: e.char, isPlayer: mine, color: mine ? PLAYER_COLOR : BOT_COLORS[ci++ % BOT_COLORS.length], loadout: e.loadout });
       f.human = !!e.human;
       if (e.bot) f.bot = true;
       f.x = e.x; f.z = e.z; f.yaw = e.yaw;

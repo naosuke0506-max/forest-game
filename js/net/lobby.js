@@ -3,24 +3,36 @@
 // 親が「出陣」を押すと、顔ぶれ（人・bot・武器）と出る場所を子へ送る（net/net-host.js の sendStart）
 //
 // 送る中身：
-//   子 → 親  hello { char, loadout }（1 秒ごと。親に名簿へ入れてもらうまで）・bye（やめた）
+//   子 → 親  hello { char, loadout, name }（1 秒ごと。親に名簿へ入れてもらうまで）・bye（やめた）
 //   親 → 子  lobby { people: [{ peer, name, char }] }（名簿が変わった時と 1 秒ごと）・full（もう入れない）
 //   親 → 子  start（試合の顔ぶれと出る場所。net/net-host.js）
 
+import { cleanName } from '../core/profile.js';
+
 export const MAX_PEOPLE = 4;
-/** 人の名前（仮。名前を決める画面ができるまで。親が 1、加わった順に 2・3・4） */
+/** 名前が無い人の名前（名乘で名前を決めていない・届いた名前が使えない時。親が 1、加わった順に 2・3・4） */
 export const humanName = (n) => `旅人${n}`;
+/**
+ * 名簿に入れる名前：決めた名前（2026-12-03。core/profile.js の名乘）。届いた文字はそのまま使わず、cleanName で整える。
+ * ほかの人と同じ名前なら、後ろに番号を付ける
+ */
+function uniqueName(want, taken, n) {
+  const base = cleanName(want || '') || humanName(n);
+  if (!taken.includes(base)) return base;
+  for (let k = 2; ; k++) { const v = `${base}${k}`; if (!taken.includes(v)) return v; }
+}
 
 /**
  * 親：子を待つ
  * @param {ReturnType<import('./transport.js').createTransport>} tr
- * @param {{ char: string, loadout: object }} me
+ * @param {{ char: string, loadout: object, name?: string }} me name：名乘で決めた名前（core/profile.js）
  */
 export function createHostLobby(tr, me) {
   const people = [];   // 加わった子 { peer, name, char, loadout, seen }
   const listeners = new Set();
   let open = false, closed = false, timer = null;
-  const list = () => [{ peer: tr.id, name: humanName(1), char: me.char, host: true }, ...people.map((p) => ({ peer: p.peer, name: p.name, char: p.char }))];
+  const hostName = cleanName(me.name || '') || humanName(1);
+  const list = () => [{ peer: tr.id, name: hostName, char: me.char, host: true }, ...people.map((p) => ({ peer: p.peer, name: p.name, char: p.char }))];
   const announce = () => tr.send({ type: 'lobby', people: list() });
   const changed = () => { announce(); for (const fn of listeners) fn(list()); };
   const off = tr.on((m) => {
@@ -30,10 +42,10 @@ export function createHostLobby(tr, me) {
       let p = people.find((q) => q.peer === m.from);
       if (!p) {
         if (people.length + 1 >= MAX_PEOPLE) { tr.send({ type: 'full' }, m.from); return; }
-        // 名前の番号は、空いている一番小さい物（抜けた人の番号を使い回す）
+        // 名前：子が決めた名前。無ければ旅人（番号は、空いている一番小さい物＝抜けた人の番号を使い回す）
         let n = 2;
         while (people.some((q) => q.name === humanName(n))) n++;
-        p = { peer: m.from, name: humanName(n), char: m.char, loadout: m.loadout || null, seen: performance.now() };
+        p = { peer: m.from, name: uniqueName(m.name, [hostName, ...people.map((q) => q.name)], n), char: m.char, loadout: m.loadout || null, seen: performance.now() };
         people.push(p);
         changed();
       } else {
@@ -71,7 +83,7 @@ export function createHostLobby(tr, me) {
 /**
  * 子：親を探して加わり、出陣（start）を待つ
  * @param {ReturnType<import('./transport.js').createTransport>} tr
- * @param {{ char: string, loadout: object }} me
+ * @param {{ char: string, loadout: object, name?: string }} me name：名乘で決めた名前（親へ送る）
  * @param {{ onLobby?: (people: object[]) => void }} [o] 親の名簿が届いた時（画面に出す）
  * @returns {{ wait: Promise<object|null>, cancel(): void }} wait：start が届いたらその中身、やめたら null
  */
@@ -80,7 +92,7 @@ export function joinLobby(tr, me, { onLobby = null } = {}) {
   let resolve;
   const wait = new Promise((r) => { resolve = r; });
   const finish = (v) => { if (done) return; done = true; clearInterval(timer); off?.(); resolve(v); };
-  const hello = () => tr.send({ type: 'hello', char: me.char, loadout: me.loadout || null });
+  const hello = () => tr.send({ type: 'hello', char: me.char, loadout: me.loadout || null, name: cleanName(me.name || '') });
   off = tr.on((m) => {
     if (m.type === 'lobby') onLobby?.(m.closed ? [] : m.people, m);
     else if (m.type === 'full') onLobby?.(null, m);

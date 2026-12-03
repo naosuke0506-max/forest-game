@@ -2,6 +2,8 @@
 //   題（蠱毒・読み込み）→「入」→ 大廳（教練・戰鬥・圖鑑・設定）→ 戰鬥（蠱毒）→ 戰場（森）→ 人物・武器 → 兵器・變異 →「開戰」
 //   教練は、人物・武器 → 教練の札（その人物でできる教練だけ）。選ぶとすぐ始まる（2026-11-28。利用者の指示）
 //   人物・武器を替えると、大廳に立つ人物も替わる（onShow）
+import { hasName } from '../core/profile.js';
+import { askName } from './namer.js';
 import { L } from './labels.js';
 import { ruby, rubyIn } from './ruby.js';
 import { CHARACTERS, MODES, MAPS, ARMS, MUTATIONS, PHASES, HERO_ARMS, heroArm } from '../game/data.js';
@@ -228,8 +230,18 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
         go('hall');
         document.getElementById('returning')?.setAttribute('hidden', '');
       }
-      enterBtn.addEventListener('click', () => {
+      let entering = false;
+      enterBtn.addEventListener('click', async () => {
+        if (entering) return;
         if (!gate.hidden) openGate();
+        // 名乘（2026-12-03。利用者の指示：入った時に名前を書かせる）：名前がまだ無ければ、先に決めてもらう（ui/namer.js）
+        if (!hasName()) {
+          entering = true;
+          await askName({ required: true });
+          entering = false;
+        }
+        if (entering) return;
+        entering = true;
         // 「時が動き出す音」を鳴らし、題の文字が大きくなりながら消え、画面が暗くなったところで大廳に切り替えて明ける
         onEnter();
         title.classList.add('leaving');
@@ -243,7 +255,7 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
           go('hall');
           setTimeout(() => fade.classList.remove('on'), 120);
         }, 750);
-      }, { once: true });
+      });
       const fightLabel = fightBtn.innerHTML;
       fightBtn.addEventListener('click', async () => {
         // 相手を探す画面（ui/matching.js）を経て、試合が始まる。そこで「歸」を押すと、この画面に戻る（onStart が false を返す）
