@@ -1,6 +1,9 @@
 // 英雄のマント（揺れもの。2026-12-01。利用者が Tripo で作ったマントを、tools/characters/build_cape.py で体に合わせて骨の鎖を入れた物）。
 //   マントの首の輪と肩は、キャラの背骨の骨（Spine02）にくっついて動く。下は骨の鎖を、重さと揺れで動かす（Verlet）。
-//   鎖の点は、体の筒（腰〜胸・胸〜首・太もも・すね・上腕。太さは build_cape.py が体の形から測った）の外へ押し出すので、体にめり込みにくい。
+//   腰に巻く布（2026-12-02。天翔弓聖の燕尾・天啓聖者の前垂れと後ろ垂れ）は、帯が腰の骨（Hip）にくっつく（どの骨かは json の anchor）。
+//   wrap（体をぐるりと囲む布）は、一番後ろの向きの鎖と一番前の向きの鎖の間もつなぐ
+//   鎖の点は、体の筒（腰〜胸・胸〜首・太もも・すね・足・上腕。太さは build_cape.py が体の形から測った）の外へ押し出すので、体にめり込みにくい。
+//   点と点の間（鎖の区間・となりの鎖の間の横の線と四角）も押し出す（2026-12-02。走って蹴り上げた足が布の間から出たため）。
 //   動いている体の「休みの形」（背骨に付いたままの形）へも少し引き戻して、形が崩れすぎないようにする。
 //   遠く（SIM.far m より先）のマントは揺らさず、休みの形のまま背骨に付ける（軽くするため）。
 //   重さ：マント 1 枚＝描画命令 1（影を落とすともう 1）・約 4000 三角形・質感の画像 1024
@@ -38,7 +41,7 @@ const SIM = {
 };
 
 const _m = new pc.Mat4(), _m2 = new pc.Mat4(), _q = new pc.Quat(), _q2 = new pc.Quat(), _v = new pc.Vec3(), _v2 = new pc.Vec3(), _v3 = new pc.Vec3();
-const _a = new pc.Vec3(), _b = new pc.Vec3();
+const _a = new pc.Vec3(), _b = new pc.Vec3(), _s1 = new pc.Vec3(), _s2 = new pc.Vec3(), _s3 = new pc.Vec3();
 
 /**
  * @param {pc.Entity} body キャラの模型（instantiateRenderEntity した物。大きさ・向きを付けた所）
@@ -98,8 +101,17 @@ export function createCape(body, cape, scale) {
     const A = chains[order[k]], B = chains[order[k + 1]];
     for (let j = 1; j < Math.min(A.pts.length, B.pts.length); j++) pairs.push({ A, B, j, len: A.pts[j].distance(B.pts[j]) * scale });
   }
+  if (meta.wrap && order.length > 2) {   // ぐるりと囲む布：最後と最初の鎖もつなぐ
+    const A = chains[order[order.length - 1]], B = chains[order[0]];
+    for (let j = 1; j < Math.min(A.pts.length, B.pts.length); j++) pairs.push({ A, B, j, len: A.pts[j].distance(B.pts[j]) * scale });
+  }
   // 体の筒（キャラの骨）
   const caps = (meta.capsules || []).map((c) => ({ a: body.findByName(c.a), b: body.findByName(c.b), r: c.r * scale })).filter((c) => c.a && c.b);
+  // 足（足首 → つま先）の筒も足す（2026-12-02。腰の布の裾は足首の高さなので、走って後ろへ蹴り上げた足が布から出た）。太さはすねと同じ
+  for (const side of ['L', 'R']) {
+    const calf = caps.find((c) => c.a.name === `${side}_Calf`), foot = body.findByName(`${side}_Foot`), toe = body.findByName(`${side}_ToeBase`);
+    if (calf && foot && toe) caps.push({ a: foot, b: toe, r: calf.r });
+  }
 
   const anchorW = new pc.Mat4(), anchorQ = new pc.Quat();
   let ready = false, acc = 0;
@@ -132,6 +144,54 @@ export function createCape(body, cape, scale) {
     _v2.sub2(p, _v3);
     const d = _v2.length();
     if (d < r && d > 1e-6) p.copy(_v3).add(_v2.mulScalar(r / d));
+  }
+  /** 点と筒の軸の距離 */
+  function axisDist(p, a, b) {
+    _v.sub2(b, a);
+    const t = Math.max(0, Math.min(1, _v2.sub2(p, a).dot(_v) / (_v.lengthSq() || 1e-6)));
+    return _v3.copy(a).add(_v.mulScalar(t)).distance(p);
+  }
+  /**
+   * 鎖の 1 区間（点 p0 → p1）が筒を横切っていたら、区間ごと外へ押す（2026-12-02）。点だけを外へ出すと、点と点の間の布を、すねが突き抜けた。
+   * 両端とも筒の外にある時だけ（首の輪・腰の帯の根もとは筒の中にあることがあり、その区間を押すとマントが体から浮く）。
+   * fixed0：p0 が根もと（動かせない）
+   */
+  function pushSeg(p0, p1, a, b, r, fixed0) {
+    _s1.sub2(p1, p0); _s2.sub2(b, a); _s3.sub2(p0, a);
+    const A = _s1.lengthSq(), E = _s2.lengthSq();
+    if (A < 1e-8 || E < 1e-8) return;
+    const Bd = _s1.dot(_s2), C = _s1.dot(_s3), F = _s2.dot(_s3), den = A * E - Bd * Bd;
+    const cl = (x) => Math.max(0, Math.min(1, x));
+    let s = den > 1e-9 ? cl((Bd * F - C * E) / den) : 0;
+    let t = (Bd * s + F) / E;
+    if (t < 0) { t = 0; s = cl(-C / A); } else if (t > 1) { t = 1; s = cl((Bd - C) / A); }
+    if (s < 0.05 || s > 0.95) return;   // 端に近い所は、点の押し出しに任せる
+    _s1.mulScalar(s).add(p0);           // 区間の一番近い所
+    _s2.mulScalar(t).add(a);            // 軸の一番近い所
+    _s3.sub2(_s1, _s2);
+    const d = _s3.length();
+    if (d >= r || d < 1e-6) return;
+    if (axisDist(p0, a, b) < r || axisDist(p1, a, b) < r) return;
+    _s3.mulScalar((r - d) / d);         // 区間の一番近い所を、これだけ外へ動かしたい
+    if (fixed0) { p1.add(_s3.mulScalar(Math.min(1 / s, 2))); return; }
+    const w = 1 / ((1 - s) * (1 - s) + s * s);
+    p0.add(_v.copy(_s3).mulScalar((1 - s) * w)); p1.add(_s3.mulScalar(s * w));
+  }
+  /**
+   * となりの鎖の間の布（4 つの点で囲んだ四角）の真ん中が筒の中なら、四角ごと外へ押す（2026-12-02）。
+   * 鎖と鎖の間は 30° 空いているので、走って後ろへ蹴り上げた足が、鎖の間の布から出た。
+   * fixedTop：上の 2 点が根もと（動かせない。その時は下の 2 点を 2 倍動かす＝真ん中が同じだけ動く）
+   */
+  function pushQuad(a0, b0, a1, b1, a, b, r, fixedTop) {
+    _s1.copy(a0).add(b0).add(a1).add(b1).mulScalar(0.25);
+    const d = axisDist(_s1, a, b);   // _v3 に軸の一番近い所
+    if (d >= r || d < 1e-6) return;
+    if (axisDist(a1, a, b) < r || axisDist(b1, a, b) < r) return;   // 下の 2 点は、点の押し出しの後なら外にある
+    if (!fixedTop && (axisDist(a0, a, b) < r || axisDist(b0, a, b) < r)) return;
+    axisDist(_s1, a, b);
+    _s2.sub2(_s1, _v3).mulScalar((r - d) / d);
+    if (fixedTop) { _s2.mulScalar(2); a1.add(_s2); b1.add(_s2); return; }
+    a0.add(_s2); b0.add(_s2); a1.add(_s2); b1.add(_s2);
   }
   /** 1 歩。back：首の根もとの、このフレームでまだ進んでいない分 */
   function step(h, floorY, back) {
@@ -173,6 +233,11 @@ export function createCape(body, cape, scale) {
         _a.copy(cp.a.getPosition()).sub(back); _b.copy(cp.b.getPosition()).sub(back);   // 筒も、まだ進んでいない分だけ戻す
         const r = cp.r + S.margin;
         for (const c of chains) for (let j = 1; j < c.p.length; j++) pushOut(c.p[j], _a, _b, r);
+        for (const c of chains) for (let j = 1; j < c.p.length; j++) pushSeg(c.p[j - 1], c.p[j], _a, _b, r, j === 1);
+        for (const { A, B, j } of pairs) {   // となりの鎖の間の布（横の線と、四角の真ん中）
+          pushSeg(A.p[j], B.p[j], _a, _b, r, false);
+          pushQuad(A.p[j - 1], B.p[j - 1], A.p[j], B.p[j], _a, _b, r, j === 1);
+        }
       }
       const fy = floorY + 0.03 - back.y;
       for (const c of chains) for (let j = 1; j < c.p.length; j++) if (c.p[j].y < fy) c.p[j].y = fy;

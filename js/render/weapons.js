@@ -10,10 +10,13 @@ const MODEL_FILES = {
   // 英雄専用の武器（2026-12-01。利用者が Tripo で作った模型）：蒼溟聖騎の片手劍「蒼牙」・中楯「溟淵」、紫電劍聖の雙劍「霹靂」（両手に 1 本ずつ）、
   // 巖嶽槍王の斧槍「穿嶽」（中は spear）。前の片手劍・鳶形楯・槍の模型（armingsword・kite_shield・spear）は、ファイルを残してある
   armingsword: 'soga', shield: 'meien', dualsword: 'hekireki', spear: 'sengaku',
-  longsword: 'longsword',
-  mace: 'mace', warhammer: 'warhammer', lucerne: 'lucerne', dagger: 'dagger',   // 利用者が送った模型（2026-11-09）
-  talisman: 'talisman',       // 祓魔僧の護符（奇跡。tools/make_talisman.py で Blender が作った。2026-11-17）
+  // 2026-12-02：紅焔鎚王の戰鎚「灼天」、天翔弓聖の長弓「天穹」と短劍「疾風」、天啓聖者の鎚矛「聖裁」と護符「聖印」
+  //（聖印は利用者の円い板に、tools/make_talisman.py が前と同じ鎖を付けた物）。前の模型（warhammer・dagger・mace・talisman）はファイルを残してある
+  warhammer: 'shakuten', longbow: 'tenkyu', dagger: 'hayate', mace: 'seisai', talisman: 'seiin',
+  longsword: 'longsword', lucerne: 'lucerne',   // 使わなくなった武器（2026-11-09 に利用者が送った模型）
 };
+// 天穹の弓の先（弦を掛ける所。tools/process_weapons.mjs が assets/weapons/weapons.json の tips に書いた物。弓の模型の座標）
+const BOW_TIPS = { longbow: [[-0.004, 0.161, -0.65], [-0.003, 0.161, 0.65]] };
 const models = new Map();
 
 /** 武器・盾の模型を読み込む（読み込めなかった物は仮の形で続ける） */
@@ -63,7 +66,11 @@ function part(parent, type, material, pos, scale, rot = [0, 0, 0], shadows = tru
 export function createWeaponModel(weaponId, { shadows = true } = {}) {
   const root = new pc.Entity(`weapon-${weaponId}`);
   const model = modelOf(weaponId, shadows);
-  if (model) { root.addChild(model); return root; }
+  if (model) {
+    root.addChild(model);
+    if (BOW_TIPS[weaponId]) addBowString(root, BOW_TIPS[weaponId]);
+    return root;
+  }
   const P = (type, m, pos, scale, rot) => part(root, type, m, pos, scale, rot, shadows);
   switch (weaponId) {
     case 'armingsword':
@@ -113,6 +120,34 @@ export function createWeaponModel(weaponId, { shadows = true } = {}) {
       P('box', steel(), [0, 0, -0.3], [0.05, 0.05, 0.6]);
   }
   return root;
+}
+
+/**
+ * 弓の模型に弦を張る（模型には弦が無い）。弓の先 2 つから「弦を引く点」へ、細い円柱を 2 本。
+ * root.bowString(世界の点 | null)：引いている間は右手の点へ、null なら弓の先と先をまっすぐ結ぶ（render/character-view.js が毎フレーム呼ぶ）
+ */
+const _inv = new pc.Mat4(), _d = new pc.Vec3(), _q = new pc.Quat();
+function addBowString(root, tips) {
+  const m = mat('string', [0.9, 0.88, 0.8]);
+  const bot = new pc.Vec3(...tips[0]), top = new pc.Vec3(...tips[1]);
+  const rest = new pc.Vec3().add2(top, bot).mulScalar(0.5), nock = new pc.Vec3();
+  const segs = [top, bot].map(() => part(root, 'cylinder', m, [0, 0, 0], [0.006, 1, 0.006], [0, 0, 0], false));
+  const place = (seg, a) => {
+    _d.sub2(nock, a);
+    const len = _d.length() || 1e-4;
+    seg.setLocalPosition((a.x + nock.x) / 2, (a.y + nock.y) / 2, (a.z + nock.z) / 2);
+    _q.setFromDirections(pc.Vec3.UP, _d.mulScalar(1 / len));
+    seg.setLocalRotation(_q);
+    seg.setLocalScale(0.006, len, 0.006);
+  };
+  let pulled = true;
+  root.bowString = (world) => {
+    if (!world && !pulled) return;   // まっすぐのままなら、置き直さない
+    pulled = !!world;
+    if (world) { _inv.copy(root.getWorldTransform()).invert(); _inv.transformPoint(world, nock); } else nock.copy(rest);
+    place(segs[0], top); place(segs[1], bot);
+  };
+  root.bowString(null);
 }
 
 /** 盾（騎士）：腕の外側に付ける */

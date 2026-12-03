@@ -360,6 +360,8 @@ export function createHall(app, config) {
     seek(t) { if (!directed || !view) return; directed.playing = false; view.anim.speed = 0; view.anim.baseLayer.activeStateCurrentTime = Math.max(0, Math.min(directed.duration - 0.001, t)); directed.lastT = t; },
     /** 確認用（自動テストから）：立っている人物の向き（度。195 が前向き。15 で後ろ姿） */
     turn(yaw) { if (figure) figure.yaw = yaw; },
+    /** 確認用（自動テストから）：立っている人物の試合の形（護符の光 talismanGlow などを決めて撮るため） */
+    get figure() { return figure; },
     /** 立っている人物が持つ動きの名前（模型を読み終わるまでは空） */
     get clipNames() { return view ? view.clipNames : []; },
     /** 圖鑑：武器を見せる（null で人物に戻す） */

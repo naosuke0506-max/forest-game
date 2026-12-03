@@ -36,6 +36,12 @@ export function loadCharacterModel(app, id) {
   return cache.get(id);
 }
 
+// 一人称で弓が前をふさがないように（2026-12-02。applyFirstPerson）。down・out：引いていない間に左腕を下げる・外へ開く角度、
+// cant：引いている間に弓を握りのまわりで右へ傾ける角度（度）
+export const BOW_FP = { down: 30, out: 25, cant: 25 };
+// 弓の形は「Z の向きに弓の先、+Y の側に弦」。持ち手の点は「+Y が上の弓の先、+X が弦の側」なので、(1,1,1) の軸で -120 度回して Z→Y、Y→X、X→Z に入れ替える
+const BOW_HOLD = new pc.Quat().setFromAxisAngle(new pc.Vec3(1, 1, 1).normalize(), -120);
+const fpAxis = new pc.Vec3();
 const RUN_FROM = 1.6;   // これより速いと走りの動き（m/秒）
 const BLEND = 0.15;     // 動きを切り替えるときに混ぜる時間（秒）
 
@@ -78,17 +84,16 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     return holder;
   };
   // 手に持つ武器。持ち替え（弓兵の弓 ↔ ダガー）のときは付け直す
-  let weaponHolder = null, leftHolder = null, shownWeapon = null;
+  let weaponHolder = null, leftHolder = null, shownWeapon = null, shownModel = null;
   function showWeapon(id) {
     weaponHolder?.destroy();
     leftHolder?.destroy();
     leftHolder = null;
     shownWeapon = id;
     const model = createWeaponModel(id);
+    shownModel = model;
     if (WEAPONS[id].kind === 'bow') {
-      // 弓の形は「Z の向きに弓の先、+Y の側に弦」。持ち手の点は「+Y が上の弓の先、+X が弦の側」なので、
-      // (1,1,1) の軸で -120 度回して Z→Y、Y→X、X→Z に入れ替える
-      weaponHolder = attach('socket_bow', model, null, [0, 0, 0], new pc.Quat().setFromAxisAngle(new pc.Vec3(1, 1, 1).normalize(), -120));
+      weaponHolder = attach('socket_bow', model, null, [0, 0, 0], BOW_HOLD);
     } else {
       // 武器は -Z の向きへ伸びているので、+Y（刃先）へ起こす。槍は後ろ寄りを持つ
       weaponHolder = attach('socket_R', model, [90, 0, 0], id === 'spear' ? [0, 0, 0.55] : [0, 0, 0]);
@@ -102,18 +107,28 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   // 表を体の前へ向ける。真ん中の琥珀の玉は、奇跡を唱える間に明るく光る（render/miracle-fx.js が talismanGlow を決める）
   const sockL2 = body.findByName('socket_L2');
   const talisman = fighter.left === 'miracle' && sockL2 ? createWeaponModel('talisman', { shadows: false }) : null;   // 小さいので影は落とさない（胸に大きな黒い影が映った）
-  const gemMats = [];
+  const gemMats = [], discMats = [];
   if (talisman) {
     // 人物の入れ物の子にする（位置と向きは毎フレーム世界の座標で決める）。大廳は人物を大廳の層と光へ移すので、護符も一緒に移る
     root.addChild(talisman);
     for (const r of talisman.findComponents('render')) {
       for (const mi of r.meshInstances) {
-        if (!/gem/i.test(mi.material.name)) continue;
-        const m = mi.material.clone();
-        m.emissive = new pc.Color(1, 0.48, 0.12);
-        m.update();
-        mi.material = m;
-        gemMats.push(m);
+        if (/gem/i.test(mi.material.name)) {
+          const m = mi.material.clone();
+          m.emissive = new pc.Color(1, 0.48, 0.12);
+          m.update();
+          mi.material = m;
+          gemMats.push(m);
+        } else if (/disc/i.test(mi.material.name)) {
+          // 聖印（2026-12-02）：琥珀の玉が無いので、唱える間は板の絵ごと金色に光らせる（唱えていない間は光らない）
+          const m = mi.material.clone();
+          m.emissiveMap = m.diffuseMap;
+          m.emissive = new pc.Color(1, 0.82, 0.5);
+          m.emissiveIntensity = 0;
+          m.update();
+          mi.material = m;
+          discMats.push(m);
+        }
       }
     }
   }
@@ -158,7 +173,11 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     talisman.setRotation(tQuat);
     // 琥珀の玉の光
     const g = Math.round((0.6 + (fighter.talismanGlow || 0) * 7) * 20) / 20;
-    if (g !== glowShown) { glowShown = g; for (const m of gemMats) { m.emissiveIntensity = g; m.update(); } }
+    if (g !== glowShown) {
+      glowShown = g;
+      for (const m of gemMats) { m.emissiveIntensity = g; m.update(); }
+      for (const m of discMats) { m.emissiveIntensity = (g - 0.6) * 0.3; m.update(); }   // 玉の 0.6〜7.6 → 板の 0〜2.1
+    }
   }
   // 弓を引いている間の矢：右手（弦を引く手）から弓の握りへ向けて番える（矢の模型は -Z が鏃）
   const sockR = body.findByName('socket_R'), sockBow = body.findByName('socket_bow');
@@ -168,6 +187,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   function placeArrow() {
     const drawing = fighter.alive && root.enabled && fighter.action?.kind === 'draw' && WEAPONS[fighter.weapon]?.kind === 'bow';
     nocked.enabled = drawing;
+    shownModel?.bowString?.(drawing ? sockR.getPosition() : null);   // 弦（天穹）：引いている間は右手へ
     if (!drawing) return;
     const hand = sockR.getPosition(), grip = sockBow.getPosition();
     arrowDir.sub2(grip, hand).normalize();
@@ -356,6 +376,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   const AIM = { stand: 0.9, crouch: 0.8, prone: 0.25 };   // 上下の向きのうち、上体を傾ける割合（伏せていると少し）
   // 楯を持つ左腕：目の前に楯が来て前が見えなくならないよう、一人称のときだけ肩から下げて外へ開く（度。ほかの人から見える姿は変えない）
   const SHIELD_FP = { down: 24, out: 20 };
+  let bowFp = 0;   // 一人称で弓を引いている割合（0〜1。なめらかに変える）
   const EYE_UP = -0.04, EYE_FWD = 0.1;                    // 頭の骨の付け根から目までの高さ・前（m。目の高さが今までの 1.65 m になるように）
   function applyFirstPerson(dt) {
     if (!headBone) return;
@@ -374,6 +395,27 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       qArm.setFromAxisAngle(pc.Vec3.UP, SHIELD_FP.out);
       qBone.mul2(qArm, qBone);
       lArm.setRotation(qBone);
+    } else if (WEAPONS[fighter.weapon]?.kind === 'bow' && lArm && weaponHolder) {
+      // 弓（2026-12-02）：天穹は太くて飾りが大きく、目の近くで前をふさいだ。一人称のときだけ、
+      // 引いていない間は左腕を下げて外へ開き（弓の上の先が目の横に来ないように）、引いている間は弓を握りのまわりで右へ傾ける（上の弓の先が狙いの右へ逃げる）
+      const drawing = fighter.action?.kind === 'draw';
+      bowFp += ((drawing ? 1 : 0) - bowFp) * Math.min(1, dt * 12);
+      const rest = 1 - bowFp;
+      if (rest > 0.01) {
+        qArm.setFromAxisAngle(root.right, -BOW_FP.down * rest);
+        qBone.mul2(qArm, lArm.getRotation());
+        qArm.setFromAxisAngle(pc.Vec3.UP, BOW_FP.out * rest);
+        qBone.mul2(qArm, qBone);
+        lArm.setRotation(qBone);
+      }
+      weaponHolder.setLocalRotation(BOW_HOLD);
+      if (bowFp > 0.01 && sockR) {
+        // 矢の向き（右手 → 弓の握り）のまわりに回す。前から見て時計回り＝上の先が右へ
+        fpAxis.sub2(weaponHolder.getPosition(), sockR.getPosition()).normalize();
+        qArm.setFromAxisAngle(fpAxis, BOW_FP.cant * bowFp);
+        qBone.mul2(qArm, weaponHolder.getRotation());
+        weaponHolder.setRotation(qBone);
+      }
     }
     // 頭（兜）を潰して隠す（目の前に兜の内側が映らないように）
     headBone.setLocalScale(0.001, 0.001, 0.001);
@@ -492,6 +534,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       if (v === firstPerson) return;
       firstPerson = v;
       eyeReady = false;
+      if (!v && weaponHolder && WEAPONS[shownWeapon]?.kind === 'bow') { weaponHolder.setLocalRotation(BOW_HOLD); bowFp = 0; }   // 一人称で傾けた弓を戻す
       if (!v && !headHidden) headBone?.setLocalScale(1, 1, 1);
     },
     /** 一人称で、左腕（と楯）を隠す（暗殺などの決まった動きの間）。外すと戻す */
