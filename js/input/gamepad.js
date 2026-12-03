@@ -178,6 +178,7 @@ export function createGamepadInput(cb) {
     if (m !== mode || (layer && layer !== focusLayer)) {
       if (mode === 'play') clearPlay();
       mode = m;
+      document.body.dataset.padMode = m;   // 確認用（今の場面：menu・play・none）
       focusLayer = layer;
       for (let i = 0; i < COUNT; i++) if (cur[i]) { mute.add(i); cur[i] = false; }   // 押したまま持ち越さない
       prev.fill(false);
@@ -214,10 +215,12 @@ export function createGamepadInput(cb) {
       // ×：短く押して離す＝迴避、長押し＝疾驅
       if (down(B.cross)) crossAt = now;
       if (cur[B.cross] && crossAt != null && now - crossAt >= PAD.tap * 1000) { latched.sprint = true; crossAt = null; }
-      if (up(B.cross) && crossAt != null) { latched.dodge = true; crossAt = null; }
+      // 離した時も、押していた長さで決める（フレームが遅れて、長押しの間に読めなかった時のため）
+      if (up(B.cross) && crossAt != null) { if (now - crossAt >= PAD.tap * 1000) latched.sprint = true; else latched.dodge = true; crossAt = null; }
       // ○：短く押して離す＝その場でできること、長押し＝搜索。倒れて見ている間は「觀次」、教練を終えたら「歸」
       if (down(B.circle)) circleAt = now;
       if (cur[B.circle] && circleAt != null && now - circleAt >= PAD.ctxHold * 1000) { latched.search = true; circleAt = null; }
+      if (up(B.circle) && circleAt != null && now - circleAt >= PAD.ctxHold * 1000) { latched.search = true; circleAt = null; }
       if (up(B.circle) && circleAt != null) {
         circleAt = null;
         const done = document.querySelector('#tutor .tu-done'), spec = document.getElementById('spectate');
@@ -241,7 +244,7 @@ export function createGamepadInput(cb) {
       // オプション：押して離す＝設定、長押し＝視點（一人稱・三人稱）
       if (down(B.options)) optAt = now;
       if (cur[B.options] && optAt != null && now - optAt >= PAD.optHold * 1000) { optAt = null; document.getElementById('view-btn')?.click(); }
-      if (up(B.options) && optAt != null) { optAt = null; toggleSettings(); }
+      if (up(B.options) && optAt != null) { const long = now - optAt >= PAD.optHold * 1000; optAt = null; if (long) document.getElementById('view-btn')?.click(); else toggleSettings(); }
     }
     for (let i = 0; i < COUNT; i++) prev[i] = cur[i];
   }

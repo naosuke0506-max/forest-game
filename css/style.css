@@ -1125,8 +1125,8 @@ body.pad #hud .act-btn, body.pad #hud .icon-btn, body.pad #stick { display: none
 .pad-chip.on { border-color: var(--gold-hi); box-shadow: 0 0 10px rgba(243, 220, 154, .45); }
 .pad-chip.cool { color: rgba(255, 243, 214, .55); }
 /* ボタンの印（PS の形の色：○ 赤・× 青・□ 桃・△ 緑。L・R・十字キーは金） */
-.pc-key { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 5px; box-sizing: border-box; border-radius: 13px;
-  background: rgba(0, 0, 0, .55); border: 1px solid var(--gold-dim); color: var(--gold-hi); font: 700 12px var(--sans); letter-spacing: 0; white-space: nowrap; }
+.pc-key { display: inline-flex; align-items: baseline; justify-content: center; min-width: 26px; height: 26px; padding: 0 5px; box-sizing: border-box; border-radius: 13px;
+  background: rgba(0, 0, 0, .55); border: 1px solid var(--gold-dim); color: var(--gold-hi); font: 700 12px/24px var(--sans); letter-spacing: 0; white-space: nowrap; }
 .pc-key small { margin-left: 2px; font: 600 9px var(--serif); color: #fff3d6; }
 .pc-key.circle { color: #ff6f6f; } .pc-key.cross { color: #8fb4ff; } .pc-key.square { color: #ff9ad8; } .pc-key.triangle { color: #7fe0b8; }
 .pc-label { white-space: nowrap; }
