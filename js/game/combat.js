@@ -1052,11 +1052,17 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     control(f, input) {
       if (!f.alive) { f.guarding = false; return; }
       let w = WEAPONS[f.weapon];
-      const pressed = input.attack && !f._attackHeld;
-      const released = !input.attack && f._attackHeld;
-      f._attackHeld = input.attack;
+      // コントローラー（2026-12-03。input/gamepad.js）：左手の役目ごとに別のボタン（L1＝防禦・L2＝奇跡・十字キー左右＝持ち替え・R2＝強攻擊）。
+      // R2 の強攻擊は、長柄（左手が薙拂）ならその技、技のある武器なら長押しを待たずにすぐ溜める（離すと放つ）。弓では何もしない
+      const padLeft = (f.left === 'guard' && input.padGuard) || (f.left === 'miracle' && input.padCast) || (f.left === 'switch' && input.padSwitch) || (f.left === 'heavy' && input.heavy);
+      const heavyCharge = !!input.heavy && f.left !== 'heavy' && !!techSetOf(f.weapon);
+      const attackIn = !!input.attack || heavyCharge;
+      const pressed = attackIn && !f._attackHeld;
+      const released = !attackIn && f._attackHeld;
+      const instant = pressed && heavyCharge && !input.attack;   // R2 だけで押した：すぐ溜める
+      f._attackHeld = attackIn;
       // 左手ボタン：盾持ちは防御（押している間）、ほかは強攻撃、弓兵は近接武器との持ち替え
-      const leftHeld = !!(input.left ?? input.guard);
+      const leftHeld = !!(input.left ?? input.guard) || !!padLeft;
       const leftPressed = leftHeld && !f._leftHeld;
       const leftReleased = !leftHeld && f._leftHeld;
       if (leftPressed) f._leftDownAt = clock;
@@ -1076,7 +1082,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       // 奇跡（祓魔僧。左手ボタンで唱える）：替ボタンで次の奇跡へ（いつでも替えられる）。bot は唱える奇跡の名前（input.miracle）を渡す
       const swapPressed = input.swap && !f._swapHeld;
       f._swapHeld = !!input.swap;
-      if (f.left === 'miracle' && swapPressed && cycleMiracle(f)) emit('miracleSelect', { fighter: f, id: selectedMiracle(f) });
+      const swapBackPressed = input.swapBack && !f._swapBackHeld;   // 前の奇跡へ（コントローラーの十字キー上）
+      f._swapBackHeld = !!input.swapBack;
+      if (f.left === 'miracle' && (swapPressed || swapBackPressed) && cycleMiracle(f, swapPressed ? 1 : -1)) emit('miracleSelect', { fighter: f, id: selectedMiracle(f) });
       const castWant = f.left === 'miracle' && (leftPressed || !!input.miracle);
       if (input.viewYaw != null) f._viewYaw = input.viewYaw;   // 見ている向き（雷霆一閃は、体に戻った時のカメラの向きへ踏み込む）
       // 暗殺している・されている・隠れる・出る・探す・引きずり出す間は、ほかのことはできない
@@ -1228,7 +1236,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         // 技のある武器（片手劍・長劍）：短く押す＝通常攻撃、長押し＝溜め（game/techniques.js）。左手の強攻撃は今までどおり
         const set = techSetOf(f.weapon);
         if (set && !(heavy && !f.action)) {
-          controlTech(f, set, input, clock, { pressed, released, spend: spendStamina, emit });
+          controlTech(f, set, input, clock, { pressed, released, held: attackIn, instant, spend: spendStamina, emit });
         } else if ((pressed || heavy) && !f.action && f.stamina >= cost * 0.5) {
           f.action = { kind: 'attack', t: 0, hit: false, heavy };
           spendStamina(f, cost);

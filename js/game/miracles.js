@@ -40,10 +40,11 @@ export function learnMiracle(f, id) {
 }
 
 /** 次の奇跡へ替える。替えたら true */
-export function cycleMiracle(f) {
+export function cycleMiracle(f, dir = 1) {
   const m = f?.miracle;
   if (!m || m.owned.length < 2) return false;
-  m.sel = (m.sel + 1) % m.owned.length;
+  const n = m.owned.length;
+  m.sel = (m.sel + (dir < 0 ? n - 1 : 1)) % n;   // dir：1＝次・-1＝前（コントローラーの十字キー下・上。2026-12-03）
   return true;
 }
 

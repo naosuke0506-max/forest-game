@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1b211c">
 <title>時輪戰記</title>
 <!-- 版の番号（js/version.js と同じ値。古いファイルが混ざったら main.js が取り直す） -->
-<script>window.__BUILD = '2026-12-02.2';</script>
+<script>window.__BUILD = '2026-12-03.1';</script>
 <link rel="stylesheet" href="./css/style.css">
 <!-- 読み込みを速くする：ページを開いた瞬間に、エンジンと質感画像を並行して取りに行く -->
 <link rel="modulepreload" href="./vendor/playcanvas/2.23.3/playcanvas.min.mjs">
@@ -103,6 +103,7 @@
 <link rel="modulepreload" href="./js/input/input.js">
 <link rel="modulepreload" href="./js/input/touch.js">
 <link rel="modulepreload" href="./js/input/desktop.js">
+<link rel="modulepreload" href="./js/input/gamepad.js">
 <link rel="modulepreload" href="./js/ui/screens.js">
 <link rel="modulepreload" href="./js/game/data.js">
 <link rel="modulepreload" href="./js/game/match.js">
@@ -117,6 +118,7 @@
 <link rel="modulepreload" href="./js/render/cape.js">
 <link rel="modulepreload" href="./js/render/boundary.js">
 <link rel="modulepreload" href="./js/ui/hud.js">
+<link rel="modulepreload" href="./js/ui/pad-hud.js">
 <link rel="modulepreload" href="./js/ui/settings.js">
 <link rel="modulepreload" href="./js/audio/engine.js">
 <link rel="modulepreload" href="./js/audio/ambience.js">
@@ -275,6 +277,8 @@
   <button id="btn-assassinate" class="act-btn assassinate" type="button" hidden>暗殺</button>
   <!-- 捕捉（ロックオン）：近くの直接見える敵を捕まえる（体が自動で向く）。捕まえている間は「解除」。捕まえられる相手がいない間は暗い（PC は Tab） -->
   <button id="btn-lock" class="act-btn lock" type="button" hidden>捕捉</button>
+  <!-- コントローラーで遊ぶ間（body.pad）：画面のボタンを隠し、右下に「その時できること」と待ち時間のある技の札だけを出す（js/ui/pad-hud.js） -->
+  <div id="padbar" class="padbar" hidden></div>
 
   <!-- 敵の頭上の体力・与えたダメージの数字 -->
   <div id="tags" class="tags"></div>
