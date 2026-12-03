@@ -70,7 +70,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   // 地面の火（火炎の人が草・木に触れて火が移った所）：{ kind: 'grass'|'tree', x, y, z, r, left, life, owner（燃やした本人。火が効かない）, id }
   const fires = [];
   const listeners = {};
-  const emit = (type, data) => (listeners[type] || []).forEach((fn) => fn(data));
+  const taps = [];
+  const emit = (type, data) => { for (const t of taps) t(type, data); (listeners[type] || []).forEach((fn) => fn(data)); };
   const fighters = match.fighters;
   let clock = 0;   // 試合の時計（秒）。技の長押し・つながる時間を数える
 
@@ -1041,6 +1042,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     fires,     // 地面の火（火炎の人が草・木に触れて火が移った所）
     strikes,   // 天光柱の 1 本ずつ
     on(type, fn) { (listeners[type] ||= []).push(fn); },
+    /** マルチ（2026-12-03）：全部の知らせを受ける（親が子へ送る。net/net-host.js）。replay：子の側で、親から届いた知らせを流す（net/net-guest.js） */
+    tap(fn) { taps.push(fn); },
+    replay(type, data) { (listeners[type] || []).forEach((fn) => fn(data)); },
     // 属性の当たり・状態異常を溜める・吹き飛ばす・暗殺の傷（計算の試験と、③-2 の操の技から使う）
     afflict, elementHit, knock, assassinWound,
 

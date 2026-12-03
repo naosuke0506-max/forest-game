@@ -31,6 +31,7 @@ const PREFER = {
   reward: ['.reward-card:not([disabled])'],
   result: ['#again'],
   coffin: ['#coffin-open'],
+  matching: ['#matching-go'],   // マルチの親の「出陣」（2026-12-03）
   title: ['#start'],
   lobby: ['.sel', '[aria-pressed="true"]', '.menu [data-go]', '.start'],
 };

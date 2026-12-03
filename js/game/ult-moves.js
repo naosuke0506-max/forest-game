@@ -154,7 +154,7 @@ export function createUltMoves(ctx) {
         f.boltForm = false;
         const end = a.path ? a.path[a.path.length - 1] : null;
         if (end) { f.x = end.x; f.z = end.z; f.y = end.y; }
-        a.aimYaw = f.isPlayer && f._viewYaw != null ? f._viewYaw : (() => {
+        a.aimYaw = f.human && f._viewYaw != null ? f._viewYaw : (() => {
           let best = null, bd = Infinity;
           for (const t of foes(f, 20)) { const d = Math.hypot(t.x - f.x, t.z - f.z); if (d < bd) { bd = d; best = t; } }
           return best ? yawTo(f, best.x, best.z) : f.yaw;
@@ -214,7 +214,7 @@ export function createUltMoves(ctx) {
     update(f, a) {
       const S = ULT_SPECS.archer;
       // bot：放つまで、一番近い敵（建物越しでも鷹の目で分かる）の胸を狙う
-      if (!f.isPlayer && !a.fired) {
+      if (!f.human && !a.fired) {
         let best = null, bd = Infinity;
         for (const t of foes(f, 90, 30)) { const d = Math.hypot(t.x - f.x, t.z - f.z); if (d < bd) { bd = d; best = t; } }
         if (best) { f.yaw = yawTo(f, best.x, best.z); f.pitch = Math.atan2(yOf(best) + 1.2 - (yOf(f) + 1.5), bd) / DEG; }
@@ -308,14 +308,14 @@ export function createUltMoves(ctx) {
       a.slam = false; a.jumped = false; a.moved = 0;
       // 跳ぶ向きと距離：自分はカメラの向きへ。見ている向き（左右 35 度の中）に敵がいれば、一番近い敵の手前へ降りる（いなければ dist m）。
       //   bot は一番近い敵の手前へ（前は自分はいつも dist m 跳び、教練では近くの案山子を飛び越えて 1 人にしか当たらなかった）
-      let yaw = f.isPlayer && f._viewYaw != null ? f._viewYaw : f.yaw, dist = J.dist;
+      let yaw = f.human && f._viewYaw != null ? f._viewYaw : f.yaw, dist = J.dist;
       let best = null, bd = Infinity;
       for (const t of foes(f, 14)) {
         const d = Math.hypot(t.x - f.x, t.z - f.z);
-        if (f.isPlayer) { let da = Math.abs(((yawTo(f, t.x, t.z) - yaw) % 360 + 540) % 360 - 180); if (da > 35 || d > J.dist + 3) continue; }
+        if (f.human) { let da = Math.abs(((yawTo(f, t.x, t.z) - yaw) % 360 + 540) % 360 - 180); if (da > 35 || d > J.dist + 3) continue; }
         if (d < bd) { bd = d; best = t; }
       }
-      if (best) { if (!f.isPlayer) yaw = yawTo(f, best.x, best.z); dist = Math.max(0, Math.min(J.dist, bd - 1.0)); }
+      if (best) { if (!f.human) yaw = yawTo(f, best.x, best.z); dist = Math.max(0, Math.min(J.dist, bd - 1.0)); }
       a.yaw = yaw; a.dist = dist;
       f.yaw = yaw;
       emit('ultFire', { fighter: f, phase: 'pillar', x: f.x, y: yOf(f), z: f.z });

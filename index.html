@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1b211c">
 <title>時輪戰記</title>
 <!-- 版の番号（js/version.js と同じ値。古いファイルが混ざったら main.js が取り直す） -->
-<script>window.__BUILD = '2026-12-03.1';</script>
+<script>window.__BUILD = '2026-12-03.2';</script>
 <link rel="stylesheet" href="./css/style.css">
 <!-- 読み込みを速くする：ページを開いた瞬間に、エンジンと質感画像を並行して取りに行く -->
 <link rel="modulepreload" href="./vendor/playcanvas/2.23.3/playcanvas.min.mjs">
@@ -48,6 +48,11 @@
 <link rel="modulepreload" href="./js/render/intro.js">
 <link rel="modulepreload" href="./js/render/coffin.js">
 <link rel="modulepreload" href="./js/ui/matching.js">
+<link rel="modulepreload" href="./js/net/transport.js">
+<link rel="modulepreload" href="./js/net/lobby.js">
+<link rel="modulepreload" href="./js/net/wire.js">
+<link rel="modulepreload" href="./js/net/net-host.js">
+<link rel="modulepreload" href="./js/net/net-guest.js">
 <link rel="modulepreload" href="./js/core/resume.js">
 <link rel="modulepreload" href="./js/world/cave-plan.js">
 <link rel="modulepreload" href="./js/world/water.js">
@@ -400,7 +405,10 @@
     <p class="mt-where"></p>
     <ol class="mt-slots"></ol>
     <p class="mt-state"></p>
-    <button id="matching-back" class="mt-back" type="button" data-ruby>歸<small class="sub">やめて戻る</small></button>
+    <div class="mt-buttons">
+      <button id="matching-go" class="mt-back mt-go" type="button" data-ruby hidden>出陣<small class="sub">今いる人で始める（空きは bot）</small></button>
+      <button id="matching-back" class="mt-back" type="button" data-ruby>歸<small class="sub">やめて戻る</small></button>
+    </div>
   </div>
 </section>
 <!-- マップの紹介（js/render/intro.js）：戦場の特徴のある所を順に映す。名前と短い説明、飛ばすボタン -->

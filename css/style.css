@@ -1065,6 +1065,9 @@ canvas.heat { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 12;
 .mt-back, .leave-btn { min-width: 150px; min-height: 48px; padding: 8px 26px; font-family: var(--serif); font-size: clamp(16px, 2.2vmin, 19px); letter-spacing: .3em; text-indent: .3em;
   color: var(--ink); background: rgba(0, 0, 0, .35); border: 1px solid var(--edge); border-radius: 4px; cursor: pointer; }
 .mt-back:active, .leave-btn:active { filter: brightness(1.4); }
+/* マルチの親の「出陣」（2026-12-03）：歸の左に並べる。金の縁 */
+.mt-buttons { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.mt-go { border-color: var(--gold); color: var(--gold-hi); background: linear-gradient(180deg, rgba(90, 70, 34, .6), rgba(40, 30, 14, .6)); }
 .leave-btn { display: block; width: 100%; margin: 8px 0 14px; border-color: rgba(214, 110, 90, .6); color: #f0c3b4; }
 .leave-btn[hidden] { display: none; }
 @keyframes mtWait { from { opacity: .45; } to { opacity: .9; } }

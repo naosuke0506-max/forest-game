@@ -39,6 +39,9 @@ export function createFighter({ id, name, char, isPlayer, color, loadout = null 
   const lo = resolveLoadout(char, loadout);
   const f = {
     id, name, char, isPlayer, color,
+    // human：人が動かす（自分と、マルチのほかの人。2026-12-03）。isPlayer は「この iPad の自分」だけ（音・画面の見え方に使う）。
+    // 試合の決まり（bot が人といつも戦う・人の必殺技は見ている向きへ、など）は human で見る
+    human: !!isPlayer,
     x: 0, z: 0, yaw: 0, pitch: 0,
     alive: true,
     points: 0,
@@ -80,7 +83,8 @@ export function createFighter({ id, name, char, isPlayer, color, loadout = null 
  */
 export function createMatch({ fighters, rng, phaseDuration = null }) {
   const listeners = {};
-  const emit = (type, data) => (listeners[type] || []).forEach((fn) => fn(data));
+  const taps = [];
+  const emit = (type, data) => { for (const t of taps) t(type, data); (listeners[type] || []).forEach((fn) => fn(data)); };
 
   const durationOf = (i) => phaseDuration ?? phaseAt(i).duration;
   const m = {
@@ -96,6 +100,9 @@ export function createMatch({ fighters, rng, phaseDuration = null }) {
     freeze: 0,                 // 刻が変わった直後の、時間が止まっている残り（秒）。この間は誰も動けず、攻撃も当たらない
 
     on(type, fn) { (listeners[type] ||= []).push(fn); return m; },
+    /** マルチ（2026-12-03）：全部の知らせを受ける（親が子へ送る。net/net-host.js）。replay：子の側で、親から届いた知らせを流す（net/net-guest.js） */
+    tap(fn) { taps.push(fn); },
+    replay(type, data) { (listeners[type] || []).forEach((fn) => fn(data)); },
 
     get phaseInfo() { return phaseAt(m.phase); },
     get alive() { return fighters.filter((f) => f.alive); },

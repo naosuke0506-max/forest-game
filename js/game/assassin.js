@@ -63,7 +63,7 @@ export function createAssassin({ fighters, senses, yOf, move, lethal, wound = nu
     const set = ASSASSIN.byWeapon[f.weapon], key = set && (behind ? set.back : set.front);
     const mv = key ? ASSASSIN.moves[key] : null;
     // 前・横から bot を暗殺するときも、避ける猶予がある（bot が 40%、見つけている相手なら必ず避ける。game/bot.js。利用者の指示 2026-11-10）
-    const dodgeable = !!grace || (!behind && !t.isPlayer);
+    const dodgeable = !!grace || (!behind && !t.human);
     // 避ける猶予の長さ：ふつうは ASSASSIN.grace 秒。教練の相手は少し長い（f.graceTime。game/tutorial.js の暗殺・迴避）
     f.action = { kind: 'assassinate', t: 0, target: t, phase: 'approach', move: mv, back: behind, grace: dodgeable, graceTime: f.graceTime ?? ASSASSIN.grace, dodged: false, hit: false };
     f.guarding = false;

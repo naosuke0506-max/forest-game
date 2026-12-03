@@ -43,6 +43,10 @@ export const CONFIG = {
   phaseDuration: Number(params.get('phase')) || null,           // フェーズの長さ（秒）を短くして確かめる
   // 開戰の後の流れ（相手を探す画面 → マップの紹介 → 棺桶から出る）。?intro=0 で全部飛ばしてすぐ始める、?intro=quick で相手を探す待ち時間だけ短く（確かめ用）
   intro: params.get('intro') === '0' ? 'off' : params.get('intro') === 'quick' ? 'quick' : 'on',
+  // マルチ（2026-12-03。土台。net/）：?net=host で親（開戰で、同じ合言葉の子を待つ）、?net=join で子（開戰で、同じ合言葉の親を探して加わる）。
+  // ?room= が合言葉（無ければ 1）。今は同じ機械の、同じブラウザーのタブどうしだけでつながる（net/transport.js）
+  net: params.get('net') === 'host' ? 'host' : params.get('net') === 'join' ? 'guest' : null,
+  room: (params.get('room') || '1').slice(0, 24),
 
   // 同じ種からは必ず同じ森ができる（将来のマルチプレイで全員が同じ地形を共有するため）
   seed: Number(params.get('seed')) || 20261031,
