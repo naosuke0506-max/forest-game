@@ -125,6 +125,10 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
           m.emissiveMap = m.diffuseMap;
           m.emissive = new pc.Color(1, 0.82, 0.5);
           m.emissiveIntensity = 0;
+          // 金属らしさは鎖と同じ 0.55 にとどめる（2026-12-04。Tripo の板は全部が金属で、空の映り込みが無い大廳では真っ黒に見えた。
+          // 胸に下げて目立つようになったので直した。tools/make_talisman.py の GOLD と同じ考え）
+          m.metalnessMap = null;
+          m.metalness = 0.55;
           m.update();
           mi.material = m;
           discMats.push(m);
@@ -133,14 +137,53 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     }
   }
   const TAL_LEN = 0.15;   // 拳から護符の真ん中まで（m。tools/make_talisman.py の C）
+  // 聖印の置き場（2026-12-04。利用者が「おすすめで」と選んだ案①）：ふだんは胸に下げ、奇跡を唱える間だけ左の拳へ移る。
+  //   前は左の拳から下がっていたが、立っている間は腰の布に隠れて見えなかった（PR #108 の 5 枚目）。
+  //   胸の置き場は背骨の上（Spine02）に付けた入れ物（作った時の姿＝T ポーズで、人物の前へ表を向けて置く）。骨と一緒に動くので、転がっても胸から離れない。
+  //   up：鎖の上の端（首の付け根の前）の高さ、fwd：体の真ん中から前へ、tilt：板の上を体の側へ倒す角度（度。胸の板の傾きに合わせる）。
+  //   移る時は TAKE 秒（胸 → 拳）・BACK 秒（拳 → 胸）で光りながら飛ぶ（fighter.talismanFlash。render/miracle-fx.js が光の玉を描く）
+  const CHEST = { up: 1.48, fwd: 0.165, tilt: 14, TAKE: 0.18, BACK: 0.28 };
+  const chestBone = talisman ? body.findByName('Spine02') : null;
+  const chestHolder = chestBone ? new pc.Entity('talisman-chest') : null;
+  if (chestHolder) {
+    chestHolder.setLocalScale(1 / meta.scale, 1 / meta.scale, 1 / meta.scale);
+    chestBone.addChild(chestHolder);
+    // 人物の入れ物は今は原点で回っていない（位置と向きは update で決める）。T ポーズの背骨に対して、前（-Z）へ表を向けた所を覚える
+    chestHolder.setPosition(0, CHEST.up, -CHEST.fwd);
+    chestHolder.setRotation(new pc.Quat().setFromEulerAngles(-CHEST.tilt, 180, 0));
+  }
+  const MIRACLE_CLIPS = new Set(Object.values(MIRACLES).map((m) => m.clip));
+  const DISC_AT = new pc.Vec3(0, -TAL_LEN, 0);
   const hand = new pc.Vec3(), bob = new pc.Vec3(), bobPrev = new pc.Vec3(), tv = new pc.Vec3(), tAxX = new pc.Vec3(), tAxY = new pc.Vec3(), tAxZ = new pc.Vec3();
-  const tMat = new pc.Mat4(), tQuat = new pc.Quat();
+  const tMat = new pc.Mat4(), tQuat = new pc.Quat(), cPos = new pc.Vec3(), cQuat = new pc.Quat();
   let bobReady = false, glowShown = -1;
+  let held = 0, heldWant = 0;   // 0＝胸・1＝左の拳（間は飛んでいる途中）
   function placeTalisman(dt) {
     if (!talisman) return;
-    const show = root.enabled && body.enabled;
+    // 唱えている間（圖鑑で奇跡の動きを流している間も）は拳へ
+    const want = (directed ? MIRACLE_CLIPS.has(directed) : fighter.alive && fighter.action?.kind === 'miracle') ? 1 : 0;
+    if (want !== heldWant) {
+      heldWant = want;
+      if (!directed && !paused) fighter.talismanFlash = Math.max(fighter.talismanFlash || 0, 0.6);   // 光りながら移る
+    }
+    if (directed || !chestHolder) held = want;
+    else if (dt > 0) held = Math.max(0, Math.min(1, held + (want > held ? dt / CHEST.TAKE : -dt / CHEST.BACK)));
+    // 一人称の自分：胸にある間は出さない（首の下で目の前をふさがないように）
+    const show = root.enabled && body.enabled && !(firstPerson && held <= 0 && chestHolder);
     talisman.enabled = show;
     if (!show) { bobReady = false; return; }
+    if (held <= 0 && chestHolder) {
+      // 胸：背骨の入れ物の子にする（骨と一緒に動く。振り子は止める）
+      if (talisman.parent !== chestHolder) {
+        talisman.reparent(chestHolder);
+        talisman.setLocalPosition(0, 0, 0);
+        talisman.setLocalRotation(pc.Quat.IDENTITY);
+      }
+      bobReady = false;
+      glowTalisman();
+      return;
+    }
+    if (talisman.parent !== root) talisman.reparent(root);
     hand.copy(sockL2.getPosition());
     if (!bobReady) { bob.set(hand.x, hand.y - TAL_LEN, hand.z); bobPrev.copy(bob); bobReady = true; }
     if (dt > 0) {
@@ -169,9 +212,20 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     d[8] = tAxZ.x; d[9] = tAxZ.y; d[10] = tAxZ.z; d[11] = 0;
     d[12] = 0; d[13] = 0; d[14] = 0; d[15] = 1;
     tQuat.setFromMat4(tMat);
+    if (held < 1 && chestHolder) {
+      // 胸と拳の間を飛んでいる途中：胸の置き場から拳の所へ、なめらかに寄せる
+      const s = held * held * (3 - 2 * held);
+      cPos.copy(chestHolder.getPosition());
+      cQuat.copy(chestHolder.getRotation());
+      hand.lerp(cPos, hand, s);
+      tQuat.slerp(cQuat, tQuat, s);
+    }
     talisman.setPosition(hand);
     talisman.setRotation(tQuat);
-    // 琥珀の玉の光
+    glowTalisman();
+  }
+  // 唱える間の光（琥珀の玉・聖印の板）
+  function glowTalisman() {
     const g = Math.round((0.6 + (fighter.talismanGlow || 0) * 7) * 20) / 20;
     if (g !== glowShown) {
       glowShown = g;
@@ -586,7 +640,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
      * 祓魔僧の奇跡の見た目（render/miracle-fx.js）に使う世界の位置。模型が映っていないときは null
      *   talismanPos：護符の真ん中、weaponHead：右手の武器の頭（持ち手から reach m 先。鎚矛の頭は 0.5 m）
      */
-    talismanPos(out) { return talisman && talisman.enabled ? out.copy(bob) : null; },
+    talismanPos(out) { return talisman && talisman.enabled ? talisman.getWorldTransform().transformPoint(DISC_AT, out) : null; },
     /** 弓の持ち手の所（颶風一矢の大弓に巻く風）。模型が映っていなければ null */
     bowPos(out) { return root.enabled && sockBow ? out.copy(sockBow.getPosition()) : null; },
     weaponHead(out, reach = 0.5) {
