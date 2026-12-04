@@ -78,7 +78,7 @@
     数は `data.js` の `CREATURES`・`CREATURE_WAVES`・`CREATURE_RULES`。入れ物は使い回す（`wake` が中身を全部入れ替える。入れ物そのものは同じ物）。
     今は仮の見た目（天啓聖者の模型の色替え。`character-view.js` の `tint`・`size`。`match-session.js` の `syncCreatures`）。模型が届いたら差し替え、専用の動きを Blender で作る。
     **クリーチャーを足すときは** `CREATURES`・`CREATURE_WAVES`・`creature-ai.js` の `fight`・`creatures.js` の `candidate`（出る所）・音・ふりがなに足す。
-    確かめは作業用の場所の `creaturetest.mjs`（計算だけ 31 項目）と `creatureshot.js`（本物のページ）。`?creatures=0` で出さない
+    確かめは作業用の場所の `creaturetest.mjs`（計算だけ 31 項目）と `creatureshot.js`（本物のページ）・`nettest_cr.js`（2 つのタブでマルチ。この機械は 1 秒に 1 回ほどしか描けないので、決まった秒ではなく出来事を待つ）。`?creatures=0` で出さない
 - 大廳の背景は時代ごとにランダムで替わる予定（今は中世の城だけ）。時代を足すときは、広間の形・小物（`hall-room.js`・`hall-props.js`）を時代ごとに作り、
   曲は `music.js` の `HALL_MUSIC` に足す（曲は 8 小節を切り出して継ぎ目なく繰り返す。切り方は `assets/music/CREDITS.md` の大廳の行。切り出しは `tools/music/cut_hall_loop.py`＝
   速さが少しずつ変わる曲でも、測った小節の頭から切る）。中世の大廳の曲は、2026-11-22 に利用者の指示で、時代の曲の中世（題の曲と同じ曲）のサビ後半 8 小節に替えた
@@ -209,6 +209,7 @@
   （音・光・知らせの部品はそのまま動く）。**試合の計算に新しい出来事・記録を足すときは**：出来事は `emit` を通す（子へも届く）・その iPad だけの覚えは `_` で始める（送らない）・
   `isPlayer` は「この iPad の自分」だけ、人が動かすかは `human`（bot の狙い・必殺技の向きなど）。子では `match.update`・`combat.update`・bot は動かない。
   確かめは作業用の場所の `nettest.js`（2 つのタブ：集まる・歩く・斬る・回避・送る量）と `wiretest.mjs`（送る形の計算だけ）。
+  2026-12-04：名乘の版（12-03）で、子が試合に入れなくなっていた（`net-host.js` の送る顔ぶれの項目が注釈の中に入った）。**名前・顔ぶれ・試合の始まりを変えたら `nettest.js` も回す**。
   まだ無い物：本当の通信（Cloudflare）・合言葉を入れる画面・子の隠れる／探す／壁裏／梯子／暗殺・抜けた人を bot に替える・つなぎ直し（名前は 2026-12-03 に名乘で入った）
 - **太陽・月のさえぎり**（2026-11-22。利用者の指示：全ての時間帯で、建物や障害物越しに太陽が見えないように）：まぶしさ（`sun-glare.js`）と太陽・月の円盤（`sky-lights.js`）は、
   `sun-glare.js` の `createSkyOcclusion`（地面の起伏・`game/sight.js` の視線をさえぎる物・木の葉）で隠す。新しい建物や大きな物を足すときは、`sight` にも登録する
