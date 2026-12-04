@@ -138,7 +138,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   //   胸の置き場は背骨の上（Spine02）に付けた入れ物（作った時の姿＝T ポーズで、人物の前へ表を向けて置く）。骨と一緒に動くので、転がっても胸から離れない。
   //   up：鎖の上の端（首の付け根の前）の高さ、fwd：体の真ん中から前へ、tilt：板の上を体の側へ倒す角度（度。胸の板の傾きに合わせる）。
   //   移る時は TAKE 秒（胸 → 拳）・BACK 秒（拳 → 胸）で光りながら飛ぶ（fighter.talismanFlash。render/miracle-fx.js が光の玉を描く）
-  const CHEST = { up: 1.42, fwd: 0.165, tilt: 14, TAKE: 0.18, BACK: 0.28 };
+  const CHEST = { up: 1.48, fwd: 0.165, tilt: 14, TAKE: 0.18, BACK: 0.28 };
   const chestBone = talisman ? body.findByName('Spine02') : null;
   const chestHolder = chestBone ? new pc.Entity('talisman-chest') : null;
   if (chestHolder) {
