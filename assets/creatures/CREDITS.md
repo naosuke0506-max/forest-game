@@ -1,0 +1,16 @@
+# クリーチャーの模型の出典
+
+| ファイル | クリーチャー | 形・質感・骨 | 動き |
+|---|---|---|---|
+| `farmer.glb` | 耕屍（農民の成れの果て） | 利用者が作成し、Meshy AI で骨と動きを付けた物（2026-12-04） | 下記 |
+| `preacher.glb` | 誦屍（教導師の成れの果て） | 利用者が Tripo AI で作成（骨付けも Tripo。2026-12-04） | 下記 |
+| `thrall.glb` | 鎖童（奴隷の子の成れの果て） | 同上 | 下記 |
+| `ball_chain.glb` | 鎖童の足の鎖と鉄球 | 形と質感は利用者が Tripo AI で作成（2026-12-04）。足首の輪を外し、鎖を 1 本にして骨を入れたのは Claude（`tools/make_ball_chain.py`） | 揺れはゲームが付ける（`js/render/ball-chain.js`） |
+
+- 元の模型（送られたそのまま）は `source_models/creatures/`（体）と `source_models/weapons/`（道具。`tools/decimate_weapon.py` で 4 万三角形にした物）にある。
+  まだゲームに入れていない模型（斧屍 `hatchet.glb`・處刑人 `headsman.glb`・叢鬼 `thicket.glb`・籠屍の籠 `cage.glb` と足 `cage_leg.glb`、手斧 `hand_axe.glb`・チェーンソー `chainsaw.glb`）も同じ所に置いた
+- 動き：利用者が Meshy AI で耕屍に付けた動き（Meshy の動きの一覧から選んだ物。`farmer.glb` に入っている）を、
+  `tools/characters/build_creature.py`（Blender）で 3 体の骨へ移した。どの動きを何に使ったかは `tools/characters/creatures.json`。
+  被弾・よろめき（`hit`・`stagger`）だけは天啓聖者の模型の動き（`assets/characters/cleric.glb`。Claude が Blender で手で付けた動き）を移した。
+  待機の息・讀經の後の震え・鎖童の猫背と、重りを振り回す腰の回し・指を握る形は、移す時に Claude が足した
+- 各 `.json` は、動きの長さ・繰り返すか・その場の動きで進むはずの速さ（模型の大きさのまま）と、ゲームでの縮尺。`ball_chain.json` は鎖の骨の休みの点・鉄球の真ん中と大きさ

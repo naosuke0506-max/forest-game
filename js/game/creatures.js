@@ -12,8 +12,6 @@ import { initStance } from './stance.js';
 
 /** クリーチャーの番号の始め（英雄は 0〜） */
 export const CREATURE_ID0 = 100;
-/** 仮の見た目の色（模型が届くまで。render/character-view.js の tint） */
-export const CREATURE_TINT = { farmer: [0.55, 0.45, 0.33], preacher: [0.16, 0.15, 0.17], thrall: [0.72, 0.72, 0.68] };
 
 /** クリーチャー 1 体の記録（眠っている＝出ていない状態） */
 export function createCreature(id, type) {

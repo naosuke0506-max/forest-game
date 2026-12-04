@@ -49,6 +49,7 @@
 - 公開する前に、蠱毒の試合が始まるか（題の画面 → 入 → 戰鬥 → 開戰）も Playwright で確かめる。
   2026-11-10：題の画面の作業（11-08）で index.html から楯擊ボタン（btn-shield）が抜け、開戰で止まって遊べなくなっていた。
   index.html を書き換えるときは、js が使う部品（getElementById の名前）が全部残っているかを見る
+- PlayCanvas の `getPosition()`・`getRotation()` は引数を取らない（入れ物を渡しても無視され、中身は変わらない）。返る値は使い回されるので `v.copy(e.getPosition())` と写す（2026-12-04：鎖童の鎖が世界の原点で揺れていた）
 - js のファイルを消す・名前を変えるときは、index.html の `<link rel="modulepreload">` の行も直す（2026-11-14：fence.js を消したのに先読みの行が残り、404 が出た）
 - 画面の確かめ方：Playwright と Chromium は入っている。本物のページは森の読み込みが重く、撮るのに時間がかかる。
   題の画面だけを見るときは、`title-scene.js` だけを読み込む小さなページを作業用の場所に作り、リポジトリの直下から配って撮る（そのページはコミットしない）
@@ -76,8 +77,11 @@
     `match.bodies`（英雄＋クリーチャー）に入る。**戦いの計算・bot の目・捕捉・マルチの送る形は `bodies`、順位・報酬・観戦は `fighters`（英雄だけ）**。
     出す・消す・刻ごとの数・狂信は `js/game/creatures.js`、考えは `js/game/creature-ai.js`、攻撃は `combat.js` の `creatureAttack`（claw）・`creatureChant`（chant）、
     数は `data.js` の `CREATURES`・`CREATURE_WAVES`・`CREATURE_RULES`。入れ物は使い回す（`wake` が中身を全部入れ替える。入れ物そのものは同じ物）。
-    今は仮の見た目（天啓聖者の模型の色替え。`character-view.js` の `tint`・`size`。`match-session.js` の `syncCreatures`）。模型が届いたら差し替え、専用の動きを Blender で作る。
-    **クリーチャーを足すときは** `CREATURES`・`CREATURE_WAVES`・`creature-ai.js` の `fight`・`creatures.js` の `candidate`（出る所）・音・ふりがなに足す。
+    見た目（2026-12-04 に利用者の模型へ差し替えた）：体は `assets/creatures/`（`tools/characters/build_creature.py` が `creatures.json` の設定で作る。Meshy の骨は英雄と同じ骨の名前に直し、
+    動きは耕屍の模型に入った Meshy の動き＋英雄の被弾・よろめきを骨ごとに移し、足を地面へそろえる。作り直したら、作業用の場所の `footz.py` で動きごとの足の高さを測る）。持つ道具（鍬・本）は `weapons.js` の `MODEL_FILES`、鎖童の鎖と鉄球は `js/render/ball-chain.js`
+    （`tools/make_ball_chain.py`）。どの模型・道具・点かは `data.js` の `CREATURES` の `look`、動きの名前は `attack.clip`・`chant.clip`。作るのは `match-session.js` の `creatureView`。
+    **クリーチャーを足すときは** `CREATURES`（`look` も）・`CREATURE_WAVES`・`creature-ai.js` の `fight`・`creatures.js` の `candidate`（出る所）・音・ふりがな・`creatures.json` に足す。
+    斧屍・處刑人・叢鬼・籠屍の模型（手斧・チェーンソー）は 2026-12-04 に届いて `source_models/` に置いた（動き・戦い方はまだ）。
     確かめは作業用の場所の `creaturetest.mjs`（計算だけ 31 項目）と `creatureshot.js`（本物のページ）・`nettest_cr.js`（2 つのタブでマルチ。この機械は 1 秒に 1 回ほどしか描けないので、決まった秒ではなく出来事を待つ）。`?creatures=0` で出さない
 - 大廳の背景は時代ごとにランダムで替わる予定（今は中世の城だけ）。時代を足すときは、広間の形・小物（`hall-room.js`・`hall-props.js`）を時代ごとに作り、
   曲は `music.js` の `HALL_MUSIC` に足す（曲は 8 小節を切り出して継ぎ目なく繰り返す。切り方は `assets/music/CREDITS.md` の大廳の行。切り出しは `tools/music/cut_hall_loop.py`＝

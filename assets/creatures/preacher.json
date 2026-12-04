@@ -1,0 +1,57 @@
+{
+ "scale": 1.801,
+ "tris": 8000,
+ "group": "creature",
+ "clips": {
+  "idle": {
+   "duration": 3.0,
+   "loop": true,
+   "speed": 0
+  },
+  "walk": {
+   "duration": 2.9667,
+   "loop": true,
+   "speed": 0.4711
+  },
+  "back": {
+   "duration": 2.9667,
+   "loop": true,
+   "speed": 0.4711
+  },
+  "run": {
+   "duration": 0.6333,
+   "loop": true,
+   "speed": 2.1688
+  },
+  "pr_chant": {
+   "duration": 3.2667,
+   "loop": false,
+   "speed": 0
+  },
+  "pr_strike": {
+   "duration": 0.8667,
+   "loop": false,
+   "speed": 0
+  },
+  "hit": {
+   "duration": 0.4,
+   "loop": false,
+   "speed": 0
+  },
+  "stagger": {
+   "duration": 1.2667,
+   "loop": false,
+   "speed": 0
+  },
+  "death": {
+   "duration": 2.5667,
+   "loop": false,
+   "speed": 0
+  },
+  "prone_up": {
+   "duration": 1.8333,
+   "loop": false,
+   "speed": 0
+  }
+ }
+}
