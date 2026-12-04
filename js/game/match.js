@@ -89,6 +89,10 @@ export function createMatch({ fighters, rng, phaseDuration = null }) {
   const durationOf = (i) => phaseDuration ?? phaseAt(i).duration;
   const m = {
     fighters,
+    // クリーチャー（2026-12-04。game/creatures.js）：英雄とは別に持つ（順位・最後の生き残り・刻の報酬には入れない）。
+    // bodies は英雄とクリーチャーを合わせた並び（戦いの計算 game/combat.js・bot の目・捕捉が使う。クリーチャーを足したら必ず両方に入れる）
+    creatures: [],
+    bodies: [...fighters],
     state: 'running',          // running / over
     phase: 0,
     timeLeft: durationOf(0),
@@ -125,10 +129,20 @@ export function createMatch({ fighters, rng, phaseDuration = null }) {
      */
     eliminate(victim, killer = null) {
       if (m.state !== 'running' || !victim.alive) return;
+      // クリーチャーが倒れた：倒した英雄に点数（POINTS.killCreature）。英雄の数・順位は変わらない
+      if (victim.creature) {
+        victim.alive = false;
+        victim.downT = 0;   // 倒れてからの秒（game/creatures.js が数え、体を沈めて片付ける）
+        resetStance(victim);
+        if (killer && !killer.creature && killer !== victim) m.addPoints(killer, POINTS.killCreature, `${victim.name}を倒した`);
+        emit('creatureDown', { victim, killer });
+        return;
+      }
       victim.alive = false;
       resetStance(victim);
       victim.pendingReward = null;
-      if (killer && killer !== victim) {
+      // クリーチャーに倒された：点数は誰にも入らない（知らせには、倒したクリーチャーの名前を出す）
+      if (killer && killer !== victim && !killer.creature) {
         killer.kills++;
         const pts = victim.state === 'mutated' ? POINTS.killMutatedPlayer
           : victim.state === 'enhanced' ? POINTS.killEnhancedPlayer : POINTS.killPlayer;

@@ -14,7 +14,7 @@
 // 後で、逃走・アイテムの使用を足す
 import { moveFighter } from './movement.js';
 import { canRun, setStance } from './stance.js';
-import { WEAPONS, COMBAT, SENSES, TECH, BODY_TURN, SHIELD_MOVES, BOT_RIVALRY, ULT_BURST, ULT_SPECS, HAWK_EYE, CONTROL } from './data.js';
+import { WEAPONS, COMBAT, SENSES, TECH, BODY_TURN, SHIELD_MOVES, BOT_RIVALRY, ULT_BURST, ULT_SPECS, HAWK_EYE, CONTROL, CREATURE_RULES } from './data.js';
 import { canUlt } from './ultimate.js';
 import { controlReady } from './controls.js';
 import { canMiracle, miracleReady } from './miracles.js';
@@ -119,6 +119,8 @@ export function createBot(fighter, rng, fighters) {
   /** ほかの bot と戦うか：攻撃し合った相手とは戦う。ほかは BOT_RIVALRY.fight の確率で決め、fightFor 秒はそのまま（プレイヤーとはいつも戦う） */
   function wantsFight(t) {
     if (t.human) return true;   // 人（自分・マルチのほかの人）とはいつも戦う
+    // クリーチャー（game/creatures.js）：近い（CREATURE_RULES.botEngage m）・自分を追っている・攻め合った相手とだけ戦う（遠くの物は相手にしない）
+    if (t.creature) return t.prey === f || t.lastHitBy === f || f.lastHitBy === t || Math.hypot(t.x - f.x, t.z - f.z) < CREATURE_RULES.botEngage;
     if (t.lastHitBy === f || f.lastHitBy === t) return true;
     let r = b.rivals.get(t);
     if (!r || r.until < b.clock) { r = { fight: rng.next() < BOT_RIVALRY.fight, until: b.clock + BOT_RIVALRY.fightFor }; b.rivals.set(t, r); }
@@ -151,7 +153,7 @@ export function createBot(fighter, rng, fighters) {
       if (!(k.seen || k.tracked) || !t.alive || t.hidden) continue;   // 見えている人と、見つけてから居場所が分かっている人（隠れている人は分からない）
       if (!wantsFight(t)) continue;                      // 戦わないと決めた bot は狙わない
       const d = Math.hypot(t.x - f.x, t.z - f.z);
-      const score = d * (0.7 + 0.3 * (t.stats.hp / t.stats.maxHp)) * (t.helpless > 0 ? 0.3 : 1);   // 無防備な相手は真っ先に
+      const score = d * (0.7 + 0.3 * (t.stats.hp / t.stats.maxHp)) * (t.helpless > 0 ? 0.3 : 1) * (t.creature ? 1.3 : 1);   // 無防備な相手は真っ先に。同じくらいの近さなら英雄を先に
       if (score < bestScore) { bestScore = score; best = t; }
     }
     return best;
@@ -454,7 +456,7 @@ export function createBot(fighter, rng, fighters) {
       }
       b.input.guard = false;
       b.input.dodge = false;
-      const close = t.action && t.action.kind === 'attack' && d < (WEAPONS[t.weapon].reach || 2) + 1.5;
+      const close = t.action && ((t.action.kind === 'attack' && d < (WEAPONS[t.weapon]?.reach || 2) + 1.5) || (t.action.kind === 'claw' && !t.action.hit && d < t.action.move.reach + (t.action.move.lunge || 0) + 1));   // クリーチャーの振りかぶり
       if (close && b.dodgeCooldown <= 0 && f.stamina > 25 && rng.next() < 0.5) {
         b.input.dodge = true; b.input.attack = false;
         b.dodgeCooldown = 1 + rng.next();
@@ -465,7 +467,8 @@ export function createBot(fighter, rng, fighters) {
 
     // 近接
     const reach = weapon.reach;
-    const threat = t.action && ((t.action.kind === 'attack' && !t.action.hit) || t.action.kind === 'charge') && d < WEAPONS[t.weapon].reach + 1;
+    const threat = t.action && ((((t.action.kind === 'attack' && !t.action.hit) || t.action.kind === 'charge') && d < (WEAPONS[t.weapon]?.reach || 2) + 1)
+      || (t.action.kind === 'claw' && !t.action.hit && d < t.action.move.reach + (t.action.move.lunge || 0) + 1));   // クリーチャーの振りかぶりも楯で受ける
     if (f.shield && b.guardTimer <= 0 && threat && f.stamina > 20 && rng.next() < (lowHp ? 0.75 : 0.45)) b.guardTimer = 0.5 + rng.next() * 0.4;
     b.input.guard = b.guardTimer > 0;
     // 楯の技（data.js の SHIELD_MOVES）：相手が楯の届く所の正面にいるとき。構えている間に楯擊（攻擊ボタン）、

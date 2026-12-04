@@ -58,6 +58,8 @@ export const canRun = (f) => (f.stance || 'stand') === 'stand' && !(f.stanceT > 
  */
 export function stanceShape(f) {
   const a = STANCES[f.stance || 'stand'];
+  // 小さい体（クリーチャーの鎖童など。f.size）：目の高さと体の高さを縮める（姿勢は変えない）
+  if (f.size && f.size !== 1) return { eye: a.eye * f.size, height: a.height * f.size, prone: 0 };
   if (!(f.stanceT > 0)) return { eye: a.eye, height: a.height, prone: f.stance === 'prone' ? 1 : 0 };
   const b = STANCES[f.stanceTo];
   const total = f.stanceTo === 'prone' ? STANCE_TIME.down : STANCE_TIME.up;

@@ -72,7 +72,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   const listeners = {};
   const taps = [];
   const emit = (type, data) => { for (const t of taps) t(type, data); (listeners[type] || []).forEach((fn) => fn(data)); };
-  const fighters = match.fighters;
+  // 当たる相手：英雄とクリーチャーを合わせた並び（match.bodies。2026-12-04 からクリーチャーも入る。順位などは match.fighters＝英雄だけ）
+  const fighters = match.bodies || match.fighters;
   let clock = 0;   // 試合の時計（秒）。技の長押し・つながる時間を数える
 
   function spendStamina(f, n) {
@@ -104,7 +105,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     // 楯を通る割合：pierce は武器の「防禦の上から響く」分、skillPierce は楯の上からでも通ると決めた物の分（貫く矢 through）
     const skillPierce = through || (physical && kind === 'melee' && attacker?.aura?.kind === 'fire') ? 1 : 0;   // 紅蓮の衣（紅蓮崩天の後）の近接も、楯の上から通る
     const crush = physical && kind === 'melee' && attacker?.aura?.kind === 'rock';   // 楯の上からでも重い一撃でよろめかせる（岩の鎧＝千岩槍獄の後の槍）
-    const steady = target.action?.kind === 'ult' || firm(target);   // ひるまない（必殺技の間・水の衣・岩の鎧）
+    const steady = target.action?.kind === 'ult' || firm(target) || target.zeal > 0;   // ひるまない（必殺技の間・水の衣・岩の鎧・クリーチャーの狂信）
     // 防御：前から来た物理の攻撃だけ。楯ごとに減らせる割合が違う（data.js の SHIELDS の cut：鳶形楯・大楯 100%・小楯 70%）。
     // 減らした分だけスタミナを使う。防禦の上から響く武器（pierce）は、その割合だけ通る。
     // ただし鳶形楯・大楯（100%）は、物理の攻撃を全部止める（鈍器の響く分も止める。利用者の指示 2026-11-13）。
@@ -145,6 +146,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (ta?.kind === 'drag' && !ta.hit) { if (ta.victim.action?.kind === 'dragged') ta.victim.action = null; target.action = null; }
       if (ta && ['hideIn', 'hideOut', 'search'].includes(ta.kind)) target.action = null;   // 隠れる・出る・探すのを取りやめる
       if (ta && ((ta.kind === 'attack' && !ta.hit) || (ta.kind === 'shield' && !ta.hit) || ta.kind === 'charge' || ta.kind === 'charge2')) target.action = null;
+      // クリーチャーの攻撃（振りかぶりの間）と讀經（誦屍）：斬られると途切れる
+      if (ta && ((ta.kind === 'claw' && !ta.hit) || ta.kind === 'chant')) { target.action = null; if (ta.kind === 'chant') emit('chantBroken', { fighter: target }); }
       if (ta?.kind === 'control' && !ta.fired) { target.action = null; emit('controlBroken', { fighter: target }); }   // 操が効く前に斬られた：途切れる（待ち時間は始まらない）
       // 奇跡を唱えている途中（効き目が出る前）：途切れる（待ち時間は始まらない）
       if (ta?.kind === 'miracle' && !ta.done) { target.action = null; emit('miracleBroken', { fighter: target, id: ta.id }); }
@@ -902,11 +905,15 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     let hits = 0;
     for (const t of fighters) {
       if (t === f || !t.alive || t.hidden) continue;
+      if (f.creature && t.creature) continue;   // クリーチャー同士は当たらない（鎖童の重りを振り回しても、仲間には当たらない）
       const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
       if (d > w.reach + COMBAT.bodyRadius) continue;
       if (Math.abs(yOf(t) - fy) > 1.6) continue;
       if (d > 0.6 && angleTo(f.yaw, dx, dz) > w.arc / 2) continue;
+      // 耕屍の鍬（クリーチャー。data.js の CREATURES の drain）：楯・防禦で受けた相手は、鍬で引っ掛けられてスタミナを大きく削られる（尽きると崩れる）
+      if (w.drain && t.guarding && angleTo(t.yaw, f.x - t.x, f.z - t.z) <= COMBAT.guardArc / 2) { spendStamina(t, w.drain); emit('hooked', { fighter: f, target: t }); }
       damage(t, w.damage, f, { pierce: w.guardPierce, fromX: f.x, fromZ: f.z, power: w.power || 'l' });
+      if (w.push && t.alive) knock(t, f.x, f.z, w.push, 0.35, 0.5);   // 誦屍の本：push m 押し返す（よろめく）
       enchantHit(t, f, w.damage, f.x, f.z);   // 纏（属性強化）：武器に纏った属性の傷と溜まり
       hits++;
     }
@@ -1329,6 +1336,20 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
             const st = attackStats(f.weapon, a.heavy);
             if (!a.hit && a.t >= st.windup) { a.hit = true; meleeHit(f, st); }
             if (a.t >= st.windup + st.recovery) f.action = null;
+          } else if (a.kind === 'claw') {
+            // クリーチャーの攻撃（game/creatures.js が始める）：振りかぶりの間に跳びかかる分（鎖童）だけ前へ進み、windup 秒に当たる
+            const M = a.move;
+            if (M.lunge && a.t <= M.windup) {
+              const u = Math.min(1, a.t / M.windup), goal = M.lunge * (1 - (1 - u) * (1 - u)), step = goal - (a.moved || 0);
+              a.moved = goal;
+              const rad = (f.yaw * Math.PI) / 180;
+              shove(f, -Math.sin(rad) * step, -Math.cos(rad) * step);
+            }
+            if (!a.hit && a.t >= M.windup) { a.hit = true; meleeHit(f, { ...M, damage: M.damage }); }
+            if (a.t >= M.windup + M.recovery) f.action = null;
+          } else if (a.kind === 'chant') {
+            // 誦屍の讀經：at 秒から読み終わるまで、まわりの仲間を狂信にする（game/creatures.js が毎フレーム見る）。time 秒で終わる
+            if (a.t >= a.time) { f.action = null; emit('chantEnd', { fighter: f }); }
           } else if (a.kind === 'release' && a.t >= 0.25) {
             f.action = null;
           } else if (a.kind === 'ult') {
@@ -1406,6 +1427,23 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       }
     },
 
+    /**
+     * クリーチャーの攻撃を始める（game/creatures.js。2026-12-04）：move は data.js の CREATURES の attack。
+     * 何かの動き・ひるみ・無防備の間は始めない。始めたら true
+     */
+    creatureAttack(f, move) {
+      if (!f.alive || f.action || f.stun > 0 || f.helpless > 0 || f.pinned > 0 || f.paralyzed > 0) return false;
+      f.action = { kind: 'claw', t: 0, hit: false, move, moved: 0 };
+      emit('swing', { fighter: f, heavy: move.power === 'h', tech: { hits: [move.windup], power: move.power } });   // 音は振りかぶりの終わりに（audio/sfx.js の swing）
+      return true;
+    },
+    /** 誦屍の讀經を始める（chant は data.js の CREATURES.preacher.chant）。始めたら true */
+    creatureChant(f, chant) {
+      if (!f.alive || f.action || f.stun > 0 || f.helpless > 0 || f.pinned > 0 || f.paralyzed > 0) return false;
+      f.action = { kind: 'chant', t: 0, time: chant.time, at: chant.at, clip: chant.clip };
+      emit('chant', { fighter: f });
+      return true;
+    },
     /** 武器の情報（見た目や bot が使う） */
     weaponOf: (f) => WEAPONS[f.weapon],
     /** 隠れる（家具の前で隠れる動きをしてから。誰かが入っていれば、覗いて見つけて引きずり出す）。始めたら true */

@@ -4,7 +4,7 @@
 //       （家の壁・家具・木の幹・岩・柵・丘・大草原の背の高い草など、間に物があればその点は見えない。game/sight.js）
 //   耳：音が届く距離の中にいれば聞こえる。足音（走る＞歩く。しゃがむ・伏せると小さい。鎧が重いほど大きい）と、
 //       振る・当たる・回避・弓・探す・隠れる の音
-import { CHARACTERS, SENSES, STANCES, DIVE } from './data.js';
+import { CHARACTERS, SENSES, STANCES, DIVE, CREATURES } from './data.js';
 import { stanceShape } from './stance.js';
 
 const DEG = Math.PI / 180;
@@ -51,7 +51,7 @@ export function createSenses({ sight = null, heightAt }) {
   function canSee(viewer, target, { ignoreHidden = false, visible = SENSES.visible } = {}) {
     if (!target.alive || (target.hidden && !ignoreHidden) || target === viewer) return false;
     const dx = target.x - viewer.x, dz = target.z - viewer.z, d = Math.hypot(dx, dz);
-    const reach = CHARACTERS[viewer.char]?.sight ?? 40;
+    const reach = viewer.creature ? CREATURES[viewer.creature].sight : CHARACTERS[viewer.char]?.sight ?? 40;   // クリーチャーは種類ごとの見える距離（data.js の CREATURES）
     if (d > reach) return false;
     if (target.diving && (target.diveK || 0) > 0.6 && d > DIVE.seen) return false;   // 水の中に潜っている人は、近くでないと見えない
     if (d > 0.3) {
@@ -75,7 +75,9 @@ export function createSenses({ sight = null, heightAt }) {
     if (!t.alive || t.hidden || !t.gait || t.gait === 'still') return 0;
     // 水の中を歩く・泳ぐと水音が立つ（走る足音と同じくらい遠くまで聞こえる。game/swim.js）
     const splash = t.waterDepth > 0.15 ? SENSES.steps.run : 0;
-    return Math.max(splash, (SENSES.steps[t.gait] || 0) * STANCES[t.stance || 'stand'].noise * (SENSES.weight[t.weight] ?? 1) * (t.cover ? 0.35 : 1));   // 壁に沿った横歩きは静か
+    // 鎖童（クリーチャー）：重りを引きずる鎖の音が遠くまで聞こえる（data.js の CREATURES の rattle）
+    const rattle = t.creature ? CREATURES[t.creature].rattle || 0 : 0;
+    return Math.max(splash, rattle, (SENSES.steps[t.gait] || 0) * STANCES[t.stance || 'stand'].noise * (SENSES.weight[t.weight] ?? 1) * (t.cover ? 0.35 : 1));   // 壁に沿った横歩きは静か
   }
 
   return {
@@ -96,13 +98,14 @@ export function createSenses({ sight = null, heightAt }) {
     /** listener に今聞こえる音：[{ f, x, y, z }]（自分の音は除く） */
     hear(listener, fighters) {
       const out = [];
+      const ear = listener.creature ? CREATURES[listener.creature].hear : 1;   // クリーチャーは種類ごとの耳の良さ（鎖童は鋭い）
       for (const n of noises) {
         if (n.f === listener || !n.f.alive) continue;
-        if (Math.hypot(n.x - listener.x, n.z - listener.z) <= n.r) out.push(n);
+        if (Math.hypot(n.x - listener.x, n.z - listener.z) <= n.r * ear) out.push(n);
       }
       for (const t of fighters) {
         if (t === listener) continue;
-        const r = stepRadius(t);
+        const r = stepRadius(t) * ear;
         if (r > 0 && Math.hypot(t.x - listener.x, t.z - listener.z) <= r) out.push({ f: t, x: t.x, y: yOf(t), z: t.z });
       }
       return out;
