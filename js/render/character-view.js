@@ -125,6 +125,10 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
           m.emissiveMap = m.diffuseMap;
           m.emissive = new pc.Color(1, 0.82, 0.5);
           m.emissiveIntensity = 0;
+          // 金属らしさは鎖と同じ 0.55 にとどめる（2026-12-04。Tripo の板は全部が金属で、空の映り込みが無い大廳では真っ黒に見えた。
+          // 胸に下げて目立つようになったので直した。tools/make_talisman.py の GOLD と同じ考え）
+          m.metalnessMap = null;
+          m.metalness = 0.55;
           m.update();
           mi.material = m;
           discMats.push(m);
