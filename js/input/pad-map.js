@@ -37,7 +37,7 @@ export const ACTIONS = [
 ];
 export const ACTION = Object.fromEntries(ACTIONS.map((a) => [a.id, a]));
 
-/** 初めの割り当て（2026-12-03 に利用者が決めた分と、Claude の案の分。gamepad.js の頭の注釈） */
+/** 初めの割り当て（2026-12-03 に利用者が決めた分と、Claude の案を 2026-12-04 に利用者が了承した分。gamepad.js の頭の注釈） */
 export const DEFAULT_MAP = {
   attack: [5], guard: [4], heavy: [7], cast: [6], dodge: [0], context: [1], stance: [2], control: [3],
   ult: [CHORD], lock: [11], lantern: [10], switchW: [14, 15], swap: [13], swapBack: [12],

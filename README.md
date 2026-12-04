@@ -408,6 +408,7 @@ blender -b --python tools/make_talisman.py -- assets/weapons/talisman.glb
 
 天啓聖者の護符「聖印」（2026-12-02）は、利用者が Tripo で作った円い板に、同じ道具で鎖と手の輪を付けます。2 つ目に板の模型を渡すと、
 板の一番薄い向きを前後に向け、直径 12 cm にして鎖の下に吊るします（板の材質の名前は `talisman_disc`。ゲームで唱える間に光らせる）。
+ゲームでは、ふだんは胸に下げ、奇跡を唱える間だけ左の拳へ移ります（2026-12-04。`js/render/character-view.js` の `CHEST`）。
 
 ```
 blender -b --python tools/make_talisman.py -- assets/weapons/seiin.glb source_models/weapons/seiin.glb

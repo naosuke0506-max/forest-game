@@ -85,7 +85,8 @@
     確かめは作業用の場所の `heroshot.js`（大廳で前・後ろ・横）と `capetest.js`（教練「基本」で立つ・走る・止まる・前転・攻撃。草を消して撮る・マントあり／なしの重さ）
     腰に巻く布（天翔弓聖・天啓聖者）は `characters.json` の `cape` に `"mount": "waist"`（腰の骨 Hip に付ける。体を一周する布は `"wrap": true`）。
     Tripo の弓には弦が無いので、`weapons.js` の `addBowString` が弦を張り、引く間は右手へ寄せる（弓の先は `weapons.json` の `tips` を `BOW_TIPS` に写す）。
-    護符「聖印」は利用者の円い板に `tools/make_talisman.py` が鎖を付けた物（板は唱える間に光る）。弓と腰の布の確かめは作業用の場所の `capetest2.js`（弓を引く・奇跡で光る）
+    護符「聖印」は利用者の円い板に `tools/make_talisman.py` が鎖を付けた物（板は唱える間に光る）。ふだんは胸に下げ（背骨 Spine02 の入れ物。`character-view.js` の `CHEST`）、
+    唱える間だけ左の拳へ光りながら移る（2026-12-04。利用者が「おすすめで」と選んだ。確かめは作業用の場所の `seiin.js`）。弓と腰の布の確かめは作業用の場所の `capetest2.js`（弓を引く・奇跡で光る）
 - **英雄の属性と必殺技**（2026-11-25。利用者の指示「必殺技をもっとド派手に。各時代の英雄なので」。`docs/DESIGN.md` の「英雄の属性と必殺技」）：
   属性は楯劍騎士＝水・劍騎士＝雷・長柄騎士＝地・打擊騎士＝炎・弓兵＝風・祓魔僧＝聖（色と紋は `data.js` の `ELEMENT_KINDS`・`ULTIMATES`、紋の絵は `js/ui/crests.js`）。
   必殺技は 1 試合 1 回・延長戰（第 6 刻から。`ULTIMATE.overtime`）でもう 1 回・必殺技の間は無敵。必殺ボタン（前の技能ボタンの所。PC は G。`btn-ult`）。
@@ -179,7 +180,7 @@
 - **捕捉（ロックオン）**（2026-11-24。利用者の指示）：右の「捕捉」ボタン（PC は Tab）。選ぶ・続ける・狙う所は `js/game/lockon.js`（数は `data.js` の `LOCK`）、
   体を向けるのは `controller.js` の `lockAim`（`updateLook` と `pitch`）、ボタン・照準（`#lockmark`）・外れる訳は `match-session.js` の「捕捉」。
   確かめは作業用の場所の `locktest.js`（教練・基本の案山子で、捕まえる・向き直る・付いていく・解除・遠い・家の壁越し・見失う）
-- **コントローラー**（2026-12-03。利用者の指示：画面のボタンで風景が隠れるので、PS5 の DualSense で遊べるように。割り当ては利用者が決めた。決まっていない分は Claude の案）：
+- **コントローラー**（2026-12-03。利用者の指示：画面のボタンで風景が隠れるので、PS5 の DualSense で遊べるように。割り当ては利用者が決めた。Claude の案の分も 2026-12-04 に利用者が了承）：
   読むのは `js/input/gamepad.js`（Gamepad API。試合の中は `input.js` の `read()` の形に、選ぶ画面は十字キー・○・× で部品を押す）。コントローラーの間は body に `.pad` が付いて
   画面のボタンを隠し、右下の札（`js/ui/pad-hud.js`。隠したボタンから写す）だけを出す。**ボタン・操作を足すときは**、`gamepad.js` の割り当て・`pad-hud.js` の `ITEMS`・
   教練の文の書き換え（`tutor-panel.js` の `PAD_KEYS`）・`docs/DESIGN.md` と `README.md` の表にも足す。選ぶ画面を足すときは `gamepad.js` の `LAYERS`（と `PREFER`・`BACK`）に足す。
