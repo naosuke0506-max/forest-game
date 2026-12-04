@@ -44,6 +44,10 @@ const WEAPONS = {
   seisai:      { kind: 'hammer', length: 0.75, grip: 0.2, tris: 3000, tex: 512, error: 0.06 },   // 天啓聖者の鎚矛「聖裁」
   hayate:      { kind: 'sword', length: 0.40, grip: 0.45, tris: 3000, tex: 512, error: 0.06 },   // 天翔弓聖の短劍「疾風」
   tenkyu:      { kind: 'bow', length: 1.3, tris: 3000, tex: 512, error: 0.06 },                   // 天翔弓聖の長弓「天穹」（弦は無いので、ゲームが張る。弓の先の点を weapons.json の tips に書く）
+  // クリーチャーの道具（2026-12-04。利用者が Tripo で作った模型。元は decimate_weapon.py で 4 万、ここへ渡す前に 3000 三角形にした物）
+  book:        { kind: 'book', length: 0.46, tris: 2000, tex: 512, error: 0.06 },   // 誦屍の本：開いた本。手のひらに載せる（+Y が頁の側、X が背の向き、原点は下の面の真ん中）
+  ball_chain:  { kind: 'asis', tris: 3000, tex: 512, error: 0.01, out: 'creatures' },   // 鎖童の鎖と鉄球：tools/make_ball_chain.py が骨を入れて向きをそろえた物。三角形と画像だけ減らす（出力は assets/creatures/）
+  hoe:         { kind: 'hammer', length: 1.45, grip: 0.3, tris: 2500, tex: 512, error: 0.06, face: -1 },   // 耕屍の鍬：両手。右手は柄頭から 3 割。刃は頭の片側だけに出ている（その側を +X＝打つ向き）
 };
 
 const [srcDir, outDir, ...only] = process.argv.slice(2);   // only：名前を渡すと、その武器だけ作り直す
@@ -177,6 +181,20 @@ function orient(id, opt, P) {
     const origin = [...mid]; origin[long] = (lo + hi) / 2; origin[curve] = grip;
     return { m: frame(ex, ey, ez, origin, opt.length / L), note: `弦 ${str > 0 ? '+' : '-'}（先 ${tip.toFixed(3)} / 握り ${grip.toFixed(3)}）` };
   }
+  if (opt.kind === 'book') {
+    // 開いた本：一番薄い軸が厚み（+Y＝頁の側）、一番長い軸が両方の頁をまたぐ向き（Z）、残りが背の向き（X）。
+    // 頁の側：開いた頁は真ん中（綴じ目）がくぼみ、両の頁が盛り上がる。表紙は平ら。厚みの軸で、頂点の多くが寄っている側を下（表紙）と見る
+    const thin = size.indexOf(Math.min(...size));
+    const spine = [0, 1, 2].find((k) => k !== thin && k !== long);
+    const [tlo, thi] = ext[thin];
+    let sum = 0;
+    for (let i = thin; i < P.length; i += 3) sum += P[i];
+    const meanT = sum / (P.length / 3);
+    const up = ((thi - meanT) > (meanT - tlo) ? 1 : -1) * (opt.flipUp ? -1 : 1);
+    const ey = unit(thin, up), ex = unit(spine, 1), ez = cross(ex, ey);
+    const origin = [...mid]; origin[thin] = up > 0 ? tlo : thi;
+    return { m: frame(ex, ey, ez, origin, opt.length / L), note: `頁 ${up > 0 ? '+' : '-'}（平均 ${meanT.toFixed(3)} / ${tlo.toFixed(3)}〜${thi.toFixed(3)}）` };
+  }
   // 盾
   const thin = size.indexOf(Math.min(...size));
   const side = [0, 1, 2].find((k) => k !== thin && k !== long);
@@ -204,16 +222,20 @@ for (const [id, opt] of Object.entries(WEAPONS)) {
   const doc = await io.read(file);
   const root = doc.getRoot();
   await doc.transform(dequantize());
-  // ノードの回転・拡大を頂点に焼き込み、1 つの形にする
-  for (const node of root.listNodes()) {
-    const mesh = node.getMesh();
-    if (mesh) transformMesh(mesh, node.getWorldMatrix());
-  }
-  for (const node of root.listNodes()) node.setMatrix(IDENTITY);
   const prim = root.listMeshes()[0].listPrimitives()[0];
-  const P = readPositions(prim);
-  const { m, note } = orient(id, opt, P);
-  transformMesh(root.listMeshes()[0], m);
+  let note = '';
+  if (opt.kind !== 'asis') {   // asis：骨の入った模型（鎖と鉄球）。向きはそろえてあるので、骨を崩さないよう、焼き込まない
+    // ノードの回転・拡大を頂点に焼き込み、1 つの形にする
+    for (const node of root.listNodes()) {
+      const mesh = node.getMesh();
+      if (mesh) transformMesh(mesh, node.getWorldMatrix());
+    }
+    for (const node of root.listNodes()) node.setMatrix(IDENTITY);
+    const P = readPositions(prim);
+    const o = orient(id, opt, P);
+    note = o.note;
+    transformMesh(root.listMeshes()[0], o.m);
+  }
 
   const tris = () => prim.getIndices().getCount() / 3;
   const before = tris();
@@ -231,11 +253,11 @@ for (const [id, opt] of Object.entries(WEAPONS)) {
   for (const ext of root.listExtensionsUsed()) {
     if (ext.extensionName === 'EXT_meshopt_compression') ext.dispose();   // ゲーム側で展開しなくて済むように、圧縮せずに書く
   }
-  const out = path.join(outDir, `${id}.glb`);
+  const out = path.join(opt.out ? path.join(outDir, '..', opt.out) : outDir, `${id}.glb`);   // out：武器の外の出力先（assets/ の下の名前）
   await io.write(out, doc);
   const Q = readPositions(prim);
   const box = [0, 1, 2].map((k) => extent(Q, k).map((v) => +v.toFixed(3)));
-  meta[id] = { kind: opt.kind, triangles: tris(), box };
+  if (!opt.out) meta[id] = { kind: opt.kind, triangles: tris(), box };
   if (opt.kind === 'bow') {
     // 弓の先（弦を掛ける所）：両端で一番外の点
     const ends = [[Infinity, null], [-Infinity, null]];

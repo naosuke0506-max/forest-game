@@ -173,7 +173,8 @@ iPad の設定の Bluetooth で DualSense をつなぐと、Safari のゲーム�
 - **誦屍**（しょうし。本の教導師）：離れて**讀經**し、まわりの仲間を速く強く、ひるまなくする（狂信）。**読んでいる間に斬ると途切れる**。近づくと本で押し返される
 - **鎖童**（さどう。重りを付けられた子）：小さく草に隠れるが、**鎖を引きずる音**で分かる。近づくと跳びかかり、重りを振り回す（まわり全部に当たる）
 - クリーチャーは英雄だけを狙う。目と耳は bot と同じ決まり（隠れていれば見つからない）。bot は近くのクリーチャーとだけ戦う
-- 今は**仮の見た目**（天啓聖者の模型の色を変えた物）。模型ができたら差し替える。教練には出ない
+- 見た目は利用者が Tripo・Meshy で作った模型（2026-12-04）。耕屍は鍬・誦屍は本を持ち、鎖童は左の足首から鎖と鉄球を引きずる（鎖は揺れ、跳びかかる時に振り回す）。
+  動きは Meshy の動き（よろめく歩き・鍬の振り下ろし・讀經・回る跳びかかりなど）を 3 体の骨へ移した物。教練には出ない
 
 ### 隠れる・探す
 
@@ -258,7 +259,9 @@ assets/characters/       キャラの模型（骨と動き入り、軽くした�
 source_models/characters/ キャラの元の模型（Tripo AI で骨付けした GLB。ゲームは読み込まない。英雄 6 人は *_hero.glb。2026-12-01・12-02）
 source_models/capes/     英雄のマントの元の模型（Tripo AI。骨なし。ゲームは読み込まない）
 assets/capes/            英雄のマント（tools/characters/build_cape.py で体に合わせ、揺れる骨の鎖を入れた物。名前.json に鎖と体の筒）
-assets/weapons/          武器・盾の模型（持ち手を原点にそろえたもの）
+assets/weapons/          武器・盾の模型（持ち手を原点にそろえたもの。クリーチャーの鍬 hoe・本 book も）
+assets/creatures/        クリーチャーの模型（耕屍 farmer・誦屍 preacher・鎖童 thrall。骨と動き入り、.json に動きの長さ・速さ）と、鎖童の鎖と鉄球（ball_chain）
+source_models/creatures/ クリーチャーの元の模型（利用者が Tripo・Meshy で作った物。耕屍の farmer.glb には Meshy の動きが入っていて、3 体の動きの元にする。ゲームは読み込まない）
 source_models/weapons/   武器・盾の元の模型（Tripo AI の GLB。ゲームは読み込まない）
 tools/process_weapons.mjs 武器・盾の模型の向きと持ち手をそろえ、軽くする道具（開発用。cd tools && npm ci）
 tools/decimate_weapon.py 数十万三角形ある Tripo の武器を、Blender で 4 万三角形に減らす道具（開発用。process_weapons.mjs の前に使う。3 つ目の引数で目標の数）
@@ -297,6 +300,7 @@ js/
   game/tutorial.js       教練（チュートリアル）：教練の一覧・置き方・手順と、動きの決まった相手。PlayCanvas に依存しない
   render/character-view.js 戦う人の見た目（キャラの模型と動き。戦闘の状態に合わせて動きを切り替える）
   render/cape.js         英雄のマント（揺れもの）：首と肩は背骨に付け（腰に巻く布は腰の骨に）、下は骨の鎖を重さと揺れで動かし、体の筒の外へ押し出す
+  render/ball-chain.js   鎖童の鎖と鉄球（揺れもの）：根もとは左の足首、先は重さ・地面・摩擦で引きずる。跳びかかる時は腰の回りに合わせて振り回す
   render/fighter-view.js 仮の人形（キャラの模型が読み込めなかったときに使う）
   render/viewmodel.js    一人称で手元に見える武器と盾
   render/weapons.js      武器・盾の模型の読み込み（模型が無い武器と矢は仮の形）。弓の模型には弦が無いので、細い円柱 2 本の弦を張り、引く間は右手へ寄せる
@@ -472,6 +476,12 @@ blender -b --python tools/characters/make_motions.py -- source_models/motions/cr
 - `tools/characters/warhammer_moves.py`：戰鎚の技（薙擊・返擊・天墜・袈裟返・旋擊・碎顱）と、両手で持つ待機・歩き・後ろ歩き・走り。`"warhammer": true` のキャラ（打擊騎士）
 - `tools/characters/lucerne_moves.py`：長柄鎚の技（打落・撥上・大薙・車輪・碎顱）と、柄の先を持って立てる待機・歩きなど。`"lucerne": true` のキャラ（打擊騎士）
 - `tools/characters/dagger_moves.py`：短劍の技（斜斬・斬上・刺突・亂斬・雙斬・暗殺の背刺）。`"dagger": true` のキャラ（弓兵）
+- `tools/characters/build_creature.py`：クリーチャーの体（2026-12-04）。`blender -b --python tools/characters/build_creature.py -- <名前> assets/creatures`。
+  設定は `tools/characters/creatures.json`（元の模型・骨の種類・三角形・画像の大きさ・指の握り・道具を付ける点・動きの割り当て）。Meshy の骨（Mixamo の名前）は英雄と同じ名前に直し、
+  動きは耕屍の模型に入った Meshy の動きと英雄の動きから、骨ごとの休みの向きの違いを直して移す（腰の高さの違いも合わせる）。腰の前後左右の動きは消し、動きごとにいちばん低い足を地面へそろえる（浮く・沈むのを直す）
+- `tools/make_ball_chain.py`：鎖童の鎖と鉄球（2026-12-04）。`blender -b --python tools/make_ball_chain.py -- source_models/weapons/ball_chain.glb <作業用のフォルダ>` の後、
+  `cd tools && node process_weapons.mjs <作業用のフォルダ> ../assets/weapons ball_chain`（出力は `assets/creatures/`）と、`ball_chain.json` を `assets/creatures/` に写す。
+  鍬と本は英雄の武器と同じ（`decimate_weapon.py` で 3000 にしてから `process_weapons.mjs ... hoe book`）
 - `tools/characters/build_cape.py`：英雄のマント（揺れもの。2026-12-01）。`blender -b --python tools/characters/build_cape.py -- <キャラ名>`。
   体（`assets/characters/<名前>.glb`）を先に作ってから回す。数は `characters.json` の `cape`（source・bottom・widen・lift・back・chains・segments）。
   `"mount": "waist"` なら首ではなく腰に巻く布（2026-12-02。天翔弓聖・天啓聖者）：帯の上を腰の骨の高さに、帯が体を `gap` の隙間で囲む大きさにそろえ、

@@ -739,28 +739,34 @@ export const MUTATIONS = {
 /**
  * クリーチャー（2026-12-04。利用者の指示：人の形から作る。1 体目は「消えた村人の成れの果て」の 3 種。
  *   農民は鍬・教導師は本・奴隷は子供のように小さい体で猫背、足に鎖で重りを付けられている。色んな時代が混ざるが、見た目だけが違う物は作らない）。
- *   戦い方の違い・名前・数は Claude の案（docs/DESIGN.md「クリーチャー」）。模型が届くまでは仮の見た目（読み込んだ英雄の体を黒ずませる。render/creature-look.js）
+ *   戦い方の違い・名前・数は Claude の案（docs/DESIGN.md「クリーチャー」）。模型は利用者が Tripo・Meshy で作った物（2026-12-04。tools/characters/build_creature.py）
  *   name：知らせ・圖鑑の名前、era：着ている物の時代、kind：圖鑑の分類（game/codex.js の CREATURE_KINDS）
- *   hp・armor（受ける傷の倍率）・weight（重さ：ひるみ・足音）・size（体の大きさ。目の高さ・当たる高さ・仮の見た目）
- *   speed：歩きの速さ（英雄の歩き 3 m/s に掛ける）、run：追う時はその何倍か（英雄の走り 4.5 m/s より遅い＝走れば逃げられる）
+ *   hp・armor（受ける傷の倍率）・weight（重さ：ひるみ・足音）・size（体の大きさ。目の高さ・当たる高さ・模型の大きさ）
+ *   speed：歩きの速さ（英雄の歩き 3 m/s に掛ける）、run：追う時はその何倍か（英雄の走り 4.5 m/s より遅い＝走れば逃げられる）、
+ *   amble：追っていない間（うろつく・探す・帰る）の歩きをさらに何倍にするか（無ければ 1）
+ *   look：見た目（model＝assets/creatures/ の模型、tools＝手に持つ道具 { id（render/weapons.js）, socket（模型の点）, rot（度） }、chain＝足首の鎖と鉄球）
  *   sight：目の届く距離（m。前の 120 度）、hear：耳の良さ（音が届く距離の倍率）、home：居場所のまわりを歩き回る広さ（m）、give：見失ってから諦めるまで（秒）
- *   attack：攻撃（reach・arc・windup・recovery・damage・power・guardPierce は武器と同じ。cool：次の攻撃まで（秒）・clip：仮の見た目の動き）
+ *   attack：攻撃（reach・arc・windup・recovery・damage・power・guardPierce は武器と同じ。cool：次の攻撃まで（秒）・clip：模型の動きの名前）
  */
 export const CREATURES = {
   // 耕屍：鍬を持った農民の成れの果て（今の作業着）。遅いが、鍬の振り下ろしが重い。楯で受けると鍬で楯を引っ掛けられ、スタミナを大きく削られる（drain）。
   // 2〜3 体で畑にいる（群れ group）
   farmer: { name: '耕屍', era: '現代', kind: 'dead', hp: 70, armor: 1.0, weight: 'medium', size: 1.0, speed: 0.8, run: 1.35, sight: 32, hear: 1, home: 10, give: 8, group: [2, 3],
-    attack: { reach: 2.3, arc: 60, windup: 0.75, recovery: 0.75, damage: 24, power: 'h', guardPierce: 0.2, drain: 45, cool: 1.1, clip: 'heavy' } },
+    look: { model: 'farmer', tools: [{ id: 'hoe', socket: 'socket_R', rot: [90, 0, 0] }] },
+    attack: { reach: 2.3, arc: 60, windup: 0.75, recovery: 0.75, damage: 24, power: 'h', guardPierce: 0.2, drain: 45, cool: 1.1, clip: 'fm_chop' } },
   // 誦屍：本を持った教導師の成れの果て（近世の法衣）。相手から離れて本を読み（讀經）、まわりの仲間を「狂信」にする（速く・強く・ひるまない）。
   // 近づかれると本で打って押し返す。讀經の途中で斬られると途切れる
   preacher: { name: '誦屍', era: '近世', kind: 'dead', hp: 60, armor: 1.05, weight: 'light', size: 1.0, speed: 0.75, run: 1.3, sight: 38, hear: 1.25, home: 8, give: 10,
+    look: { model: 'preacher', tools: [{ id: 'book', socket: 'socket_book' }] },
     keep: [7, 13],   // 相手との間合い（m）：近いと下がり、遠いと寄る
-    chant: { time: 3.2, at: 0.8, radius: 14, zeal: 7, cool: 8, clip: 'cl_pray' },   // 讀經：at 秒から読み終わるまで、radius m の仲間に zeal 秒の狂信。cool 秒ごと
-    attack: { reach: 1.8, arc: 90, windup: 0.4, recovery: 0.5, damage: 9, power: 'l', cool: 1.4, push: 1.6, clip: 'a1' } },
+    chant: { time: 3.2, at: 0.8, radius: 14, zeal: 7, cool: 8, clip: 'pr_chant' },   // 讀經：at 秒から読み終わるまで、radius m の仲間に zeal 秒の狂信。cool 秒ごと
+    attack: { reach: 1.8, arc: 90, windup: 0.4, recovery: 0.5, damage: 9, power: 'l', cool: 1.4, push: 1.6, clip: 'pr_strike' } },
   // 鎖童：鎖で重りを付けられた奴隷の子の成れの果て（古代のぼろ）。小さく、背の高い草に隠れる。重りを引きずる音が遠くまで聞こえる（rattle m）。
   // 歩くのは遅いが、近づくと跳びかかり（lunge m）、鎖の重りを振り回す（まわり全部に当たる）
-  thrall: { name: '鎖童', era: '古代', kind: 'dead', hp: 45, armor: 1.1, weight: 'heavy', size: 0.66, speed: 0.7, run: 1.3, sight: 26, hear: 1.4, home: 6, give: 12, rattle: 16,
-    attack: { reach: 2.4, arc: 360, windup: 0.6, recovery: 0.9, damage: 18, power: 'h', guardPierce: 0.1, cool: 1.6, lunge: 3.2, from: [2.6, 6.5], clip: 'a3' } },
+  // 歩き（うろつく・探す・帰る）は amble 倍に遅い（2026-12-04。模型の足の運びに合わせた）。重りの届く所（reach）は鎖と鉄球の模型の長さに合わせて 2.0 m
+  thrall: { name: '鎖童', era: '古代', kind: 'dead', hp: 45, armor: 1.1, weight: 'heavy', size: 0.66, speed: 0.7, run: 1.3, amble: 0.4, sight: 26, hear: 1.4, home: 6, give: 12, rattle: 16,
+    look: { model: 'thrall', chain: true },
+    attack: { reach: 2.0, arc: 360, windup: 0.6, recovery: 0.9, damage: 18, power: 'h', guardPierce: 0.1, cool: 1.6, lunge: 3.2, from: [2.6, 6.5], clip: 'th_lunge' } },
 };
 /** クリーチャーの種類の並び（出す順・圖鑑の順） */
 export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall'];

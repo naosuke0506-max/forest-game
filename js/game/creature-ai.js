@@ -174,6 +174,7 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
         }
       }
     }
+    if (c.mood !== 'chase') pace *= T.amble ?? 1;   // 鎖童は、追っていない間の歩きが遅い（模型の足の運び）
     c.stats.speed = T.speed * pace * (c.zeal > 0 ? R.zealSpeed : 1);
     // 水：深い所へは入らない（岸で止まる）
     if (m.input.forward && world.water) {

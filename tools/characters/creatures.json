@@ -1,0 +1,67 @@
+{
+  "_説明": "クリーチャーの模型をゲーム用に作る設定（tools/characters/build_creature.py。2026-12-04）。source は source_models/creatures/ の模型（利用者が Tripo・Meshy で作った物）。rig：骨の種類（tripo＝英雄と同じ骨、meshy＝Meshy の骨＝Mixamo の名前。英雄と同じ名前に直してから使う）。targetTris・textureSize：ゲーム用の三角形と質感の画像の大きさ。grip：指を握る手（R・L）と曲げる角度（度）。sockets：道具を付ける所（hand＝手の中・palm＝手のひらの上・ankle＝足首）",
+  "_動き": "clips：ゲームの動きの名前 → { from：動きの元（meshy＝耕屍の模型に入っていた Meshy の動き、hero:<名前>＝英雄の模型の動き）, clip：元の名前, trim：使う秒の範囲, reverse：逆に流す（後ろ歩き）, loop：繰り返す, still：その秒の姿で止めて息をする（待機。「feet」は両足が地面に着いてそろった姿）, legs：脚だけ別の動きの姿にする（{ clip, still }）, hold：最後の姿のまま震えながら留まる秒, hunch：背中を前へ丸める角度（度）, spin：腰をまわす（[始め, 終わり, 度]）, move：腰の横の動きを残す（倒れる）。腰の上下の動きはどれも残し、倒れる・起き上がる（prone_up）の外は、いちばん低い足を地面へそろえる（元の動きの体と脚の長さの違いで浮く・沈むのを直す）。prone_up は起き上がる（重で転んだ・暗殺で生き残った。英雄と同じ名前） }",
+  "sources": {
+    "meshy": "farmer.glb"
+  },
+  "creatures": {
+    "farmer": {
+      "source": "farmer.glb",
+      "rig": "meshy",
+      "targetTris": 8000,
+      "textureSize": 1024,
+      "grip": { "R": 75, "L": 60 },
+      "sockets": { "socket_R": { "bone": "R_Hand", "kind": "hand" } },
+      "clips": {
+        "idle":   { "from": "meshy", "clip": "Attack", "still": 0.0, "time": 3.0, "loop": true },
+        "walk":   { "from": "meshy", "clip": "Unsteady_Walk", "loop": true },
+        "back":   { "from": "meshy", "clip": "Unsteady_Walk", "loop": true, "reverse": true },
+        "run":    { "from": "meshy", "clip": "Running", "loop": true },
+        "fm_chop": { "from": "meshy", "clip": "Attack", "trim": [0.0, 1.8] },
+        "hit":    { "from": "hero:cleric", "clip": "hit" },
+        "stagger": { "from": "hero:cleric", "clip": "stagger" },
+        "death":  { "from": "meshy", "clip": "Dead", "trim": [0.4, 3.0], "move": true },
+        "prone_up": { "from": "meshy", "clip": "Arise" }
+      }
+    },
+    "preacher": {
+      "source": "preacher.glb",
+      "rig": "tripo",
+      "targetTris": 8000,
+      "textureSize": 1024,
+      "grip": { "R": 40 },
+      "sockets": { "socket_book": { "bone": "R_Hand", "kind": "palm" } },
+      "clips": {
+        "idle":   { "from": "meshy", "clip": "Unsteady_Walk", "still": "feet", "time": 3.0, "loop": true },
+        "walk":   { "from": "meshy", "clip": "Unsteady_Walk", "loop": true },
+        "back":   { "from": "meshy", "clip": "Unsteady_Walk", "loop": true, "reverse": true },
+        "run":    { "from": "meshy", "clip": "Running", "loop": true },
+        "pr_chant": { "from": "meshy", "clip": "Skill_01", "hold": 2.2, "legs": { "clip": "Unsteady_Walk", "still": "feet" } },
+        "pr_strike": { "from": "meshy", "clip": "Triple_Combo_Attack", "trim": [0.15, 1.0] },
+        "hit":    { "from": "hero:cleric", "clip": "hit" },
+        "stagger": { "from": "hero:cleric", "clip": "stagger" },
+        "death":  { "from": "meshy", "clip": "Dead", "trim": [0.4, 3.0], "move": true },
+        "prone_up": { "from": "meshy", "clip": "Arise" }
+      }
+    },
+    "thrall": {
+      "source": "thrall.glb",
+      "rig": "tripo",
+      "targetTris": 6000,
+      "textureSize": 1024,
+      "grip": { "R": 30, "L": 30 },
+      "sockets": { "socket_chain": { "bone": "L_Foot", "kind": "ankle" } },
+      "clips": {
+        "idle":   { "from": "meshy", "clip": "Slow_Orc_Walk", "still": "feet", "time": 3.0, "loop": true },
+        "walk":   { "from": "meshy", "clip": "Slow_Orc_Walk", "loop": true },
+        "back":   { "from": "meshy", "clip": "Slow_Orc_Walk", "loop": true, "reverse": true },
+        "run":    { "from": "meshy", "clip": "RunFast", "loop": true },
+        "th_lunge": { "from": "meshy", "clip": "Skill_03", "spin": [0.55, 1.05, 360] },
+        "hit":    { "from": "hero:cleric", "clip": "hit", "hunch": 18 },
+        "stagger": { "from": "hero:cleric", "clip": "stagger", "hunch": 18 },
+        "death":  { "from": "meshy", "clip": "Dead", "trim": [0.4, 3.0], "move": true },
+        "prone_up": { "from": "meshy", "clip": "Arise" }
+      }
+    }
+  }
+}

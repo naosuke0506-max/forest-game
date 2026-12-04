@@ -12,7 +12,8 @@ import { createCombat } from './game/combat.js';
 import { createRandom } from './core/random.js';
 import { createFighterView } from './render/fighter-view.js';
 import { loadCharacterModel, createCharacterView } from './render/character-view.js';
-import { loadWeaponModels } from './render/weapons.js';
+import { loadWeaponModels, createWeaponModel } from './render/weapons.js';
+import { loadBallChain } from './render/ball-chain.js';
 import { createViewModel } from './render/viewmodel.js';
 import { createProjectileViews } from './render/projectiles.js';
 import { createHud } from './ui/hud.js';
@@ -44,7 +45,7 @@ import { createLockOn } from './game/lockon.js';
 import { createPadHud } from './ui/pad-hud.js';
 import { createNetHost } from './net/net-host.js';
 import { createNetGuest } from './net/net-guest.js';
-import { addCreaturePool, createCreatureDirector, CREATURE_TINT } from './game/creatures.js';
+import { addCreaturePool, createCreatureDirector } from './game/creatures.js';
 import { createCreatureMinds } from './game/creature-ai.js';
 import { CREATURES, CREATURE_RULES } from './game/data.js';
 
@@ -199,14 +200,23 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const models = new Map();
   // 武器の模型：みんなの武器（持替の武器も）と楯
   const weaponsLoaded = loadWeaponModels(app, fighters.flatMap((f) => [f.primary, ...(f.sidearm ? [f.sidearm] : []), ...(f.shield ? ['shield'] : []), ...(f.left === 'miracle' ? ['talisman'] : [])]));
-  // クリーチャーの仮の見た目は、天啓聖者の模型の色を変えて使う（模型が届くまで。render/character-view.js の tint）
-  const CREATURE_MODEL = 'cleric';
-  const charIds = [...new Set([...fighters.map((f) => CHARACTERS[f.char].model), ...(match.creatures.length ? [CREATURE_MODEL] : [])])];
-  await Promise.all([weaponsLoaded, ...charIds.map((id) =>
+  const charIds = [...new Set(fighters.map((f) => CHARACTERS[f.char].model))];
+  // クリーチャーの模型（2026-12-04。assets/creatures/。data.js の CREATURES の look）・手に持つ道具・鎖童の鎖と鉄球。
+  // 試合に出るかもしれない種類だけ読む（出る数は刻ごとに変わるので、入れ物のある種類は全部）
+  const creatureTypes = [...new Set(match.creatures.map((c) => c.creature))];
+  const creatureModels = new Map();
+  const creatureTools = creatureTypes.flatMap((t) => (CREATURES[t].look?.tools || []).map((x) => x.id));
+  const chainLoaded = creatureTypes.some((t) => CREATURES[t].look?.chain) ? loadBallChain(app) : Promise.resolve(null);
+  await Promise.all([weaponsLoaded, loadWeaponModels(app, creatureTools), ...charIds.map((id) =>
     loadCharacterModel(app, id).then((m) => models.set(id, m)).catch((err) => {
       console.warn(err);
       window.__showError?.(`キャラの模型を読み込めませんでした（仮の人形で続けます）: ${err.message}`);
+    })), ...creatureTypes.map((t) =>
+    loadCharacterModel(app, CREATURES[t].look.model, 'creatures').then((m) => creatureModels.set(t, m)).catch((err) => {
+      console.warn(err);
+      window.__showError?.(`クリーチャーの模型を読み込めませんでした（仮の人形で続けます）: ${err.message}`);
     }))]);
+  const ballChain = await chainLoaded;
   const views = new Map(fighters.map((f) => {
     const m = models.get(CHARACTERS[f.char].model);
     return [f, m ? createCharacterView(app, f, terrain, m) : createFighterView(app, f, terrain)];
@@ -783,7 +793,12 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     insideHouse, heightAt: terrain.heightAt, groundAt, sight }) : null;
   if (creatureDirector) creatureMinds = createCreatureMinds({ match, combat, senses, world, rng: createRandom(config.seed + 7100), doors });
   // 見た目：出ている間（倒れた体が消えるまで）だけ作り、消えたら片付ける。カメラから CREATURE_RULES.cull m より遠いものは描かない（iPad の重さ）
-  const creatureModel = models.get(CREATURE_MODEL);
+  function creatureView(c) {
+    const T = CREATURES[c.creature], m = creatureModels.get(c.creature);
+    if (!m) return createFighterView(app, c, terrain);
+    const tools = (T.look.tools || []).map((t) => ({ socket: t.socket, rot: t.rot, model: createWeaponModel(t.id) }));
+    return createCharacterView(app, c, terrain, { ...m, cape: null, size: T.size, tools, chain: T.look.chain ? ballChain : null });
+  }
   const camPos = new pc.Vec3();
   function syncCreatures(dt) {
     if (!match.creatures.length) return;
@@ -792,8 +807,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       let v = views.get(c);
       const want = begun && !c.dormant;
       if (want && !v) {
-        v = creatureModel ? createCharacterView(app, c, terrain, { ...creatureModel, cape: null, tint: CREATURE_TINT[c.creature], size: CREATURES[c.creature].size })
-          : createFighterView(app, c, terrain);
+        v = creatureView(c);
         views.set(c, v);
       } else if (!want && v) { v.destroy?.(); views.delete(c); continue; }
       if (!v) continue;

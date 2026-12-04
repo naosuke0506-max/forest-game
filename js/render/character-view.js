@@ -12,28 +12,33 @@ import { COVER_SPEED } from '../game/cover.js';
 import { BUILD } from '../version.js';
 import { CHARACTERS } from '../game/data.js';
 import { loadCape, createCape } from './cape.js';
+import { createBallChain } from './ball-chain.js';
 
 const cache = new Map();
 
-/** キャラの模型と動きの情報を読み込む（同じキャラは 1 回だけ） */
-export function loadCharacterModel(app, id) {
-  if (!cache.has(id)) {
+/**
+ * キャラの模型と動きの情報を読み込む（同じキャラは 1 回だけ）。
+ * dir：模型のフォルダ（英雄は characters、クリーチャーは creatures。2026-12-04。作り方は tools/characters/build_creature.py）
+ */
+export function loadCharacterModel(app, id, dir = 'characters') {
+  const key = `${dir}/${id}`;
+  if (!cache.has(key)) {
     const glb = new Promise((resolve, reject) => {
-      const asset = new pc.Asset(`character-${id}`, 'container', { url: `assets/characters/${id}.glb?v=${BUILD}` });
+      const asset = new pc.Asset(`${dir}-${id}`, 'container', { url: `assets/${dir}/${id}.glb?v=${BUILD}` });
       asset.once('load', () => resolve(asset));
       asset.once('error', (err) => reject(new Error(`キャラの模型 ${id}: ${err}`)));
       app.assets.add(asset);
       app.assets.load(asset);
     });
-    const meta = fetch(`assets/characters/${id}.json?v=${BUILD}`).then((r) => {
+    const meta = fetch(`assets/${dir}/${id}.json?v=${BUILD}`).then((r) => {
       if (!r.ok) throw new Error(`キャラの情報 ${id}: ${r.status}`);
       return r.json();
     });
     // 英雄のマント（揺れもの。2026-12-01。render/cape.js）：CHARACTERS の cape が付いた人物だけ。読めなくても体は出す
-    const cape = CHARACTERS[id]?.cape ? loadCape(app, id) : Promise.resolve(null);
-    cache.set(id, Promise.all([glb, meta, cape]).then(([asset, meta, cape]) => ({ asset, meta, cape })));
+    const cape = dir === 'characters' && CHARACTERS[id]?.cape ? loadCape(app, id) : Promise.resolve(null);
+    cache.set(key, Promise.all([glb, meta, cape]).then(([asset, meta, cape]) => ({ asset, meta, cape })));
   }
-  return cache.get(id);
+  return cache.get(key);
 }
 
 // 一人称で弓が前をふさがないように（2026-12-02。applyFirstPerson）。down・out：引いていない間に左腕を下げる・外へ開く角度、
@@ -46,10 +51,11 @@ const RUN_FROM = 1.6;   // これより速いと走りの動き（m/秒）
 const BLEND = 0.15;     // 動きを切り替えるときに混ぜる時間（秒）
 
 /**
- * @param {object} opt asset・meta・cape：模型（loadCharacterModel）。
- *   tint：材質の色に掛ける色 [r, g, b]（クリーチャーの仮の見た目。2026-12-04）、size：体の大きさの倍率（鎖童は小さい）
+ * @param {object} opt asset・meta・cape：模型（loadCharacterModel）。size：体の大きさの倍率（鎖童は小さい）。
+ *   クリーチャー（2026-12-04）：tools＝手に持つ道具 [{ socket, model（render/weapons.js の createWeaponModel）, rot（度） }]（耕屍の鍬・誦屍の本）、
+ *   chain＝足首の鎖と鉄球（render/ball-chain.js の loadBallChain の返り。鎖童）
  */
-export function createCharacterView(app, fighter, terrain, { asset, meta, cape = null, tint = null, size = 1 }) {
+export function createCharacterView(app, fighter, terrain, { asset, meta, cape = null, size = 1, tools = [], chain = null }) {
   const root = new pc.Entity(`fighter-${fighter.id}`);
   if (size !== 1) root.setLocalScale(size, size, size);
   const body = asset.resource.instantiateRenderEntity({ castShadows: true, receiveShadows: true });
@@ -66,8 +72,6 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       const m = mi.material.clone();
       m.emissive = new pc.Color(0.6, 0.06, 0.03);
       m.emissiveIntensity = 0;
-      // クリーチャーの仮の見た目（模型が届くまで、英雄の模型の色を変えて使う）：くすんだ色にし、鎧の光りを抑える
-      if (tint) { m.diffuse = new pc.Color(...tint); m.gloss *= 0.45; if (m.useMetalness) { m.metalnessMap = null; m.metalness = 0.05; } }
       m.update();
       mi.material = m;
       materials.push(m);
@@ -97,7 +101,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     leftHolder?.destroy();
     leftHolder = null;
     shownWeapon = id;
-    if (!id) { weaponHolder = null; shownModel = null; return; }   // 武器の無い体（クリーチャーの仮の見た目）
+    if (!id) { weaponHolder = null; shownModel = null; return; }   // 武器の無い体（クリーチャー。道具は tools で付ける）
     const model = createWeaponModel(id);
     shownModel = model;
     if (WEAPONS[id].kind === 'bow') {
@@ -110,6 +114,10 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     }
   }
   showWeapon(fighter.weapon);
+  // クリーチャーの道具（武器ではない。持ち替えない）：手の点に付ける。向きは武器と同じ決まり（模型の -Z が点の +Y へ起きる rot [90, 0, 0]）
+  for (const t of tools) attach(t.socket, t.model, t.rot || [0, 0, 0]);
+  // 鎖童の鎖と鉄球：根（地面の所）に付け、骨を世界の所へ動かす（ball-chain.js）
+  const chainView = chain ? createBallChain(root, body, chain, size, fighter) : null;
   if (fighter.shield) attach('socket_L', createShieldModel(), [0, 0, 0]);
   // 祓魔僧の護符（奇跡。2026-11-17）：左の拳（socket_L2）から鎖で下がる。毎フレーム、拳の所から垂らして揺らし（振り子）、
   // 表を体の前へ向ける。真ん中の琥珀の玉は、奇跡を唱える間に明るく光る（render/miracle-fx.js が talismanGlow を決める）
@@ -342,11 +350,13 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   // 伏せるは体を前へ倒して寝かせる（足もとを軸に回し、体の真ん中が立っていた所に来るようにずらす）
   const qStand = new pc.Quat().setFromEulerAngles(0, 180, 0), qTilt = new pc.Quat(), qPose = new pc.Quat();
   let posed = false;
+  //   背の高さは体の大きさ（size。鎖童は 0.66）で割って比べる（前は割らずに比べ、小さい鎖童がいつもしゃがんだ形＝縦に縮んで前へ傾いていた）
   const pose = (sh) => {
-    const low = sh.prone < 0.01 && sh.height > 1.7;
+    const h = sh.height / size;
+    const low = sh.prone < 0.01 && h > 1.7;
     if (low && !posed) return;
     posed = !low;
-    const sq = sh.prone > 0 ? 1 : Math.min(1, sh.height / 1.75);   // しゃがむ：縦に縮める割合
+    const sq = sh.prone > 0 ? 1 : Math.min(1, h / 1.75);   // しゃがむ：縦に縮める割合
     qTilt.setFromEulerAngles(-90 * sh.prone - (1 - sq) * 55, 0, 0);
     qPose.mul2(qTilt, qStand);
     body.setLocalRotation(qPose);
@@ -564,7 +574,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       }
       if (stopLeft > 0) stopLeft = Math.max(0, stopLeft - dt);
       if (body.anim && body.anim.playing !== !(stopLeft > 0)) body.anim.playing = !(stopLeft > 0);
-      if (paused) { updateCape(0); return; }   // 時間が止まっている（刻が変わった直後）：姿もそのまま（マントも止める）
+      if (paused) { updateCape(0); return; }   // 時間が止まっている（刻が変わった直後）：姿もそのまま（マントも止める。鎖も止める）
       if (directed) { updateCape(dt); return; }  // 圖鑑：選んだ動きをそのまま流す（時刻は圖鑑が動かす。マントはその動きに合わせて揺らす）
       upperWant = 0;
       updateAnim(dt);
@@ -590,6 +600,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       else if (headHidden && headBone) headBone.setLocalScale(0.001, 0.001, 0.001);   // 三人称のカメラが頭のすぐ後ろまで寄った
       if (nocked) placeArrow();
       updateCape(dt);   // マントは、体の動き（腰のひねり・頭の向きも）を決めた後で揺らす
+      chainView?.update(dt);   // 鎖童の鎖と鉄球も
     },
     /** 一人称で自分の体を映すか（頭を隠し、上体を視線に合わせる）。外すと頭を戻す */
     setFirstPerson(v) {
@@ -776,7 +787,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       pYaw = fighter.yaw;
       if (fighter.action?.kind !== 'dodge') {
         const sh = stanceShape(fighter);
-        if (fighter.alive && !stanceClips && (sh.prone > 0 || sh.height < 1.7)) pose(sh);
+        if (fighter.alive && !stanceClips && (sh.prone > 0 || sh.height / size < 1.7)) pose(sh);
         else { if (posed) { posed = false; body.setLocalScale(meta.scale, meta.scale, meta.scale); body.setLocalPosition(0, 0, 0); } body.setLocalEulerAngles(0, 180, 0); }   // 前転で変えた体の向きを戻す
       }
       if (fighter.weapon !== shownWeapon) showWeapon(fighter.weapon);
@@ -1003,7 +1014,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
           }
         }
       }
-      const sc = meta.scale;
+      const sc = meta.scale * size;   // 動きの足の運び（模型の大きさ）を世界の m に（鎖童は体が小さい分、歩幅も小さい）
       // 弓を引いている間に歩く：脚は歩き・後ろ歩き・横歩き、上半身は引く動き（引いた時間に合わせた所。満ちたら引ききった姿のまま）。
       // 止まれば、全身の引く動きへ戻る
       if (a?.kind === 'draw' && upper && has('draw') && fighter.stance !== 'prone') {
