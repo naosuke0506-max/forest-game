@@ -12,7 +12,7 @@
 import { audio, placeOf, outlet, noiseHit, toneHit, metal, playSample } from './engine.js';
 import { attackStats } from '../game/combat.js';
 import { breathLevel } from '../game/hiding.js';
-import { MIRACLES } from '../game/data.js';
+import { MIRACLES, CREATURES } from '../game/data.js';
 
 const R = Math.random;
 const jitter = (k = 0.06) => 1 + (R() * 2 - 1) * k;
@@ -26,7 +26,9 @@ const VOICE = {
   archer:  { pitch: 1.07, death: 'v_death_2' },
   cleric:  { pitch: 1.12, death: 'v_death_5' },
 };
-const voiceOf = (f) => VOICE[f?.char] || VOICE.shield;
+// クリーチャー（2026-12-04）：英雄の声の録音を高さを変えて使う（専用の声ができるまで）。鎖童は子供なので高く、誦屍は低く
+const CREATURE_VOICE = { farmer: { pitch: 0.74, death: 'v_death_3' }, preacher: { pitch: 0.66, death: 'v_death_4' }, thrall: { pitch: 1.3, death: 'v_death_2' } };
+const voiceOf = (f) => (f?.creature ? CREATURE_VOICE[f.creature] : VOICE[f?.char]) || VOICE.shield;
 
 // 武器の種類：斬る（剣・ダガー）・突く（槍・矢）・打つ（メイス）
 const KIND = { armingsword: 'slash', longsword: 'slash', dagger: 'slash', spear: 'pierce', mace: 'blunt', warhammer: 'blunt', lucerne: 'blunt', longbow: 'pierce' };
@@ -116,7 +118,11 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
     else if (s === 'wood') playSample(d, 'step_wood', { rate: r, gain: 0.9 });
     else playSample(d, 'step_stone', { rate: r, gain: 0.55 });
     // 鎧：重いほど鎖帷子が鳴る（毎歩ではなく、ときどき）
-    if (f.weight === 'heavy' && R() < 0.55) playSample(d, R() < 0.5 ? 'armor_chain' : 'armor_plate', { rate: jitter(0.1), gain: 0.18 });
+    // 鎖童（クリーチャー）：足の重りを引きずる鎖の音が、毎歩、遠くまで聞こえる（data.js の CREATURES の rattle。bot の耳は game/senses.js）
+    if (f.creature === 'thrall') {
+      const dc = at(f, 1, { ref: 4, max: CREATURES.thrall.rattle * 2 });
+      if (dc) { playSample(dc, 'armor_chain', { rate: 0.62 * jitter(0.12), gain: 0.55 }); noiseHit(muffled(dc, 900), { t: 0.05, dur: 0.35, type: 'lowpass', freq: 500, gain: 0.25 }); }
+    } else if (f.weight === 'heavy' && R() < 0.55) playSample(d, R() < 0.5 ? 'armor_chain' : 'armor_plate', { rate: jitter(0.1), gain: 0.18 });
     else if (f.weight === 'medium' && R() < 0.3) playSample(d, 'armor_chain', { rate: jitter(0.1), gain: 0.1 });
   }
 
@@ -130,6 +136,7 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
   // ===== 息遣い：人ごとに 2 つの繰り返す音（深い息・荒い息）を、スタミナで混ぜる =====
   const breaths = new Map();
   function updateBreath(f, dt) {
+    if (f.creature) return;   // クリーチャーは息をしない
     const L = audio.listener;
     const far = !f.isPlayer && Math.hypot(f.x - L.x, f.z - L.z) > 9;
     let b = breaths.get(f);
@@ -159,6 +166,7 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
   // 歩いた距離を数えて、一定の距離ごとに 1 歩
   const walked = new Map();
   const actions = new Map();
+  const chants = new Map();   // 讀經の次の 1 音までの秒
 
   /**
    * 鉄の鐘の 1 打（金属の音。利用者の指示で、穏やかな教会の鐘から替えた）：倍音は整っていない並び（鉄の板・鐘を強く打った「カーン」）で、
@@ -188,6 +196,19 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
         // 弓を引き始めた（止まっていても鳴らす）：弓のしなり
         const a = f.action;
         if (a && a !== actions.get(f) && a.kind === 'draw') playSample(at(f, 0.5), 'wood_creak', { rate: 0.75 * jitter(0.05), gain: 0.5 });
+        // 誦屍の讀經：低い声で、言葉にならない経を読み続ける（0.42 秒ごとに 1 音。斬られて途切れると止む）
+        if (a?.kind === 'chant') {
+          chants.set(f, (chants.get(f) ?? 0) - dt);
+          if (chants.get(f) <= 0) {
+            chants.set(f, 0.42 * jitter(0.15));
+            const dv = at(f, 0.9, { ref: 3, max: 30 });
+            if (dv) {
+              const f0 = (R() < 0.3 ? 150 : 118) * jitter(0.04);
+              toneHit(dv, { dur: 0.38, f0, f1: f0 * 0.97, type: 'sawtooth', attack: 0.04, gain: 0.05, curve: 'lin' });
+              noiseHit(dv, { dur: 0.3, type: 'bandpass', freq: 700 * jitter(0.2), q: 3, attack: 0.05, gain: 0.07 });
+            }
+          }
+        } else chants.delete(f);
         actions.set(f, a);
         const w = walked.get(f);
         if (!w) { walked.set(f, { x: f.x, z: f.z, d: 0 }); continue; }
@@ -220,12 +241,12 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
     hit(attacker, target, guarded, kind) {
       const d = at(target, 1);
       if (!d) return;
-      const how = kind === 'arrow' ? 'pierce' : KIND[attacker?.weapon] || 'slash';
+      const how = kind === 'arrow' ? 'pierce' : attacker?.creature ? (attacker.creature === 'farmer' ? 'slash' : 'blunt') : KIND[attacker?.weapon] || 'slash';   // 鍬は刃・本と重りは打つ
       if (guarded) {   // 盾で受けた
         playSample(d, 'hit_shield', { rate: jitter(0.06) * (how === 'blunt' ? 0.85 : 1), gain: how === 'blunt' ? 1 : 0.85 });
         return;
       }
-      const armored = target.weight !== 'light';   // 軽装は革と布、中装・重装は金属の鎧
+      const armored = !target.creature && target.weight !== 'light';   // 軽装は革と布、中装・重装は金属の鎧（クリーチャーはぼろの服）
       if (how === 'blunt') {
         playSample(d, 'hit_blunt', { rate: jitter(0.06), gain: 1 });
         if (armored) playSample(d, 'hit_metal', { rate: 0.7 * jitter(0.05), gain: 0.45 });
@@ -848,6 +869,7 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
 /** 試合の出来事に、効果音をつなぐ */
 export function wireSounds(sfx, { combat, match, hiding, me }) {
   combat.on('swing', ({ fighter, heavy, tech }) => sfx.swing(fighter, heavy, tech));
+  match.on('creatureDown', ({ victim }) => sfx.death(victim));   // クリーチャーが倒れた（2026-12-04）
   combat.on('hit', ({ attacker, target, guarded, kind }) => { if (kind === 'melee' || kind === 'arrow') sfx.hit(attacker, target, guarded, kind); });
   combat.on('strike', ({ fighter, hits, blocked }) => { if (!hits && blocked) sfx.strikeObstacle(fighter); });
   combat.on('guardBreak', ({ fighter }) => sfx.guardBreak(fighter));

@@ -47,6 +47,8 @@ export const CONFIG = {
   // ?room= が合言葉（無ければ 1）。今は同じ機械の、同じブラウザーのタブどうしだけでつながる（net/transport.js）
   net: params.get('net') === 'host' ? 'host' : params.get('net') === 'join' ? 'guest' : null,
   room: (params.get('room') || '1').slice(0, 24),
+  // クリーチャー（2026-12-04。game/creatures.js）：?creatures=0 で出さない（確かめ用。重さを比べる・英雄だけで試す）
+  creatures: params.get('creatures') !== '0',
 
   // 同じ種からは必ず同じ森ができる（将来のマルチプレイで全員が同じ地形を共有するため）
   seed: Number(params.get('seed')) || 20261031,

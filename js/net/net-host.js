@@ -99,7 +99,7 @@ export function createNetHost({ transport, fighters, match, combat, hiding = nul
     sendStart({ phaseDuration = null, mode = 'kodoku', map = 'forest', me }) {
       transport.send({
         type: 'start', phaseDuration, mode, map,
-        fighters: fighters.map((f) => ({
+        fighters: fighters.filter((f) => !f.creature).map((f) => ({   // クリーチャーの入れ物は子も同じ物を作る（game/creatures.js の addCreaturePool）ので送らない
           id: f.id, peer: f.remote ? f.peer : f === me ? transport.id : null,
           name: f === me ? (getName() || humanName(1)) : f.name,   // 親の名前は名乘で決めた名前（自分の画面では「汝」） char: f.char, bot: !!f.bot, human: !!f.human,
           loadout: { main: f.primary, side: f.sidearm, shield: f.shield },

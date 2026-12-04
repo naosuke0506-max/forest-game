@@ -69,8 +69,16 @@
     家具を変えたら、作業用の場所の `rndcheck.mjs` で前の版と比べる）。置き方は `house-builder.js` の「家具」。点いたままの灯り・テレビ・熾火・夜の窓の灯りは
     `js/world/house-life.js`（光の板と、カメラに近い 3 つだけ本物の光）。家の中の Poly Haven の模型は `PROP_INFO` の `inside`（近くだけ描く）。
     撮るときは作業用の場所の `intshot.js`（撮るカメラの近くで本物の光を選ぶよう、`interior.update` を差し替えている）
-- **クリーチャーとボス**（2026-12-04。まだ作っていない）：利用者の案と Claude の案は `docs/DESIGN.md` の「クリーチャーとボス（案）」。
+- **クリーチャーとボス**（2026-12-04）：利用者の案と Claude の案は `docs/DESIGN.md` の「クリーチャーとボス（案）」。
   模型は、利用者が ChatGPT で作った絵をそのまま Tripo に上げて作る（Tripo の指示文は要らない。利用者の指示）
+  - **クリーチャー①・村人の成れの果て**（2026-12-04。利用者が決めた：農民は鍬・教導師は本・奴隷は小さい子供で猫背・足に鎖の重り／見た目だけが違うことは無しにする／仕組みを先に作る）：
+    耕屍・誦屍・鎖童（名前・数・動きは Claude の案。`docs/DESIGN.md` の「クリーチャー①」）。記録は英雄と同じ形で `creature` が付き、`match.creatures` と
+    `match.bodies`（英雄＋クリーチャー）に入る。**戦いの計算・bot の目・捕捉・マルチの送る形は `bodies`、順位・報酬・観戦は `fighters`（英雄だけ）**。
+    出す・消す・刻ごとの数・狂信は `js/game/creatures.js`、考えは `js/game/creature-ai.js`、攻撃は `combat.js` の `creatureAttack`（claw）・`creatureChant`（chant）、
+    数は `data.js` の `CREATURES`・`CREATURE_WAVES`・`CREATURE_RULES`。入れ物は使い回す（`wake` が中身を全部入れ替える。入れ物そのものは同じ物）。
+    今は仮の見た目（天啓聖者の模型の色替え。`character-view.js` の `tint`・`size`。`match-session.js` の `syncCreatures`）。模型が届いたら差し替え、専用の動きを Blender で作る。
+    **クリーチャーを足すときは** `CREATURES`・`CREATURE_WAVES`・`creature-ai.js` の `fight`・`creatures.js` の `candidate`（出る所）・音・ふりがなに足す。
+    確かめは作業用の場所の `creaturetest.mjs`（計算だけ 31 項目）と `creatureshot.js`（本物のページ）。`?creatures=0` で出さない
 - 大廳の背景は時代ごとにランダムで替わる予定（今は中世の城だけ）。時代を足すときは、広間の形・小物（`hall-room.js`・`hall-props.js`）を時代ごとに作り、
   曲は `music.js` の `HALL_MUSIC` に足す（曲は 8 小節を切り出して継ぎ目なく繰り返す。切り方は `assets/music/CREDITS.md` の大廳の行。切り出しは `tools/music/cut_hall_loop.py`＝
   速さが少しずつ変わる曲でも、測った小節の頭から切る）。中世の大廳の曲は、2026-11-22 に利用者の指示で、時代の曲の中世（題の曲と同じ曲）のサビ後半 8 小節に替えた
