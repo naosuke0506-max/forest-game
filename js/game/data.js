@@ -736,6 +736,57 @@ export const MUTATIONS = {
   potion4: { name: '4號藥', tier: 4, era: 'medieval', creature: null, desc: '飲むと最も強いクリーチャーに変わる', planned: true },
 };
 
+/**
+ * クリーチャー（2026-12-04。利用者の指示：人の形から作る。1 体目は「消えた村人の成れの果て」の 3 種。
+ *   農民は鍬・教導師は本・奴隷は子供のように小さい体で猫背、足に鎖で重りを付けられている。色んな時代が混ざるが、見た目だけが違う物は作らない）。
+ *   戦い方の違い・名前・数は Claude の案（docs/DESIGN.md「クリーチャー」）。模型が届くまでは仮の見た目（読み込んだ英雄の体を黒ずませる。render/creature-look.js）
+ *   name：知らせ・圖鑑の名前、era：着ている物の時代、kind：圖鑑の分類（game/codex.js の CREATURE_KINDS）
+ *   hp・armor（受ける傷の倍率）・weight（重さ：ひるみ・足音）・size（体の大きさ。目の高さ・当たる高さ・仮の見た目）
+ *   speed：歩きの速さ（英雄の歩き 3 m/s に掛ける）、run：追う時はその何倍か（英雄の走り 4.5 m/s より遅い＝走れば逃げられる）
+ *   sight：目の届く距離（m。前の 120 度）、hear：耳の良さ（音が届く距離の倍率）、home：居場所のまわりを歩き回る広さ（m）、give：見失ってから諦めるまで（秒）
+ *   attack：攻撃（reach・arc・windup・recovery・damage・power・guardPierce は武器と同じ。cool：次の攻撃まで（秒）・clip：仮の見た目の動き）
+ */
+export const CREATURES = {
+  // 耕屍：鍬を持った農民の成れの果て（今の作業着）。遅いが、鍬の振り下ろしが重い。楯で受けると鍬で楯を引っ掛けられ、スタミナを大きく削られる（drain）。
+  // 2〜3 体で畑にいる（群れ group）
+  farmer: { name: '耕屍', era: '現代', kind: 'dead', hp: 70, armor: 1.0, weight: 'medium', size: 1.0, speed: 0.8, run: 1.35, sight: 32, hear: 1, home: 10, give: 8, group: [2, 3],
+    attack: { reach: 2.3, arc: 60, windup: 0.75, recovery: 0.75, damage: 24, power: 'h', guardPierce: 0.2, drain: 45, cool: 1.1, clip: 'heavy' } },
+  // 誦屍：本を持った教導師の成れの果て（近世の法衣）。相手から離れて本を読み（讀經）、まわりの仲間を「狂信」にする（速く・強く・ひるまない）。
+  // 近づかれると本で打って押し返す。讀經の途中で斬られると途切れる
+  preacher: { name: '誦屍', era: '近世', kind: 'dead', hp: 60, armor: 1.05, weight: 'light', size: 1.0, speed: 0.75, run: 1.3, sight: 38, hear: 1.25, home: 8, give: 10,
+    keep: [7, 13],   // 相手との間合い（m）：近いと下がり、遠いと寄る
+    chant: { time: 3.2, at: 0.8, radius: 14, zeal: 7, cool: 8, clip: 'cl_pray' },   // 讀經：at 秒から読み終わるまで、radius m の仲間に zeal 秒の狂信。cool 秒ごと
+    attack: { reach: 1.8, arc: 90, windup: 0.4, recovery: 0.5, damage: 9, power: 'l', cool: 1.4, push: 1.6, clip: 'a1' } },
+  // 鎖童：鎖で重りを付けられた奴隷の子の成れの果て（古代のぼろ）。小さく、背の高い草に隠れる。重りを引きずる音が遠くまで聞こえる（rattle m）。
+  // 歩くのは遅いが、近づくと跳びかかり（lunge m）、鎖の重りを振り回す（まわり全部に当たる）
+  thrall: { name: '鎖童', era: '古代', kind: 'dead', hp: 45, armor: 1.1, weight: 'heavy', size: 0.66, speed: 0.7, run: 1.3, sight: 26, hear: 1.4, home: 6, give: 12, rattle: 16,
+    attack: { reach: 2.4, arc: 360, windup: 0.6, recovery: 0.9, damage: 18, power: 'h', guardPierce: 0.1, cool: 1.6, lunge: 3.2, from: [2.6, 6.5], clip: 'a3' } },
+};
+/** クリーチャーの種類の並び（出す順・圖鑑の順） */
+export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall'];
+/**
+ * 刻ごとに森にいるクリーチャーの数（Claude の案）。第 1 刻（朝）から順に。最後の行より後の刻は、最後の行のまま
+ * 倒されると、CREATURE_RULES.respawn 秒の後に、誰にも見られていない所へまた出る
+ */
+export const CREATURE_WAVES = [
+  { farmer: 3, preacher: 0, thrall: 1 },   // 第 1 刻（朝）
+  { farmer: 4, preacher: 1, thrall: 2 },   // 第 2 刻（昼）
+  { farmer: 5, preacher: 1, thrall: 2 },   // 第 3 刻（昼）
+  { farmer: 5, preacher: 2, thrall: 3 },   // 第 4 刻（夕日）
+  { farmer: 6, preacher: 2, thrall: 4 },   // 第 5 刻（夜）から
+];
+/**
+ * クリーチャーの決まり（Claude の案）
+ *   far：英雄からこの距離（m）より遠い所に出す。unseen：見通しがさえぎられていれば、この距離でもよい
+ *   respawn：倒されてから次が出るまで（秒）、gap：続けて出す間（秒）、corpse：倒れた体が残る時間（秒。最後の sink 秒で地面へ沈む）
+ *   cull：カメラからこの距離（m）より遠いクリーチャーは描かない（iPad の重さ）、doze：英雄の誰からもこの距離（m）より遠いと、考えるのを間引く
+ *   botEngage：bot がクリーチャーと戦う近さ（m。より遠いクリーチャーは、攻めてこない限り相手にしない）
+ *   zealSpeed・zealAttack：狂信（誦屍の讀經）の間の速さと攻めの倍率。ひるまないのは game/combat.js の steady
+ *   mindHz：考える回数（1 秒に）。doze より遠いと、この 1/4
+ */
+export const CREATURE_RULES = { far: 34, unseen: 20, respawn: 25, gap: 2.5, corpse: 9, sink: 1.5, cull: 75, doze: 80, botEngage: 9,
+  zealSpeed: 1.3, zealAttack: 1.3, mindHz: 6 };
+
 /** ポイント */
 export const POINTS = {
   phaseSurvive: [50, 75, 100, 150, 200], // フェーズを生き残るたび（フェーズの番号ごと。第 6 刻からは最後の値）

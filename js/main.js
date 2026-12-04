@@ -351,6 +351,8 @@ async function boot() {
       villageMaterials: village?.materials || null,   // 村の質感（嵐の大矢の大きな穴を描かない。world/arrow-holes.js）
       doors: village?.doors || null,   // 家の扉（開け閉めできる。world/doors.js）
       church: village?.landmarks?.church || null,   // 教会の隠し扉の石板と梯子（world/church.js）
+      plan,   // 村の配置（クリーチャーの出る所：畑・家・教会・広場。world/villages.js）
+      creatures: CONFIG.creatures,
       debug: CONFIG.debug,
       tutorial: loadout?.tutorial || null,   // 教練（大廳の「教練」から。game/tutorial.js）
       // フェーズの長さ：URL の ?phase= があればそれ、無ければ設定画面の「テスト用」。教練では時間で刻が進まない

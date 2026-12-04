@@ -1,0 +1,222 @@
+// クリーチャーの考え（2026-12-04。計算だけ。PlayCanvas に依存しない）
+//   うろつく（住みかのまわり）→ 気づく（目＝game/senses.js の canSee・耳＝hear。見える距離と耳の良さは data.js の CREATURES）→
+//   追う → 届けば攻める（game/combat.js の creatureAttack・creatureChant）→ 見失うと最後に分かった所へ → 諦めて住みかへ帰る
+//   狙うのは英雄だけ（クリーチャー同士は争わない）。攻められたら、攻めた英雄に気づく（alert）
+//   3 種の違い（利用者の指示「見た目だけが違うことは無しにする」。動きは Claude の案）：
+//     耕屍：遅いが、まっすぐ寄って鍬を振り下ろす。楯で受けるとスタミナを大きく削られる（combat.js の drain）
+//     誦屍：近寄らず、相手から keep の間合いを保って讀經（まわりの仲間が狂信になる）。近づかれると本で打って押し返し、下がる
+//     鎖童：小さく静かに寄り（ただし鎖の音は遠くまで聞こえる）、from の間合いから跳びかかって、鎖の重りを振り回す（まわり全部に当たる）
+//   考えるのは 1 秒に CREATURE_RULES.mindHz 回。英雄の誰からも doze m より遠いと、考えるのを間引き、立ち止まる
+import { CREATURES, CREATURE_RULES as R } from './data.js';
+import { moveFighter } from './movement.js';
+
+const DEG = Math.PI / 180;
+const wrap = (a) => ((a + 540) % 360) - 180;
+const yawTo = (f, x, z) => Math.atan2(-(x - f.x), -(z - f.z)) / DEG;
+const TURN = 200;          // 向きを変える速さ（度/秒）
+const TRACK = 1.5;         // 見失ってからも、この秒の間は居場所が分かる
+const LOOK = 3;            // 最後に分かった所に着いてから、見回す秒
+const SCRIPTED = new Set(['assassinated', 'dragged']);   // 試合の計算が体を動かしている間は、動かさない
+
+/**
+ * @param {object} o
+ * @param {object} o.match 試合（fighters＝狙う英雄・creatures）
+ * @param {object} o.combat 戦いの計算（creatureAttack・creatureChant）
+ * @param {object} [o.senses] 目と耳（game/senses.js）
+ * @param {object} o.world 動く所（game/movement.js の world と同じ：obstacles・groundAt・heightAt・water・areaRadius・cave）
+ * @param {{next: () => number}} o.rng
+ * @param {object} [o.doors] 家の扉（world/doors.js）。追っている間に扉の前で詰まったら開ける
+ */
+export function createCreatureMinds({ match, combat, senses = null, world, rng, doors = null }) {
+  const between = (a, b) => a + rng.next() * (b - a);
+
+  function mindOf(c) {
+    // _ で始まる物は、この iPad だけの覚え（マルチの子へ送らない）。出直すと消える（game/creatures.js の wake）
+    return (c._mind ||= {
+      think: rng.next() / R.mindHz, target: null, seen: false, trackT: 0, last: null, give: 0, lookT: 0,
+      goal: null, pause: between(0.5, 3), cool: between(0.4, 1.2), chantCool: between(1.5, 4),
+      stuckT: 0, sx: c.x, sz: c.z, side: 0, sideT: 0, far: false, input: { forward: 0, strafe: 0, run: false, yaw: c.yaw },
+    });
+  }
+
+  /** 目と耳 */
+  function perceive(c, m, T) {
+    let best = null, bd = Infinity, near = Infinity;
+    for (const h of match.fighters) {
+      if (!h.alive) continue;
+      const d = Math.hypot(h.x - c.x, h.z - c.z);
+      near = Math.min(near, d);
+      if (h.hidden || d > T.sight || d >= bd) continue;
+      if (senses ? senses.canSee(c, h) : true) { bd = d; best = h; }
+    }
+    m.far = near > R.doze;
+    // 追っている相手が見えているうちは、ほかの英雄の方がずっと近くない限り、乗り換えない
+    if (best && m.target && m.target !== best && m.seen && m.target.alive && !m.target.hidden
+      && Math.hypot(m.target.x - c.x, m.target.z - c.z) < bd + 3 && senses?.canSee(c, m.target)) best = m.target;
+    if (best) {
+      m.target = best; m.seen = true; m.trackT = TRACK; m.give = T.give;
+      m.last = { x: best.x, z: best.z };
+      c.mood = 'chase';
+      return;
+    }
+    m.seen = false;
+    if (!senses) return;
+    for (const n of senses.hear(c, match.fighters)) {
+      if (n.f.creature || !n.f.alive) continue;
+      // 聞こえた：その所へ行く（追っている相手を見失った後なら、新しい音の方へ）
+      if (c.mood === 'chase' && m.trackT > 0) break;
+      m.last = { x: n.x, z: n.z };
+      m.give = Math.max(m.give, T.give * 0.6);
+      m.lookT = 0;
+      if (c.mood !== 'chase') c.mood = 'search';
+      break;
+    }
+  }
+
+  /** 考える（1 秒に mindHz 回） */
+  function decide(c, m, T, dt) {
+    perceive(c, m, T);
+    const t = m.target;
+    if (t && (!t.alive || t.hidden)) { m.target = null; m.seen = false; m.trackT = 0; }   // 倒れた・隠れた：最後に分かった所を探して諦める
+    if (c.mood === 'chase' && !m.seen) {
+      if (m.target && m.trackT > 0) m.last = { x: m.target.x, z: m.target.z };   // 見失ってすぐは、まだ居場所が分かる
+      else { c.mood = 'search'; m.lookT = 0; }
+    }
+    if (c.mood === 'search') {
+      m.give -= dt;
+      if (m.give <= 0 || !m.last) { c.mood = 'return'; m.target = null; }
+    }
+    if (c.mood === 'return' && c.home && Math.hypot(c.home.x - c.x, c.home.z - c.z) < 2) { c.mood = 'idle'; m.goal = null; m.pause = between(1, 4); }
+    c.prey = c.mood === 'chase' ? m.target : null;
+  }
+
+  /** 行きたい所へ向いて進む入力（詰まったら横へ） */
+  function steer(c, m, x, z, forward = 1) {
+    let want = yawTo(c, x, z);
+    if (m.sideT > 0) want += m.side * 70;   // 詰まった：斜め横へ逃げる
+    m.input.yaw = want;
+    m.input.forward = forward;
+    m.input.strafe = 0;
+  }
+
+  /** 攻める・讀經する（種類ごと）。返り値：その場に止まるか */
+  function fight(c, m, T, t, d, facing) {
+    const A = T.attack;
+    if (c.creature === 'preacher') {
+      if (d < A.reach + 0.3) {   // 近づかれた：本で打って押し返す（もうすぐ打てるなら、下がらずに構える）
+        if (m.cool <= 0 && facing < 40) { if (combat.creatureAttack(c, A)) m.cool = A.cool + A.windup + A.recovery; return true; }
+        if (m.cool < 0.8) return true;
+      }
+      if (d < T.keep[0]) { m.input.yaw = yawTo(c, t.x, t.z); m.input.forward = -0.8; return false; }   // 下がる（相手の方を向いたまま、後ろへ）
+      if (d > T.keep[1] || !m.seen) return null;   // 遠い・見えない：寄る
+      if (m.chantCool <= 0 && combat.creatureChant(c, T.chant)) m.chantCool = T.chant.cool + T.chant.time;   // 間合いにいる：讀經
+      return true;
+    }
+    if (c.creature === 'thrall') {
+      const [lo, hi] = A.from;
+      if (m.cool <= 0 && m.seen && facing < 15 && d >= lo && d <= hi) {   // 跳びかかる（届く分だけ）
+        if (combat.creatureAttack(c, { ...A, lunge: Math.max(0, Math.min(A.lunge, d - 1.1)) })) m.cool = A.cool + A.windup + A.recovery;
+        return true;
+      }
+      if (m.cool <= 0 && d < lo) {   // 近い：その場で重りを振り回す（まわり全部）
+        if (combat.creatureAttack(c, { ...A, lunge: 0 })) m.cool = A.cool + A.windup + A.recovery;
+        return true;
+      }
+      return d < lo * 0.6 ? true : null;
+    }
+    // 耕屍：まっすぐ寄って、届いたら振り下ろす
+    if (d <= A.reach * 0.85) {
+      if (m.cool <= 0 && facing < 25 && combat.creatureAttack(c, A)) m.cool = A.cool + A.windup + A.recovery;
+      return true;
+    }
+    return null;
+  }
+
+  /** 1 体分、毎フレーム */
+  function step(c, dt) {
+    const T = CREATURES[c.creature], m = mindOf(c);
+    m.cool -= dt; m.chantCool -= dt; m.trackT -= dt; m.sideT -= dt;
+    if ((m.think -= dt) <= 0) {
+      const every = (1 / R.mindHz) * (m.far ? 4 : 1);
+      decide(c, m, T, every);
+      m.think = every;
+    }
+    const busy = !!c.action || c.stun > 0 || c.pinned > 0 || c.helpless > 0 || c.paralyzed > 0;
+    if (SCRIPTED.has(c.action?.kind)) return 0;
+    m.input.forward = 0; m.input.strafe = 0;
+    m.input.yaw = c.yaw;
+    let pace = 0.55;   // 歩く速さの倍率（うろつく）
+    if (!busy && !(m.far && c.mood === 'idle')) {
+      const t = m.target;
+      if (c.mood === 'chase' && t) {
+        const d = Math.hypot(t.x - c.x, t.z - c.z);
+        const facing = Math.abs(wrap(yawTo(c, t.x, t.z) - c.yaw));
+        const r = fight(c, m, T, t, d, facing);
+        if (r === null) steer(c, m, m.last?.x ?? t.x, m.last?.z ?? t.z);
+        else if (r === true) m.input.yaw = yawTo(c, t.x, t.z);
+        pace = T.run;
+      } else if (c.mood === 'search' && m.last) {
+        if (Math.hypot(m.last.x - c.x, m.last.z - c.z) > 1.5) { steer(c, m, m.last.x, m.last.z); pace = 0.9; }
+        else {   // 着いた：見回す
+          m.lookT += dt;
+          m.input.yaw = c.yaw + 60 * Math.sin(m.lookT * 1.7);
+          if (m.lookT > LOOK) { c.mood = 'return'; m.target = null; }
+        }
+      } else if (c.mood === 'return' && c.home) {
+        steer(c, m, c.home.x, c.home.z); pace = 0.75;
+      } else if (c.home) {
+        // うろつく：住みかのまわりの所へゆっくり歩き、着いたら少し立ち止まる
+        if (m.pause > 0) m.pause -= dt;
+        else {
+          if (!m.goal) { const a = rng.next() * Math.PI * 2, r = Math.sqrt(rng.next()) * c.home.r; m.goal = { x: c.home.x + Math.cos(a) * r, z: c.home.z + Math.sin(a) * r }; }
+          if (Math.hypot(m.goal.x - c.x, m.goal.z - c.z) < 0.8) { m.goal = null; m.pause = between(2, 6); }
+          else steer(c, m, m.goal.x, m.goal.z);
+        }
+      }
+    }
+    c.stats.speed = T.speed * pace * (c.zeal > 0 ? R.zealSpeed : 1);
+    // 水：深い所へは入らない（岸で止まる）
+    if (m.input.forward && world.water) {
+      const a = m.input.yaw * DEG, ax = c.x - Math.sin(a) * 1.2 * Math.sign(m.input.forward), az = c.z - Math.cos(a) * 1.2 * Math.sign(m.input.forward);
+      const w = world.water(ax, az);
+      if (w && w.depth > 0.45 && (c.y ?? -Infinity) <= w.surface + 0.05) { m.input.forward = 0; if (c.mood === 'idle') { m.goal = null; m.pause = between(1, 3); } }
+    }
+    // 向きはなめらかに
+    const dy = wrap(m.input.yaw - c.yaw);
+    const turned = { forward: m.input.forward, strafe: m.input.strafe, run: false, yaw: c.yaw + Math.sign(dy) * Math.min(Math.abs(dy), TURN * (c.zeal > 0 ? 1.4 : 1) * dt) };
+    const x0 = c.x, z0 = c.z;
+    const mag = moveFighter(c, turned, dt, world);
+    c.gait = mag > 0.05 ? 'walk' : 'still';   // 足音（鎖童の鎖は game/senses.js の rattle）
+    // 詰まった：1 秒進もうとして 0.3 m も動けない時は、斜め横へ逃げる。扉の前なら開ける（追っている・探している間）
+    if (mag > 0.05 && !busy) {
+      m.stuckT += dt;
+      if (m.stuckT >= 1) {
+        if (Math.hypot(c.x - m.sx, c.z - m.sz) < 0.3) {
+          m.side = rng.next() < 0.5 ? -1 : 1; m.sideT = 0.9;
+          if (doors && c.mood !== 'idle') { const dr = doors.nearest(c.x, c.z, c.y ?? null, 2.2); if (dr && !dr.open) doors.toggle(dr, c, match.bodies); }
+          if (c.mood === 'idle') { m.goal = null; m.pause = between(1, 3); }
+        }
+        m.stuckT = 0; m.sx = c.x; m.sz = c.z;
+      }
+    } else { m.stuckT = 0; m.sx = c.x; m.sz = c.z; }
+    c.moving = Math.hypot(c.x - x0, c.z - z0) > 1e-4 ? mag : 0;
+    return c.moving;
+  }
+
+  return {
+    /** 毎フレーム（親か、一人の試合）：出ているクリーチャー全部。返り値なし（脚の動きは c.moving） */
+    update(dt) {
+      for (const c of match.creatures) { if (c.alive) step(c, dt); else c.moving = 0; }
+    },
+    /** 攻められた：攻めた英雄に気づいて追う */
+    alert(c, by) {
+      if (!c.alive || !by || by.creature || !by.alive) return;
+      const m = mindOf(c);
+      m.target = by; m.trackT = TRACK; m.give = CREATURES[c.creature].give;
+      m.last = { x: by.x, z: by.z };
+      c.mood = 'chase'; c.prey = by;
+    },
+    /** 計算の試験用 */
+    mindOf,
+  };
+}

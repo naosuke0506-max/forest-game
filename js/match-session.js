@@ -44,6 +44,9 @@ import { createLockOn } from './game/lockon.js';
 import { createPadHud } from './ui/pad-hud.js';
 import { createNetHost } from './net/net-host.js';
 import { createNetGuest } from './net/net-guest.js';
+import { addCreaturePool, createCreatureDirector, CREATURE_TINT } from './game/creatures.js';
+import { createCreatureMinds } from './game/creature-ai.js';
+import { CREATURES, CREATURE_RULES } from './game/data.js';
 
 const PLAYER_COLOR = '#ffd75e';
 const BOT_COLORS = ['#e0574a', '#5aa6e0', '#7cc070'];
@@ -75,7 +78,7 @@ export function planRoster(myChar, count = 3, exclude = []) {
  *   net：マルチ（2026-12-03。net/）。{ role: 'host', transport } ＝親（試合を計算する。roster の peer のある人は、ほかの人の iPad が動かす）・
  *        { role: 'guest', transport, start } ＝子（試合の計算はせず、親から届く様子を写す。start：親が決めた顔ぶれと出る場所）
  */
-export async function startPracticeMatch({ app, config, terrain, obstacles, player, myChar, loadout = null, timeOfDay = null, zones = null, buildings = [], trees = [], groundAt = null, insideHouse = null, hides = [], covers = [], furniture = null, sight = null, debug = false, phaseDuration = null, houses = [], tutorial = null, doors = null, church = null, roster = null, staged = false, trunks = [], villageMaterials = null, net = null }) {
+export async function startPracticeMatch({ app, config, terrain, obstacles, player, myChar, loadout = null, timeOfDay = null, zones = null, buildings = [], trees = [], groundAt = null, insideHouse = null, hides = [], covers = [], furniture = null, sight = null, debug = false, phaseDuration = null, houses = [], tutorial = null, doors = null, church = null, roster = null, staged = false, trunks = [], villageMaterials = null, net = null, plan = null, creatures: creaturesOn = true }) {
   const rng = createRandom(config.seed + 9000);
 
   // マルチ（2026-12-03）：親（host）は試合を計算し、ほかの人の体を、その人の iPad から届く操作で動かす。子（guest）は計算せず、親の様子を写す
@@ -113,6 +116,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     me = fighters[0];
   }
   const match = createMatch({ fighters, rng, phaseDuration });
+  // クリーチャー（2026-12-04。game/creatures.js）：教練には出さない。入れ物は親と子で同じ物を作る（子は親の様子を写すだけ）
+  if (creaturesOn && !lesson) addCreaturePool(match);
 
   // 出現する場所：最初の範囲の中で、互いに 80m 以上離れ、木や岩から離れた所（子は、親が決めた場所）
   const spots = [];
@@ -169,10 +174,11 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     for (const f of foeFighters) if (!f.hidden) f.y = (groundAt || ((x, z) => terrain.heightAt(x, z)))(f.x, f.z, f.y ?? null);
   }
   const bots = (isGuest ? [] : fighters.filter((f) => !f.isPlayer && !f.remote)).map((f, i) => (lesson ? createTutorBot(f, lesson.bots[i].role, me)
-    : createBot(f, createRandom(config.seed + 100 + i), fighters)));
+    : createBot(f, createRandom(config.seed + 100 + i), match.bodies)));   // bot の目と耳はクリーチャーも数える（近いものとだけ戦う。game/bot.js の wantsFight）
   const botOf = new Map(bots.map((b) => [b.fighter, b]));
   combat.on('swing', ({ fighter }) => senses.noise(fighter, 'swing'));
-  combat.on('hit', ({ attacker, target }) => { senses.noise(attacker, 'hit', target); botOf.get(target)?.alert(attacker); });
+  let creatureMinds = null;   // クリーチャーの考え（下で作る）
+  combat.on('hit', ({ attacker, target }) => { senses.noise(attacker, 'hit', target); botOf.get(target)?.alert(attacker); if (target.creature) creatureMinds?.alert(target, attacker); });
   combat.on('dodge', ({ fighter }) => senses.noise(fighter, 'dodge'));
   // 楯押：傷は無いが、押された人は押した人に気づく
   combat.on('shieldPushed', ({ attacker, target }) => { senses.noise(attacker, 'hit', target); botOf.get(target)?.alert(attacker); });
@@ -182,8 +188,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   // マルチ（2026-12-03。net/）：親は子へ顔ぶれと出る場所をすぐ送る（子が模型の読み込みを、親と同じ頃に始められるように）。
   // 子は、親が選ばせる刻の報酬を親へ送る（選ぶのは親の計算）
   const netNote = (t) => hud?.addFeed(t);
-  const netHost = isHost ? createNetHost({ transport: net.transport, fighters, match, combat, hiding, cover, spots: hides, onNote: netNote }) : null;
-  const netGuest = isGuest ? createNetGuest({ transport: net.transport, fighters, me, match, combat, hiding, cover, doors, spots: hides, onNote: netNote }) : null;
+  // クリーチャーも送る・受ける（match.bodies。出ていない入れ物は alive: false・dormant: true のまま送る）
+  const netHost = isHost ? createNetHost({ transport: net.transport, fighters: match.bodies, match, combat, hiding, cover, spots: hides, onNote: netNote }) : null;
+  const netGuest = isGuest ? createNetGuest({ transport: net.transport, fighters: match.bodies, me, match, combat, hiding, cover, doors, spots: hides, onNote: netNote }) : null;
   netHost?.sendStart({ phaseDuration, mode: loadout?.mode, map: loadout?.map, me });
   if (isGuest) match.chooseReward = (f, i) => { if (f === me) netGuest.chooseReward(i); };
 
@@ -192,7 +199,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const models = new Map();
   // 武器の模型：みんなの武器（持替の武器も）と楯
   const weaponsLoaded = loadWeaponModels(app, fighters.flatMap((f) => [f.primary, ...(f.sidearm ? [f.sidearm] : []), ...(f.shield ? ['shield'] : []), ...(f.left === 'miracle' ? ['talisman'] : [])]));
-  const charIds = [...new Set(fighters.map((f) => CHARACTERS[f.char].model))];
+  // クリーチャーの仮の見た目は、天啓聖者の模型の色を変えて使う（模型が届くまで。render/character-view.js の tint）
+  const CREATURE_MODEL = 'cleric';
+  const charIds = [...new Set([...fighters.map((f) => CHARACTERS[f.char].model), ...(match.creatures.length ? [CREATURE_MODEL] : [])])];
   await Promise.all([weaponsLoaded, ...charIds.map((id) =>
     loadCharacterModel(app, id).then((m) => models.set(id, m)).catch((err) => {
       console.warn(err);
@@ -768,6 +777,31 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     assassinTarget: (f) => combat.assassinTarget(f),
     /** 隠れる・出る（動きをしてから。game/hide-acts.js） */
     hideIn: (f, spot) => combat.hideIn(f, spot), hideOut: (f) => combat.hideOut(f) };
+
+  // クリーチャー（2026-12-04。game/creatures.js・game/creature-ai.js）：出す・消す・考えるのは親か一人の試合だけ（子は親の様子を写す）
+  const creatureDirector = match.creatures.length && !isGuest ? createCreatureDirector({ match, rng: createRandom(config.seed + 7000), plan, obstacles, zones,
+    insideHouse, heightAt: terrain.heightAt, groundAt, sight }) : null;
+  if (creatureDirector) creatureMinds = createCreatureMinds({ match, combat, senses, world, rng: createRandom(config.seed + 7100), doors });
+  // 見た目：出ている間（倒れた体が消えるまで）だけ作り、消えたら片付ける。カメラから CREATURE_RULES.cull m より遠いものは描かない（iPad の重さ）
+  const creatureModel = models.get(CREATURE_MODEL);
+  const camPos = new pc.Vec3();
+  function syncCreatures(dt) {
+    if (!match.creatures.length) return;
+    camPos.copy(player.camera.getPosition());
+    for (const c of match.creatures) {
+      let v = views.get(c);
+      const want = begun && !c.dormant;
+      if (want && !v) {
+        v = creatureModel ? createCharacterView(app, c, terrain, { ...creatureModel, cape: null, tint: CREATURE_TINT[c.creature], size: CREATURES[c.creature].size })
+          : createFighterView(app, c, terrain);
+        views.set(c, v);
+      } else if (!want && v) { v.destroy?.(); views.delete(c); continue; }
+      if (!v) continue;
+      const near = Math.hypot(c.x - camPos.x, c.z - camPos.z) < CREATURE_RULES.cull;
+      v.setVisible(near);
+      if (near) v.update(dt, c.moving || 0);
+    }
+  }
   match.on('eliminated', ({ victim }) => { hiding.drop(victim); cover.drop(victim); });
   hiding.on('hide', ({ fighter }) => cover.drop(fighter));
   // 壁裏隠れ：一人称のまま（体の見え方は refreshMyView が毎フレーム合わせる）
@@ -835,6 +869,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     fighters,
     combat,
     bots,
+    /** クリーチャー（確かめ用。game/creatures.js の入れ物・出す仕組み） */
+    creatures: match.creatures,
+    creatureDirector,
     me,
     /** 棺桶から出た：試合を始める（staged のとき。相手の体を出し、始まりの知らせを出す） */
     begin() {
@@ -896,7 +933,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       if (lockPressed && lockFree) {
         if (lock) releaseLock('manual');
         else {
-          const t = lockon.pick(me, fighters, player.viewYaw);
+          const t = lockon.pick(me, match.bodies, player.viewYaw);   // クリーチャーも捕まえられる
           if (t) { lock = { target: t, lostFor: 0, seen: true }; lockCheck = 0; sfx.lock?.(true); hud.addFeed(`${t.name}を捕捉した`); }
           else hud.addFeed('捕捉できる敵がいない（近くに、直接見える敵がいない）');
         }
@@ -910,7 +947,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       }
       player.lockAim = lock ? lockon.aimAt(lock.target) : null;
       // ボタン：捕まえられる相手がいない間は暗く（1 秒に 4 回調べる）
-      if (!lock && lockFree && (lockFind -= dt) <= 0) { lockFind = 0.25; lockReady = !!lockon.pick(me, fighters, player.viewYaw); }
+      if (!lock && lockFree && (lockFind -= dt) <= 0) { lockFind = 0.25; lockReady = !!lockon.pick(me, match.bodies, player.viewYaw); }
       lockBtn.hidden = !lockFree;
       showLock();
       // 角燈：灯す・外す（いつでも。隠れている間は灯せない）
@@ -1090,6 +1127,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         }
         views.get(f).update(dt, f.moving || 0);
       }
+      // クリーチャー：出す・消す・考えて動く（時間が止まっている間・子が棺桶から出るのを待つ間は止まる）。見た目は子でも作る
+      if (creatureDirector && running) { creatureDirector.update(dt); creatureMinds.update(dt); }
+      syncCreatures(dt);
       for (const b of bots) {
         const moving = running ? b.update(dt, world) : 0;
         b.fighter.moving = moving;   // マルチの子へ送る（子の画面で脚を動かす）
@@ -1108,7 +1148,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       }
       if (!frozenTime && !isGuest && !hold) combat.update(dt);
       if (!frozenTime && !isGuest && !hold) senses.update(dt);
-      if (!frozenTime) sfx.update(dt, fighters);   // 時間が止まっている間は、見聞きも息遣いも止まる
+      if (!frozenTime) sfx.update(dt, match.bodies);   // 時間が止まっている間は、見聞きも息遣いも止まる（クリーチャーの足音・鎖・讀經も）
       viewModel.paused = frozenTime;
       furniture?.update(dt, fighters, frozenTime);   // タンスの扉・ベッドの掛け布（隠れる・探す動きに合わせて）
       // 回避・暗殺の飛びかかり・押されて下がる（重い被弾・よろめき）は試合の計算が体を動かすので、その位置をプレイヤーの操作へ戻す

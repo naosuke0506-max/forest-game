@@ -3,7 +3,7 @@
 // 模型は tools/characters/build_character.py で作る（assets/characters/<名前>.glb と、動きの長さ・速さの .json）。
 // 戦闘の計算（game/combat.js）の状態を見て、どの動きを流すかを決めるだけ
 import * as pc from 'playcanvas';
-import { WEAPONS, DODGE, STANCE_TIME, TECHNIQUES, ASSASSIN, ULT_POSE, ULT_BURST, ULT_SPECS, HIDE_ACTS, SLOPE, MIRACLES, REVIVE_TIME, LADDER } from '../game/data.js';
+import { WEAPONS, DODGE, STANCE_TIME, TECHNIQUES, ASSASSIN, ULT_POSE, ULT_BURST, ULT_SPECS, HIDE_ACTS, SLOPE, MIRACLES, REVIVE_TIME, LADDER, CREATURE_RULES } from '../game/data.js';
 import { attackStats } from '../game/combat.js';
 import { techSetOf } from '../game/techniques.js';
 import { stanceShape } from '../game/stance.js';
@@ -45,8 +45,13 @@ const fpAxis = new pc.Vec3();
 const RUN_FROM = 1.6;   // これより速いと走りの動き（m/秒）
 const BLEND = 0.15;     // 動きを切り替えるときに混ぜる時間（秒）
 
-export function createCharacterView(app, fighter, terrain, { asset, meta, cape = null }) {
+/**
+ * @param {object} opt asset・meta・cape：模型（loadCharacterModel）。
+ *   tint：材質の色に掛ける色 [r, g, b]（クリーチャーの仮の見た目。2026-12-04）、size：体の大きさの倍率（鎖童は小さい）
+ */
+export function createCharacterView(app, fighter, terrain, { asset, meta, cape = null, tint = null, size = 1 }) {
   const root = new pc.Entity(`fighter-${fighter.id}`);
+  if (size !== 1) root.setLocalScale(size, size, size);
   const body = asset.resource.instantiateRenderEntity({ castShadows: true, receiveShadows: true });
   body.setLocalScale(meta.scale, meta.scale, meta.scale);
   body.setLocalEulerAngles(0, 180, 0);   // 模型は +Z を向いて作られているので、ゲームの前（-Z）へ回す
@@ -61,6 +66,8 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       const m = mi.material.clone();
       m.emissive = new pc.Color(0.6, 0.06, 0.03);
       m.emissiveIntensity = 0;
+      // クリーチャーの仮の見た目（模型が届くまで、英雄の模型の色を変えて使う）：くすんだ色にし、鎧の光りを抑える
+      if (tint) { m.diffuse = new pc.Color(...tint); m.gloss *= 0.45; if (m.useMetalness) { m.metalnessMap = null; m.metalness = 0.05; } }
       m.update();
       mi.material = m;
       materials.push(m);
@@ -90,6 +97,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     leftHolder?.destroy();
     leftHolder = null;
     shownWeapon = id;
+    if (!id) { weaponHolder = null; shownModel = null; return; }   // 武器の無い体（クリーチャーの仮の見た目）
     const model = createWeaponModel(id);
     shownModel = model;
     if (WEAPONS[id].kind === 'bow') {
@@ -707,7 +715,9 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       if (hid) { root.setPosition(hid.outX, groundY, hid.outZ); root.setEulerAngles(0, hid.yaw, 0); }
       else {
         // lift：跳ぶ・浮く・打ち上げられる見た目の高さ（必殺技。当たり判定は地面のまま。game/ult-moves.js・combat.js）
-        root.setPosition(fighter.x - knock.x - (cv ? cv.nx * 0.14 : 0), groundY + swimLift + (fighter.lift || 0), fighter.z - knock.z - (cv ? cv.nz * 0.14 : 0));
+        // クリーチャーの倒れた体：消える前の CREATURE_RULES.sink 秒で、地面へ沈む
+        const sink = fighter.creature && !fighter.alive ? Math.max(0, (fighter.downT || 0) - (CREATURE_RULES.corpse - CREATURE_RULES.sink)) / CREATURE_RULES.sink * 0.9 : 0;
+        root.setPosition(fighter.x - knock.x - (cv ? cv.nx * 0.14 : 0), groundY + swimLift + (fighter.lift || 0) - sink, fighter.z - knock.z - (cv ? cv.nz * 0.14 : 0));
         if (Math.abs(leanF) > 0.05 || Math.abs(leanS) > 0.05) {
           // 前のめり＝横の軸（X）まわりに負の向き、右へ傾く＝前後の軸（Z）まわりに負の向き
           root.setRotation(qRoot.mul2(qYaw.setFromEulerAngles(0, fighter.yaw, 0), qLean.setFromEulerAngles(-leanF, 0, -leanS)));
@@ -905,7 +915,14 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       }
       if (a && a !== lastAction) {
         lastAction = a;
-        if (a.kind === 'attack' && a.tech) {
+        if (a.kind === 'claw') {
+          // クリーチャーの攻撃（game/creatures.js）：振りかぶりと戻りの長さに合わせて流す
+          const M = a.move;
+          if (has(M.clip)) restart(M.clip, clip(M.clip).duration / (M.windup + M.recovery));
+        } else if (a.kind === 'chant') {
+          // 誦屍の讀經：読み終わるまでの長さに合わせて流す
+          if (has(a.clip)) restart(a.clip, clip(a.clip).duration / a.time);
+        } else if (a.kind === 'attack' && a.tech) {
           // 技（片手劍・長劍・鎚矛・戰鎚・長柄鎚・短劍）：動きを作った速さのまま流す（data.js の TECHNIQUES の time が動きの長さ）
           const name = a.tech.clip;
           if (has(name)) restart(name, clip(name).duration / a.tech.time);
