@@ -101,7 +101,8 @@ export function createNetHost({ transport, fighters, match, combat, hiding = nul
         type: 'start', phaseDuration, mode, map,
         fighters: fighters.filter((f) => !f.creature).map((f) => ({   // クリーチャーの入れ物は子も同じ物を作る（game/creatures.js の addCreaturePool）ので送らない
           id: f.id, peer: f.remote ? f.peer : f === me ? transport.id : null,
-          name: f === me ? (getName() || humanName(1)) : f.name,   // 親の名前は名乘で決めた名前（自分の画面では「汝」） char: f.char, bot: !!f.bot, human: !!f.human,
+          name: f === me ? (getName() || humanName(1)) : f.name,   // 親の名前は名乘で決めた名前（自分の画面では「汝」）
+          char: f.char, bot: !!f.bot, human: !!f.human,   // 2026-12-04：前の版でこの行が上の注釈の中に入り、子が英雄を作れず試合に入れなかった
           loadout: { main: f.primary, side: f.sidearm, shield: f.shield },
           x: f.x, z: f.z, yaw: f.yaw,
         })),
