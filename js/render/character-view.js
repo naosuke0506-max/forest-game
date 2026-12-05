@@ -400,7 +400,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       let upperOf = null;
       if (canRun && hasSprint && (fighter.sprinting || vel > (gait === 'sprint' ? 5.6 : 6.3))) { name = 'sprint'; gait = 'sprint'; upperOf = 'run'; }
       else if (canRun && hasJog && vel > (gait === 'jog' || gait === 'sprint' ? 3.4 : 3.8)) { name = 'jog'; gait = 'jog'; upperOf = 'run'; }
-      else if (canRun && vel > RUN_FROM) { name = loco('run'); gait = 'run'; }
+      else if (canRun && vel > RUN_FROM && has(loco('run'))) { name = loco('run'); gait = 'run'; }   // 走りの無い模型（耕屍）は、歩きを速く流す
       else { name = loco('walk'); gait = 'walk'; }
       twist = ang; legsNow = 'walk';
       // 両手で持つ武器（戰鎚・長柄鎚）：走り・全速力の脚に、その武器の走りの上半身（両手で持つ腕）を重ねる
@@ -893,7 +893,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
         if (a !== lastAction || a.phase !== lastPhase) {
           lastAction = a; lastPhase = a.phase;
           const M = a.move;
-          if (a.phase === 'approach') play('run', 1.5, 0.08);
+          if (a.phase === 'approach') play(has('run') ? 'run' : loco('walk'), 1.5, 0.08);
           else if (has(M.clip)) restart(M.clip, M.fit ? clip(M.clip).duration / M.time : (M.speed ?? 1), M.from ?? 0);
           else { const name = has('heavy') ? 'heavy' : 'a1'; if (has(name)) restart(name, clip(name).duration / 0.7); }
         }

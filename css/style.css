@@ -992,6 +992,30 @@ body.ult-cine #hud { opacity: 0; transition: opacity .18s; }
 .ultflash.big { animation: ultFlashBig .7s ease-out; }
 @keyframes ultFlash { 0% { opacity: .55; } 100% { opacity: 0; } }
 @keyframes ultFlashBig { 0% { opacity: 1; } 18% { opacity: .9; } 100% { opacity: 0; } }
+/* 致命攻撃・背刺のカメラ演出（2026-12-05。render/crit-show.js）：上下の黒い帯・上の真ん中に「致命」「背刺」の字（赤い墨）・一撃の閃光（赤みのある白）。
+   その間は、ほかの画面の部品を隠す（body.crit-cine） */
+body.crit-cine #hud { opacity: 0; transition: opacity .15s; }
+.critshow { position: fixed; inset: 0; z-index: 22; pointer-events: none; overflow: hidden; font-family: var(--serif); }
+.critshow[hidden] { display: none; }
+.cs-bar { position: absolute; left: 0; right: 0; height: 9vh; background: #000; transform: scaleY(0); transition: transform .22s cubic-bezier(.6, 0, .3, 1); }
+.cs-bar.top { top: 0; transform-origin: top; }
+.cs-bar.bot { bottom: 0; transform-origin: bottom; }
+.critshow.on .cs-bar { transform: scaleY(1); }
+.critshow.out .cs-bar { transform: scaleY(0); }
+.cs-name { position: absolute; left: 0; right: 0; top: 11vh; text-align: center; font-size: 9vh; font-weight: 900; letter-spacing: .35em; text-indent: .35em;
+  color: #e8dcc0; text-shadow: 0 0 .25em #6a0000, 0 .05em .02em #000, 0 0 .9em rgba(160, 10, 10, .8); opacity: 0; }
+.cs-sub { position: absolute; left: 0; right: 0; top: calc(11vh + 11vh); text-align: center; font-size: 2.4vh; letter-spacing: .3em; color: #d8c8a0;
+  text-shadow: 0 1px 2px #000; opacity: 0; }
+.critshow.on .cs-name { animation: csName .3s .05s cubic-bezier(.2, .8, .2, 1) forwards; }
+.critshow.on .cs-sub { animation: csSub .3s .25s ease-out forwards; }
+.critshow.hit .cs-name { animation: csName .01s forwards, csHit .45s ease-out; }
+.critshow.out .cs-name, .critshow.out .cs-sub { transition: opacity .25s; opacity: 0 !important; animation: none; }
+@keyframes csName { from { opacity: 0; transform: scale(1.6); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes csSub { from { opacity: 0; transform: translateY(-1vh); } to { opacity: .9; transform: none; } }
+@keyframes csHit { 0% { transform: scale(1.18); color: #fff; } 100% { transform: none; } }
+.critflash { position: fixed; inset: 0; z-index: 23; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at 50% 50%, #fff 0%, #ffe8e0 18%, rgba(170, 20, 20, .55) 48%, rgba(0, 0, 0, 0) 80%); mix-blend-mode: screen; }
+.critflash.on { animation: ultFlash .35s ease-out; }
 /* 鷹の目（前は弓兵の鷹目。2 回目で弓兵の必殺技に使う）：目に映る物を白黒に。敵の体温は、上の重ねた絵（render/heat-vision.js）に色で描く */
 body.hawk canvas#app { filter: grayscale(1) contrast(1.12) brightness(.85); }
 canvas.heat { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 12; pointer-events: none; }

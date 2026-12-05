@@ -16,7 +16,6 @@
         "idle":   { "from": "meshy", "clip": "Attack", "still": 0.0, "time": 3.0, "loop": true },
         "walk":   { "from": "meshy", "clip": "Unsteady_Walk", "loop": true },
         "back":   { "from": "meshy", "clip": "Unsteady_Walk", "loop": true, "reverse": true },
-        "run":    { "from": "meshy", "clip": "Running", "loop": true },
         "fm_chop": { "from": "meshy", "clip": "Attack", "trim": [0.0, 1.8] },
         "fm_heavy": { "from": "meshy", "clip": "Attack", "warp": [[0.0, 0.0], [0.6, 0.8], [0.93, 1.15], [1.1, 1.3], [1.8, 2.0]] },
         "hit":    { "from": "hero:cleric", "clip": "hit" },

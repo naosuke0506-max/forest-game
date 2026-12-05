@@ -576,7 +576,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       emit('spared', { attacker, target, how });
       return;
     }
-    if (target.invuln > 0) return;
+    if (target.invuln > 0 && !(target.action?.kind === 'critted' && target.action.by === attacker)) return;   // 致命攻撃の間の無敵は、入れている本人の一撃だけ通る
     const amount = target.stats.hp;
     if (revive(target, attacker, how)) return;   // 蘇生の加護があれば、一度だけ蘇る
     if (target.blaze) endBlaze(target, 'gone');
@@ -861,7 +861,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
    * 教練の自分（deathless）は倒れない（体力を戻して「やられた」）
    */
   function criticalWound(t, f, type, base) {
-    if (!t.alive || t.invuln > 0) return;
+    // 致命攻撃の間は無敵（CRIT_GUARD）だが、入れている本人の一撃は通る
+    if (!t.alive || (t.invuln > 0 && !(t.action?.kind === 'critted' && t.action.by === f))) return;
     let amount = (base * (f?.stats.attack ?? 1) * t.armor) / t.stats.defense;
     if (firm(t)) amount *= 1 - t.aura.cut;   // 水の衣・岩の鎧：傷が減る
     const blindHit = type !== 'back' && t.blind > 0;   // 致命の一撃（床に倒れた相手へも）
@@ -898,8 +899,15 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     interruptTech(f);
     f._press = { at: clock, follow: false, used: true };
     critical.start(f, c.target, c.type);
+    critGuard(f); critGuard(c.target);
     return true;
   }
+  /**
+   * 致命攻撃・背刺の間は、入れる人も受ける人も無敵（2026-12-05。利用者の指示「致命攻撃中は全てのキャラ無敵」）：
+   * 毎フレーム、無敵の残りを CRIT_GUARD 秒に保つ（終わった後も、その秒だけ残る）。入れている本人の一撃だけは通る（criticalWound）
+   */
+  const CRIT_GUARD = 0.15;
+  function critGuard(f) { f.invuln = Math.max(f.invuln || 0, CRIT_GUARD); }
   /**
    * 倒れた姿から起き上がる（getup）。rise：'prone'（うつ伏せ。prone_up）・'supine'（仰向け。supine_up）。
    * 引きずり出されて床に仰向けだった（spot がある）ときは、体の位置と向きを、床に倒れている体の所（HIDE_ACTS の lie）へ移す
@@ -988,8 +996,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   const CLAW_COMBO = 0.35;   // 一撃目が終わってから、この秒の間に押せば二撃目
   /**
    * 技が当たった後の効き目（r は damage の結果）：出血を溜める（楯で受けたら半分）。まともに当たれば（楯・スーパーアーマーでなく）、
-   * 一撃目はひるみが長く二撃目がつながる（chain）・二撃目は吹き飛ばされて仰向けに倒れる（blow）・強攻撃は強くよろめく（stagger。
-   * ヘビーアーマーでも＝impact）・拘束攻撃は引き寄せて両膝をつかせ、無防備に（grab）
+   * 一撃目はひるみが長く二撃目がつながる（chain）・二撃目は吹き飛ばされて仰向けに倒れる（blow）・強攻撃は地面に叩きつけられて
+   * 突っ伏す（slam。ヘビーアーマーでも＝impact。2026-12-05 に利用者の指示で、強いよろめきから替えた）・拘束攻撃は引き寄せて両膝をつかせ、無防備に（grab）
    */
   function clawEffects(f, t, M, r) {
     if (!r || r.broke) return;
@@ -997,7 +1005,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     if (!t.alive || r.guarded || r.steady || t.lying > 0) return;
     if (M.grab) hookDown(f, t, M);
     else if (M.blow) blowDown(f, t, M);
-    else if (M.stagger) { startReact(t, 'stagger', f.x, f.z); t.stun = Math.max(t.stun, M.stagger); emit('crushed', { fighter: t, by: f }); }
+    else if (M.slam) slamDown(f, t);
     else if (M.chain) { startReact(t, 'hit_h', f.x, f.z); t.stun = Math.max(t.stun, M.chain); }
   }
   /** 受けた人のしていたことを止める（ひるみ・倒れる前に） */
@@ -1020,8 +1028,22 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     startReact(t, 'blown', f.x, f.z);
     t.react.push = M.blow;
     t.lying = REACT.blown.lie;
+    t.lieRise = 'supine';
     t.stun = Math.max(t.stun, REACT.blown.stun);
     emit('blown', { fighter: t, by: f });
+  }
+  /**
+   * 強擊：地面に叩きつけられ、うつ伏せに突っ伏す（slam_v の動き。2026-12-05。利用者の指示「叩きつけ状態」）。
+   * REACT.slam_v.lie 秒そのまま倒れていて、伏せから起き上がる（prone_up。腰は立っていた所のまま）。無防備ではない（致命攻撃は受けない）
+   */
+  function slamDown(f, t) {
+    if (firm(t) || t.heavy > 0) return;   // 水の衣・岩の鎧・不動（重い間）は倒れない
+    stopFor(t);
+    startReact(t, 'slam_v', f.x, f.z);
+    t.lying = REACT.slam_v.lie;
+    t.lieRise = 'prone';
+    t.stun = Math.max(t.stun, REACT.slam_v.stun);
+    emit('slammed', { fighter: t, by: f });
   }
   /** 拘束攻撃：耕屍の前 M.pull m の所まで引き寄せ、耕屍の方を向いて両膝をつかせる（hooked_v の動き）。M.helpless 秒無防備 */
   function hookDown(f, t, M) {
@@ -1068,6 +1090,32 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     emit('swing', { fighter: f, heavy: M.power === 'h', tech: { hits: [M.windup], power: M.power } });   // 音は当たる時刻に（audio/sfx.js の swing）
     emit('clawMove', { fighter: f, key });
     return true;
+  }
+  /**
+   * 耕屍の連擊の踏み込み（2026-12-05。利用者の指示「振り上げるのと同時に右足を踏み込み…左足を前に踏み込ませ」）：
+   * steps＝[[始め, 終わり, m], …] の間、動きの足の運びに合わせて体を前へ運ぶ（終わりにゆっくり）。踏み出す時に、前（体の幅）に人がいれば、
+   * その手前 STEP_GAP m で止まる（相手にめり込まない）
+   */
+  const STEP_GAP = 1.1;
+  function clawSteps(f, a, steps) {
+    const st = a.stepped || (a.stepped = steps.map(() => ({ room: -1, moved: 0 })));
+    const rad = f.yaw * DEG, fx = -Math.sin(rad), fz = -Math.cos(rad);
+    for (let i = 0; i < steps.length; i++) {
+      const [t0, t1, dist] = steps[i], s = st[i];
+      if (a.t <= t0 || (s.room >= 0 && s.moved >= s.room)) continue;
+      if (s.room < 0) {
+        s.room = dist;
+        for (const t of fighters) {
+          if (t === f || !t.alive || t.hidden) continue;
+          const dx = t.x - f.x, dz = t.z - f.z, ahead = dx * fx + dz * fz;
+          if (ahead <= 0 || Math.abs(dx * fz - dz * fx) > 0.8 || Math.abs(yOf(t) - yOf(f)) > 1.6) continue;
+          s.room = Math.min(s.room, Math.max(0, ahead - STEP_GAP));
+        }
+      }
+      const u = Math.min(1, (a.t - t0) / (t1 - t0)), goal = s.room * (1 - (1 - u) * (1 - u)), step = goal - s.moved;
+      s.moved = goal;
+      if (step > 0) shove(f, fx * step, fz * step);
+    }
   }
   /** 耕屍の技（key：c1・c2・heavy・hook）。c2 は一撃目の途中なら次の段として覚え、当たった後の link 秒で移る。始めた・覚えたら true */
   function creatureMove(f, key, lunge = null) {
@@ -1120,7 +1168,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       // impact：ひるませる強さ（耕屍の強攻撃はヘビーアーマーでもひるむ）・grab：楯では受けられない（耕屍の拘束攻撃）
       damage(t, w.damage, f, { pierce: w.guardPierce, fromX: f.x, fromZ: f.z, power: w.power || 'l', impact: w.impact, grab: !!w.grab });
       const res = lastHit;
-      if (f.creature && w.windup !== undefined && (w.bleed || w.chain || w.blow || w.stagger || w.grab)) clawEffects(f, t, w, res);   // 耕屍の技の効き目
+      if (f.creature && w.windup !== undefined && (w.bleed || w.chain || w.blow || w.slam || w.grab)) clawEffects(f, t, w, res);   // 耕屍の技の効き目
       if (w.push && t.alive) knock(t, f.x, f.z, w.push, 0.35, 0.5);   // 誦屍の本：push m 押し返す（よろめく）
       enchantHit(t, f, w.damage, f.x, f.z);   // 纏（属性強化）：武器に纏った属性の傷と溜まり
       hits++;
@@ -1326,14 +1374,14 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       // 隠れている：ほかのことはできない（出るのは「出る」ボタン。game/hiding.js）。ただし背中を見せた相手がすぐ前にいれば、攻擊で飛び出して背刺
       if (f.hidden) {
         f.guarding = false;
-        if (pressed) { const c = critical.find(f); if (c) critical.start(f, c.target, c.type); }
+        if (pressed) { const c = critical.find(f); if (c) { critical.start(f, c.target, c.type); critGuard(f); critGuard(c.target); } }
         return;
       }
       // 壁裏隠れ：壁から離れるのは、「離壁」で離れたとき（攻撃を受けたとき・倒れたときも）と、背刺を取れる相手がいて攻擊を押したとき。
       // ほかの攻撃・左手・回避は、壁に隠れている間は何もしない
       if (f.cover) {
         f.guarding = false;
-        if (pressed) { const c = critical.find(f); if (c) { critical.start(f, c.target, c.type); return; } }
+        if (pressed) { const c = critical.find(f); if (c) { critical.start(f, c.target, c.type); critGuard(f); critGuard(c.target); return; } }
         return;
       }
       // 姿勢：伏せる・起き上がる途中は何もできない。伏せているときは、攻撃・左手・回避を押すと起き上がる（その押下では何もしない）。
@@ -1498,12 +1546,14 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         updateMiracles(f, dt);   // 奇跡の待ち時間と、加護・炎の残り（game/miracles.js）
         updateAilments(f, dt);   // 属性の溜まり・火炎・雷痺（利用者の指示 2026-11-18）
         if (!f.alive) continue;
-        // 吹き飛ばされて仰向けに倒れた（耕屍の二撃目）：倒れきったら、仰向けから起き上がる（blown の終わりの腰は supine_up の始めと同じ所）
+        // 耕屍の技で倒れた：倒れきったら起き上がる。吹き飛ばされた（二撃目）は仰向けから（blown の終わりの腰は supine_up の始めと同じ所）、
+        // 叩きつけられた（強擊）はうつ伏せから（slam_v の終わりは prone_up の始めと同じ姿・同じ所）
         if (f.lying > 0) {
           f.lying -= dt;
           if (f.lying <= 0) {
             f.lying = 0;
-            if (!LOCKED.has(f.action?.kind) && !f.swimming && !f.falling) { f.action = null; getUp(f, 'supine', null, -CRITICAL.supineHip); }
+            const rise = f.lieRise === 'prone' ? 'prone' : 'supine';
+            if (!LOCKED.has(f.action?.kind) && !f.swimming && !f.falling) { f.action = null; getUp(f, rise, null, rise === 'supine' ? -CRITICAL.supineHip : 0); }
           }
         }
         // エネルギー（クリーチャーの必殺技のゲージ。2026-12-05）：時間で溜まる（data.js の CREATURES の energy）
@@ -1558,6 +1608,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
             // lungeAt の間。無ければ振りかぶりの間）だけ前へ進み、windup 秒に当たる。動きの長さは time（無ければ windup + recovery）。
             // 耕屍の一撃目の途中で二撃目を押してあれば（next）、当たった後の link 秒で移る
             const M = a.move, T = M.time ?? (M.windup + M.recovery), L = a.lunge ?? M.lunge ?? 0;
+            if (M.steps) clawSteps(f, a, M.steps);
             if (L > 0 && a.moved < L) {
               const [l0, l1] = M.lungeAt || [0, M.windup];
               if (a.t > l0) {
@@ -1603,8 +1654,10 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
           } else if (acts && ['hideIn', 'hideOut', 'search', 'drag', 'dragged'].includes(a.kind)) {
             acts.update(f, a);   // 隠れる・出る・探す・引きずり出して止め（game/hide-acts.js）
           } else if (a.kind === 'critical') {
+            critGuard(f);
             critical.update(f, a, dt);   // 寄って、動きの決まった時刻に刺す（game/critical.js）
           } else if (a.kind === 'critted') {
+            critGuard(f);
             // 致命攻撃・背刺をされている：刺される（刺す人が倒れた・やめたら放される）。傷を受けて生き残ったら、倒れた姿から起き上がる
             // 生き残った人は、される動きで倒れきってから起き上がる（CRITICAL.victims の lie 秒。刺す人の動きが先に終わっても待つ）
             const by = a.by, ba = by.action;

@@ -290,6 +290,8 @@ export const REACT = {
   //   slide：体の運びは動きに入っていない（ゲームが動かした分を、そのまま見せる。render/character-view.js）
   blown:    { stun: 0.9, push: 3.0, time: 0.62, lie: 0.8, slide: true },
   hooked_v: { stun: 2.9, push: 0, time: 0.4, slide: true },
+  // slam_v 強擊で地面に叩きつけられて突っ伏す（2026-12-05。利用者の指示「叩きつけ状態」）：0.32 秒で地面に着き、lie 秒でうつ伏せから起き上がる
+  slam_v:   { stun: 1.05, push: 0, time: 0.52, lie: 1.0, slide: true },
 };
 
 /**
@@ -811,31 +813,35 @@ export const CREATURES = {
   // 2026-12-05（利用者の指示「共通」の 2 回目）：走れない（run 1）・鍬の傷は出血を溜める・ふだんは畑を耕す（till）・技は 4 つ（moves）。
   //   正面からだけ致命攻撃を入れられる（crit）。エネルギー（必殺技のゲージ。時間で溜まる）は 1 つだけで、拘束攻撃（hook）に使う。
   //   プレイヤーが操作する時（教練。③ で 1 號藥）の体力は play.hp。数は Claude の案（docs/DESIGN.md「耕屍を操作する」）
-  farmer: { name: '耕屍', era: '現代', kind: 'dead', backstab: true, hp: 70, armor: 1.0, weight: 'medium', size: 1.0, speed: 0.8, run: 1.0, sight: 32, hear: 1, home: 10, give: 8, group: [2, 3],
+  farmer: { name: '耕屍', era: '現代', kind: 'dead', backstab: true, hp: 70, armor: 1.0, weight: 'medium', size: 1.0, speed: 0.4, run: 1.0, sight: 32, hear: 1, home: 10, give: 8, group: [2, 3],
+    // speed 0.4（2026-12-05。利用者の指示「走るモーションはなくして、歩きモーションを少し早くして」）：1.2 m/秒＝歩きの動きを約 1.5 倍で流す速さ
     look: { model: 'farmer', tools: [{ id: 'hoe', socket: 'socket_R', rot: [90, 0, 0] }] },
     till: { clip: 'fm_till', stay: [6, 14] },   // 畑に出た耕屍は、立ち止まると耕す（stay 秒の間。その後、畑の別の所へ）
     energy: { max: 1, refill: 20 },             // エネルギー：max 本まで。1 本溜まるのに refill 秒
     // 操作する時（教練。③ で 1 號藥）：体力・体力の板と攻擊ボタンの絵（ui/icons.js）・大廳の教練で出す説明と技
     play: { hp: 150, icon: 'hoe', desc: '畑を耕していた村人の成れの果て。遅く、走れないが、鍬は重く当たり、出血させる。氣力が満ちると拘束攻撃',
-      moves: [['連擊', '短く押す：一撃目 → 二撃目（当たると吹き飛ばす）'], ['強擊', '長く押す：遅いが、重い鎧の相手でも大きくよろめく'],
+      moves: [['連擊', '短く押す：踏み込んで振り下ろす → 踏み込んで薙ぎ払う（当たると吹き飛ばす）'], ['強擊', '長く押す：遅いが、重い鎧の相手でも地面に叩きつけて突っ伏させる'],
         ['拘束', '氣力を使う：踏み込んで鍬を肩へ打ち下ろし、引き倒して無防備に'], ['致命', '無防備な相手へ、正面から']] },
     // 技（tools/characters/farmer_moves.py。fm_heavy は Meshy の動き）。windup：当たる時刻（動きの中の秒）・time：動きの長さ。
     //   bleed：出血の溜まり（ELEMENTS.bleed）。c1 の chain：まともに当たると、この秒の間ひるむ（二撃目がつながる）・link：二撃目へ移れる時刻。
+    //   steps（2026-12-05。利用者の指示「振り上げるのと同時に右足を踏み込み…左足を前に踏み込ませ」）：[始め, 終わり, m] の間に前へ踏み込む
+    //   （動きの足の運びと同じ。前に人がいれば手前で止まる。combat.js の clawSteps）。c1 の 2 つ目は構えへ戻る足（二撃目へ移れば踏まない）。
     //   c2 の blow：まともに当たると、この m 後ろへ吹き飛ばされて仰向けに倒れる（英雄の blown の動き → 仰向けから起きる）。
-    //   heavy の impact：ヘビーアーマーでもひるむ強さ（ARMOR.heavy より上）・stagger：よろめく秒。drain：楯で受けた相手のスタミナを削る。
+    //   heavy の impact：ヘビーアーマーでもひるむ強さ（ARMOR.heavy より上）・slam：地面に叩きつけられて突っ伏す（英雄の slam_v の動き → 伏せから起きる。
+    //   2026-12-05 に利用者の指示で、強いよろめきから替えた）。drain：楯で受けた相手のスタミナを削る。
     //   hook（拘束攻撃・エネルギー energy 本）：lungeAt の間に lunge m 踏み込み、楯では受けられない（grab。回避はできる）。
     //   当たると相手を pull m の所まで引き寄せ（英雄の hooked_v の動き）、helpless 秒無防備にする（致命攻撃を受ける）
     moves: {
-      c1:    { clip: 'fm_c1', windup: 0.30, time: 0.95, link: 0.40, reach: 2.2, arc: 70, damage: 12, power: 'l', bleed: 18, chain: 0.75 },
-      c2:    { clip: 'fm_c2', windup: 0.40, time: 1.15, reach: 2.3, arc: 150, damage: 18, power: 'h', bleed: 22, blow: 3.0 },
-      heavy: { clip: 'fm_heavy', windup: 1.28, time: 2.0, reach: 2.4, arc: 50, damage: 30, power: 'h', bleed: 34, impact: 60, stagger: 1.6, guardPierce: 0.2, drain: 45 },
+      c1:    { clip: 'fm_c1', windup: 0.34, time: 1.07, link: 0.48, reach: 2.2, arc: 70, damage: 12, power: 'l', bleed: 18, chain: 0.8, steps: [[0.02, 0.30, 0.5], [0.66, 0.98, 0.5]] },
+      c2:    { clip: 'fm_c2', windup: 0.48, time: 1.27, reach: 2.3, arc: 150, damage: 18, power: 'h', bleed: 22, blow: 3.0, steps: [[0.16, 0.42, 0.5]] },
+      heavy: { clip: 'fm_heavy', windup: 1.28, time: 2.0, reach: 2.4, arc: 50, damage: 30, power: 'h', bleed: 34, impact: 60, slam: true, guardPierce: 0.2, drain: 45 },
       hook:  { clip: 'fm_hook', windup: 0.62, time: 1.5, reach: 1.9, arc: 80, damage: 10, power: 'h', bleed: 30, lunge: 4.0, lungeAt: [0.15, 0.60], grab: true, pull: 1.5, helpless: 2.2, energy: 1 },
     },
     // 致命攻撃（正面から、無防備な相手へ）：鍬を高く振り上げて打ち下ろす。傷は base × CRITICAL.fatal
     crit: { clip: 'fm_crit', victim: 'crit_v', gap: 1.45, hit: 0.95, vhit: 0.0, time: 1.95, base: 22, end: { r: 0, f: 0, yaw: 0 } },
     // 考え（creature-ai.js）：cool 次の技まで（秒）・heavyOdds 強攻撃を選ぶ割合（相手が楯を構えていれば guardOdds）・hookFrom 拘束攻撃を狙う間合い（m）
     ai: { cool: 1.0, heavyOdds: 0.25, guardOdds: 0.6, hookFrom: [2.8, 5.0] },
-    attack: { reach: 2.2, arc: 70, windup: 0.30, recovery: 0.65, damage: 12, power: 'l', cool: 1.0, clip: 'fm_c1' } },
+    attack: { reach: 2.2, arc: 70, windup: 0.34, recovery: 0.73, damage: 12, power: 'l', cool: 1.0, clip: 'fm_c1' } },
   // 誦屍：本を持った教導師の成れの果て（近世の法衣）。相手から離れて本を読み（讀經）、まわりの仲間を「狂信」にする（速く・強く・ひるまない）。
   // 近づかれると本で打って押し返す。讀經の途中で斬られると途切れる
   preacher: { name: '誦屍', era: '近世', kind: 'dead', backstab: true, hp: 60, armor: 1.05, weight: 'light', size: 1.0, speed: 0.75, run: 1.3, sight: 38, hear: 1.25, home: 8, give: 10,

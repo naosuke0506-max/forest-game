@@ -32,6 +32,7 @@ import { createHeatVision } from './render/heat-vision.js';
 import { createUltDust } from './render/ult-dust.js';
 import { createUltFx } from './render/ult-fx.js';
 import { createUltShow, mixColor } from './render/ult-show.js';
+import { createCritShow } from './render/crit-show.js';
 import { createUltHeroFx } from './render/ult-hero-fx.js';
 import { crestSvg } from './ui/crests.js';
 import { createMiracleFx } from './render/miracle-fx.js';
@@ -683,10 +684,12 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     if (f.react && f.react.push > 0 && f.react.t <= f.react.time) return true;
     return (k === 'attack' && ((a.tech?.dash && a.t <= DASH.lungeTime + 0.05) || !!a.tech?.slide)) || clawLunge(f);
   };
-  /** 魔物の踏み込み（耕屍の拘束攻撃。combat.js の claw の lungeAt の間）：試合の計算が体を前へ動かす */
+  /** 魔物の踏み込み（耕屍の拘束攻撃は lungeAt の間・連擊は steps の間。combat.js の claw）：試合の計算が体を前へ動かす */
   function clawLunge(f) {
     const a = f.action;
     if (a?.kind !== 'claw') return false;
+    const S = a.move?.steps;
+    if (S) for (let i = 0; i < S.length; i++) if (a.t >= S[i][0] && a.t <= S[i][1] + 0.05) return true;
     const L = a.lunge ?? a.move?.lunge ?? 0;
     return L > 0 && a.t <= (a.move?.lungeAt?.[1] ?? a.move?.windup ?? 0) + 0.05;
   }
@@ -780,14 +783,19 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   // 必殺技（2026-11-25）：光・衝撃波・粒（みんなの画面。render/ult-fx.js）と、自分の画面だけの演出（render/ult-show.js）
   const ultFx = createUltFx(app, { combat, fighters, camera: player.camera, dust });
   const ultShow = createUltShow({ camera: player.camera, player, views, me, heightAt: terrain.heightAt });
+  // 致命攻撃・背刺のカメラ演出（2026-12-05。自分が入れる・受ける時。render/crit-show.js）：2 人を横から映し、一撃で閃光・揺れ・ヒットストップ
+  const critShow = createCritShow({ camera: player.camera, player, views, me, heightAt: terrain.heightAt });
+  combat.on('critical', (e) => { if (!ultShow.active) critShow.play(e); });
+  combat.on('hit', (e) => { if (e.kind === 'fatal' || e.kind === 'backstab') critShow.impact(e); });     // 傷が入った・倒した
+  combat.on('spared', (e) => { if (e.how === 'fatal' || e.how === 'backstab') critShow.impact(e); });   // 教練の自分（倒れない）
   // 英雄ごとの必殺技の見た目（水の竜巻と波・稲妻・嵐の大矢など。render/ult-hero-fx.js）
-  heroFx = createUltHeroFx(app, { combat, fighters, views, camera: player.camera, fx: ultFx, me, dust, firstPerson: () => !thirdPerson && !ultShow.active && !spectating });
+  heroFx = createUltHeroFx(app, { combat, fighters, views, camera: player.camera, fx: ultFx, me, dust, firstPerson: () => !thirdPerson && !ultShow.active && !critShow.active && !spectating });
   combat.on('ult', ({ fighter, ult, time, at }) => { if (fighter === me && ult) ultShow.play(me, ult, { time, at }); });
   combat.on('ultBurst', (e) => ultShow.burst(e));
   combat.on('ultPierce', ({ fighter, slash }) => { if (fighter === me) ultShow.kick(slash ? 0.09 : 0.04, slash ? 0.14 : 0.06); });   // 自分の稲妻・斬撃の手ごたえ
   combat.on('ultWind', ({ fighter, phase }) => { if (phase === 'release' && Math.hypot(fighter.x - me.x, fighter.z - me.z) < 30) ultShow.kick(fighter === me ? 0.08 : 0, fighter === me ? 0.2 : 0.08); });
   combat.on('auraStrike', ({ x, z }) => { const d = Math.hypot(x - me.x, z - me.z); if (d < 18) ultShow.kick(0, 0.08 * (1 - d / 18)); });
-  match.on('eliminated', ({ victim }) => { if (victim === me) ultShow.cancel(); });
+  match.on('eliminated', ({ victim }) => { if (victim === me) { ultShow.cancel(); critShow.cancel(); } });
   const arrows = createProjectileViews(app, combat);
   let thirdPerson = false;
   // 祓魔僧の奇跡の見た目（護符に集まる光・光の柱・加護の輪・光壁・清めの炎・燃える人。render/miracle-fx.js）
@@ -800,7 +808,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   /** 自分の見え方を、今の状態（一人称・三人称・壁裏・隠れている・観戦）に合わせる（毎フレーム） */
   function refreshMyView() {
     const v = views.get(me);
-    const third = thirdPerson || ultShow.active;         // 三人称（確認用）。壁裏隠れも一人称。必殺技の寄るカメラの間は体を全部映す
+    const third = thirdPerson || ultShow.active || critShow.active;   // 三人称（確認用）。壁裏隠れも一人称。必殺技・致命攻撃のカメラの間は体を全部映す
     // 隠れている・観戦している・一人称で泳いでいる（体が水平になり、目の前をふさぐ）：自分の体は出さない
     const gone = !!me.hidden || !!spectating || (!!me.swimming && !third);
     const body = !gone && (third || (fpBody && me.alive));   // 倒れた後は（観戦に移るまで）一人称で自分の体を出さない
@@ -1299,6 +1307,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       heat.update(dt, me.hawkEye > 0 && me.alive && !spectating, fighters, me, views);   // 鷹の目：白黒にして、敵の体温を壁越しに描く
       if (!frozenTime) { dust.update(dt); holes.update(combat.projectiles); }
       ultShow.update(frozenTime ? 0 : dt); // 必殺技の寄るカメラ・揺れ（プレイヤーの操作がカメラを置いた後。時間が止まっている間は、技と一緒に止まる）
+      critShow.update(frozenTime ? 0 : dt);   // 致命攻撃・背刺のカメラ・揺れ
       ultFx.update(frozenTime ? 0 : dt);   // 必殺技の光・衝撃波・粒（板は、動かした後のカメラへ向ける）
       heroFx.update(frozenTime ? 0 : dt);  // 英雄ごとの必殺技の見た目
       miracleFx.update(frozenTime ? 0 : dt);   // 時間が止まっている間は、光も炎も止まる
@@ -1400,6 +1409,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     holes,   // 確認用（矢の穴）
     ultFx,   // 確認用（必殺技の見た目の数）
     ultShow, // 確認用（必殺技の寄るカメラ）
+    critShow, // 確認用（致命攻撃・背刺のカメラ）
     get heroFx() { return heroFx; },   // 確認用（英雄ごとの必殺技の見た目）
     lanterns,   // 確認用（角燈）
     /** 確認用：捕捉している相手（無ければ null）と、捕まえられる相手がいるか */

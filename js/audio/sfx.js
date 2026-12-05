@@ -307,6 +307,13 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
       playSample(d, 'body_fall', { t: 0.42, rate: 0.95 * jitter(0.05), gain: 1 });   // 仰向けに落ちる
       playSample(d, 'roll_cloth', { t: 0.5, rate: 0.9, gain: 0.5 });
     },
+    slammed(f) {
+      const d = at(f, 1);
+      if (!d) return;
+      playSample(d, 'body_fall', { t: 0.30, rate: 0.8 * jitter(0.05), gain: 1.2 });   // うつ伏せに叩きつけられる
+      playSample(d, 'body_fall', { t: 0.42, rate: 1.1, gain: 0.45 });                 // はねて、もう一度
+      voice(f, 'v_hurt', 0.9, { t: 0.04 });
+    },
     energyShort(f) {
       const d = at(f, 0.6);
       if (d) toneHit(d, { dur: 0.18, f0: 150, f1: 110, type: 'triangle', gain: 0.14 });
@@ -900,6 +907,7 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
   combat.on('bleed', ({ fighter }) => sfx.bleed(fighter));
   combat.on('hookedDown', ({ fighter }) => sfx.hookedDown(fighter));
   combat.on('blown', ({ fighter }) => sfx.blown(fighter));
+  combat.on('slammed', ({ fighter }) => sfx.slammed(fighter));
   combat.on('energyShort', ({ fighter }) => { if (fighter === me) sfx.energyShort(fighter); });
   combat.on('shieldSkill', ({ fighter }) => sfx.shieldSwing(fighter));
   combat.on('shieldStrike', ({ fighter, skill, hits }) => { if (hits) sfx.shieldHit(fighter, !!skill.push); });
