@@ -994,7 +994,7 @@ body.ult-cine #hud { opacity: 0; transition: opacity .18s; }
 @keyframes ultFlashBig { 0% { opacity: 1; } 18% { opacity: .9; } 100% { opacity: 0; } }
 /* 致命攻撃・背刺のカメラ演出（2026-12-05。render/crit-show.js）：上下の黒い帯・上の真ん中に「致命」「背刺」の字（赤い墨）・一撃の閃光（赤みのある白）。
    その間は、ほかの画面の部品を隠す（body.crit-cine） */
-body.crit-cine #hud { opacity: 0; transition: opacity .15s; }
+body.crit-cine #hud, body.crit-cine #stick { opacity: 0; transition: opacity .15s; }
 .critshow { position: fixed; inset: 0; z-index: 22; pointer-events: none; overflow: hidden; font-family: var(--serif); }
 .critshow[hidden] { display: none; }
 .cs-bar { position: absolute; left: 0; right: 0; height: 9vh; background: #000; transform: scaleY(0); transition: transform .22s cubic-bezier(.6, 0, .3, 1); }
