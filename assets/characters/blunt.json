@@ -453,6 +453,16 @@
    "loop": false,
    "speed": 0.0
   },
+  "blown": {
+   "duration": 1.1,
+   "loop": false,
+   "speed": 0.0
+  },
+  "hooked_v": {
+   "duration": 2.9333,
+   "loop": false,
+   "speed": 0.0
+  },
   "guard_break": {
    "duration": 2.0,
    "loop": false,

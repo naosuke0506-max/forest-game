@@ -103,6 +103,77 @@ for b in TB:
     if b.parent is None: _walk(b)
 T.animation_data_create()
 
+# ---- 道具を付ける所 ----
+#   hand：握った手の中。+Z（ゲームでは +Y）＝柄から道具の頭への向き（親指の側）、+X＝打つ向き（手の指の向き）
+#   palm：手のひらの上。+Z＝手のひらの向き（本の上）、+X＝指の向き（本の背）
+#   ankle：足首の輪。+Z＝下（地面）、+X＝前
+def make_socket(sname, bone, kind):
+    b = TB[bone]
+    s = bone[0]
+    if kind == 'ankle':
+        z = Vector((0, 0, -1)); x = Vector((0, -1, 0))
+        foot = b.head_local
+        origin = foot + Vector((0, 0, (TB[f'{s}_Calf'].head_local - foot).length * 0.12))
+    else:
+        d = (TB[f'{s}_Mid1'].head_local - b.head_local)
+        hl = d.length; d = d.normalized()
+        across = (TB[f'{s}_Index1'].head_local - TB[f'{s}_Pinky1'].head_local).normalized()
+        palm = across.cross(d).normalized() * (1 if s == 'R' else -1)
+        if kind == 'hand':
+            z = across; x = (d - z * d.dot(z)).normalized()
+            origin = b.head_local + d * hl * 0.75 + palm * hl * 0.45
+        else:
+            z = palm; x = (d - z * d.dot(z)).normalized()
+            origin = b.head_local + d * hl * 0.6 + palm * hl * 0.25
+    y = z.cross(x).normalized(); x = y.cross(z).normalized()
+    M = Matrix((x, y, z)).transposed().to_4x4(); M.translation = origin
+    e = bpy.data.objects.new(sname, None); scn.collection.objects.link(e)
+    e.parent = T; e.parent_type = 'BONE'; e.parent_bone = bone
+    bpy.context.view_layer.update()
+    e.matrix_world = T.matrix_world @ M
+    print('付ける所', sname, bone, kind)
+    return e
+
+
+# ---- 自分で作る動き（2026-12-05。耕屍の鍬の技。tools/characters/farmer_moves.py） ----
+#   英雄の動きを作る道具（ik_rig.py。手と足の位置で体を動かす）を、英雄と同じ名前に直したこの骨にそのまま使う。
+#   手の持ち手の点は、ゲームで道具を付ける所と同じ作り方（make_socket の hand）。作った動きは、ほかの元の動きと同じく
+#   骨の姿の並びとして読み直し、指の握りを足す（腰の前後左右の動きは、そのまま残す＝足が地面を滑らないように）
+moves_made = {}
+def made_moves(module):
+    if module in moves_made: return moves_made[module]
+    sys.path.insert(0, here)
+    import importlib, ik_rig
+    T.animation_data.action = None
+    for pb in T.pose.bones:
+        pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = (1, 0, 0, 0); pb.location = (0, 0, 0)
+    bpy.context.view_layer.update()
+    sr, sl = make_socket('ik_socket_R', 'R_Hand', 'hand'), make_socket('ik_socket_L', 'L_Hand', 'hand')
+    body = max((o for o in bpy.data.objects if o.type == 'MESH' and o in body_objs), key=lambda o: len(o.data.vertices))
+    zs = [(body.matrix_world @ v.co).z for v in body.data.vertices]
+    K = (max(zs) - min(zs)) / 1.8          # 1.8 m の人として書く（ゲームでも身長 1.8 m に合わせて描く）
+    rig = ik_rig.Rig(T, sr, sl, K)
+    rig.set_body(body)
+    mod = importlib.import_module(module)
+    moves_made[module] = mod.build(rig)
+    for e in (sr, sl): bpy.data.objects.remove(e, do_unlink=True)
+    print('自分で作った動き', module, sorted(moves_made[module]))
+    return moves_made[module]
+
+
+def sample_moves(spec):
+    """自分で作った動きを、骨の姿の並び（フレームごとに、骨の名前 → 体の空間の行列）にする"""
+    act = made_moves(spec['from'].split(':', 1)[1])[spec['clip']]
+    T.animation_data.action = act
+    f0, f1 = map(int, act.frame_range)
+    frames = []
+    for f in range(f0, f1 + 1):
+        scn.frame_set(f)
+        frames.append({b.name: T.pose.bones[b.name].matrix.copy() for b in order})
+    T.animation_data.action = None
+    return frames, 1.0
+
+
 # ---- 動きの元を読み込む ----
 sources = {}
 def source(key):
@@ -141,6 +212,7 @@ def source(key):
 
 def sample(spec):
     """動きを Tripo の骨の姿の並び（フレームごとに、骨の名前 → 体の空間の行列）にする"""
+    if spec['from'].startswith('moves:'): return sample_moves(spec)
     S, actions, t2s, nxt_src, hips, _ = source(spec['from'])
     SB = S.data.bones
     corr = {}
@@ -175,9 +247,21 @@ def sample(spec):
         f0 = f1 = act.frame_range[0] + spec['still'] * FPS
     frames = []
     n = int(round(f1 - f0)) + 1
+    # warp：時刻の伸び縮み（[[元の秒, 出来上がりの秒], ...]。強攻撃の振りかぶりを遅く・頂で溜める。間はまっすぐつなぐ）
+    W_ = spec.get('warp')
+    if W_:
+        n = int(round(W_[-1][1] * FPS)) + 1
+    def src_frame(i):
+        if not W_: return f0 + i
+        t = i / FPS
+        for (a0, b0), (a1, b1) in zip(W_, W_[1:]):
+            if t <= b1 or (a1, b1) == tuple(W_[-1]):
+                u = 0.0 if b1 <= b0 else min(1.0, max(0.0, (t - b0) / (b1 - b0)))
+                return act.frame_range[0] + (a0 + (a1 - a0) * u) * FPS
+        return f1
     hip0 = None
     for i in range(n):
-        f = f0 + i
+        f = src_frame(i)
         scn.frame_set(int(f), subframe=f - int(f))
         Mw = {}
         for b in order:
@@ -313,7 +397,8 @@ for gname, spec in C['clips'].items():
     pts = [hip_rot @ fr['Hip'][1] for fr in L]
     dur = (len(L) - 1) / FPS
     travel = (pts[-1] - pts[0]); travel.z = 0
-    if not spec.get('move'):
+    keep = spec.get('move') or spec['from'].startswith('moves:')
+    if not keep:
         for fr, w in zip(L, pts):
             q, _ = fr['Hip']; fr['Hip'] = (q, hip_rot.inverted() @ Vector((0, 0, w.z)))
     act = bpy.data.actions.new(gname); act.use_fake_user = True
@@ -369,35 +454,6 @@ for pb in T.pose.bones:
     pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = (1, 0, 0, 0); pb.location = (0, 0, 0)
 bpy.context.view_layer.update()
 
-# ---- 道具を付ける所 ----
-#   hand：握った手の中。+Z（ゲームでは +Y）＝柄から道具の頭への向き（親指の側）、+X＝打つ向き（手の指の向き）
-#   palm：手のひらの上。+Z＝手のひらの向き（本の上）、+X＝指の向き（本の背）
-#   ankle：足首の輪。+Z＝下（地面）、+X＝前
-def make_socket(sname, bone, kind):
-    b = TB[bone]
-    s = bone[0]
-    if kind == 'ankle':
-        z = Vector((0, 0, -1)); x = Vector((0, -1, 0))
-        foot = b.head_local
-        origin = foot + Vector((0, 0, (TB[f'{s}_Calf'].head_local - foot).length * 0.12))
-    else:
-        d = (TB[f'{s}_Mid1'].head_local - b.head_local)
-        hl = d.length; d = d.normalized()
-        across = (TB[f'{s}_Index1'].head_local - TB[f'{s}_Pinky1'].head_local).normalized()
-        palm = across.cross(d).normalized() * (1 if s == 'R' else -1)
-        if kind == 'hand':
-            z = across; x = (d - z * d.dot(z)).normalized()
-            origin = b.head_local + d * hl * 0.75 + palm * hl * 0.45
-        else:
-            z = palm; x = (d - z * d.dot(z)).normalized()
-            origin = b.head_local + d * hl * 0.6 + palm * hl * 0.25
-    y = z.cross(x).normalized(); x = y.cross(z).normalized()
-    M = Matrix((x, y, z)).transposed().to_4x4(); M.translation = origin
-    e = bpy.data.objects.new(sname, None); scn.collection.objects.link(e)
-    e.parent = T; e.parent_type = 'BONE'; e.parent_bone = bone
-    bpy.context.view_layer.update()
-    e.matrix_world = T.matrix_world @ M
-    print('付ける所', sname, bone, kind)
 for sname, sp in C.get('sockets', {}).items():
     make_socket(sname, sp['bone'], sp['kind'])
 

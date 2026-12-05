@@ -28,6 +28,11 @@
    "loop": false,
    "speed": 0
   },
+  "fm_heavy": {
+   "duration": 2.0,
+   "loop": false,
+   "speed": 0
+  },
   "hit": {
    "duration": 0.4,
    "loop": false,
@@ -71,6 +76,31 @@
   "supine_up": {
    "duration": 1.4667,
    "loop": false,
+   "speed": 0
+  },
+  "fm_c1": {
+   "duration": 0.9333,
+   "loop": false,
+   "speed": 0
+  },
+  "fm_c2": {
+   "duration": 1.1333,
+   "loop": false,
+   "speed": 0
+  },
+  "fm_hook": {
+   "duration": 1.5,
+   "loop": false,
+   "speed": 0
+  },
+  "fm_crit": {
+   "duration": 1.9333,
+   "loop": false,
+   "speed": 0
+  },
+  "fm_till": {
+   "duration": 2.2,
+   "loop": true,
    "speed": 0
   }
  }
