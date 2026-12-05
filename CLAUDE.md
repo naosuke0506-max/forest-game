@@ -261,7 +261,7 @@
   - **耕屍の直しと致命攻撃のカメラ**（2026-12-05。利用者の指示。2 回に分けた 1 回目。`docs/DESIGN.md` の「耕屍の直しと致命攻撃のカメラ」）：連擊は踏み込む（`CREATURES.farmer.moves` の `steps`＝[始め, 終わり, m]。
     体を運ぶのは `combat.js` の `clawSteps`。前の人の手前 1.1 m で止まる。動きの足は同じ速さで後ろへ流す＝`farmer_moves.py` の `plant`）。強擊は叩きつけ（英雄の slam_v → うつ伏せから起きる。`REACT.slam_v`・`slamDown`・
     倒れた人の起き方は `f.lieRise`）。耕屍の走りの動きは無くし、歩きを速く流す（速さ 0.4＝1.2 m/秒）。
-    致命攻撃・背刺のカメラは `js/render/crit-show.js`（自分が入れる・受ける時。2 人を横から・黒い帯・字・一撃の閃光）。その間は入れる人も受ける人も無敵（`combat.js` の `critGuard`。
+    致命攻撃・背刺のカメラは `js/render/crit-show.js`（自分が入れる・受ける時。2 人を横から・黒い帯・字・一撃の閃光。置き場所は壁・岩のほか、手前の茂み・若木＝`main.js` の `player.leafy` と背の高い草＝`player.grassAt` も避ける）。その間は入れる人も受ける人も無敵（`combat.js` の `critGuard`。
     入れている本人の一撃だけ通す＝`criticalWound`・`lethal`）。英雄の動きを足したら 6 人とも作り直し、前の模型と `animdiff.mjs` で比べる（作業用の場所の `before_slam/`）。
     耕屍の動きの姿は `clipsheet.py` に `TOOL=鍬の GLB`・`STEPS=` を付けて撮る。② 誦屍・鎖童を操作できるようにして教練を足すのは、利用者が技の案を見て足してから
 - **歩きの動き**（2026-11-16。`js/render/character-view.js`）：脚の動きは進む向きで選ぶ（`legs`：歩き・走り・後ろ歩き・横歩き strafe_r/l）。
