@@ -285,6 +285,32 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
       playSample(d, 'hit_metal', { t: 0.04, rate: 0.6, gain: 0.6 });
       voice(f, 'v_hurt', 0.8, { t: 0.05 });
     },
+    /** 耕屍の技（2026-12-05）：出血が 100%（湿った音と血の飛び散る音）・拘束（鍬が肩に食い込み、膝をつく）・吹き飛ぶ（地面に落ちる）・氣力が足りない（小さな鈍い音） */
+    bleed(f) {
+      const d = at(f, 1);
+      if (!d) return;
+      playSample(d, 'hit_flesh', { rate: 0.7 * jitter(0.06), gain: 0.95 });
+      noiseHit(d, { t: 0.02, dur: 0.45, type: 'lowpass', freq: 900 * jitter(0.1), freqEnd: 260, q: 2.2, attack: 0.01, gain: 0.5 });   // ぴしゃっと散る
+      noiseHit(d, { t: 0.18, dur: 0.35, type: 'bandpass', freq: 520, freqEnd: 300, q: 4, attack: 0.04, gain: 0.18 });            // したたる
+      voice(f, 'v_hurt', 1, { t: 0.04 });
+    },
+    hookedDown(f) {
+      const d = at(f, 1);
+      if (!d) return;
+      playSample(d, 'hit_flesh', { rate: 0.6 * jitter(0.05), gain: 1 });
+      playSample(d, 'body_fall', { t: 0.32, rate: 1.2, gain: 0.7 });   // 膝をつく
+      voice(f, 'v_hurt', 0.9, { t: 0.05 });
+    },
+    blown(f) {
+      const d = at(f, 1);
+      if (!d) return;
+      playSample(d, 'body_fall', { t: 0.42, rate: 0.95 * jitter(0.05), gain: 1 });   // 仰向けに落ちる
+      playSample(d, 'roll_cloth', { t: 0.5, rate: 0.9, gain: 0.5 });
+    },
+    energyShort(f) {
+      const d = at(f, 0.6);
+      if (d) toneHit(d, { dur: 0.18, f0: 150, f1: 110, type: 'triangle', gain: 0.14 });
+    },
     bowRelease(f) {
       const d = at(f, 1);
       if (!d) return;
@@ -870,6 +896,11 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
   combat.on('hit', ({ attacker, target, guarded, kind }) => { if (kind === 'melee' || kind === 'arrow') sfx.hit(attacker, target, guarded, kind); });
   combat.on('strike', ({ fighter, hits, blocked }) => { if (!hits && blocked) sfx.strikeObstacle(fighter); });
   combat.on('guardBreak', ({ fighter }) => sfx.guardBreak(fighter));
+  // 耕屍の技（2026-12-05）
+  combat.on('bleed', ({ fighter }) => sfx.bleed(fighter));
+  combat.on('hookedDown', ({ fighter }) => sfx.hookedDown(fighter));
+  combat.on('blown', ({ fighter }) => sfx.blown(fighter));
+  combat.on('energyShort', ({ fighter }) => { if (fighter === me) sfx.energyShort(fighter); });
   combat.on('shieldSkill', ({ fighter }) => sfx.shieldSwing(fighter));
   combat.on('shieldStrike', ({ fighter, skill, hits }) => { if (hits) sfx.shieldHit(fighter, !!skill.push); });
   combat.on('fire', ({ fighter }) => sfx.bowRelease(fighter));

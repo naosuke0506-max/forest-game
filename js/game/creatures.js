@@ -17,7 +17,8 @@ export const CREATURE_ID0 = 100;
 export function createCreature(id, type) {
   const T = CREATURES[type];
   const c = {
-    id, creature: type, name: T.name, char: null, isPlayer: false, human: false, color: '#8a8070',
+    id, creature: type, backstab: !!T.backstab,   // 背刺を取れるか（耕屍・誦屍。game/critical.js。2026-12-05 まで入れ忘れていた）
+    name: T.name, char: null, isPlayer: false, human: false, color: '#8a8070',
     x: 0, z: 0, y: null, yaw: 0, pitch: 0,
     alive: false,
     dormant: true,           // 出ていない（倒れた体も消えた）。見た目を作らない・計算しない
@@ -33,6 +34,9 @@ export function createCreature(id, type) {
     prey: null,              // 追っている英雄（bot が「自分を狙っている」と分かるように）
     mood: 'idle',            // idle（うろつく）/ chase（追う）/ search（最後に分かった所へ）/ return（住みかへ帰る）
     zeal: 0,                 // 狂信（誦屍の讀經）の残りの秒。速く・強く・ひるまない
+    energy: T.energy?.max ?? 0,   // エネルギー（耕屍の拘束攻撃。時間で溜まる。2026-12-05）
+    lying: 0,                // 吹き飛ばされて倒れている残りの秒（耕屍の二撃目を受けた。game/combat.js）
+    tilling: false,          // 畑を耕している（見た目は耕す動き。game/creature-ai.js）
   };
   initStance(c);
   return c;
@@ -62,11 +66,30 @@ function wake(c, p) {
   Object.assign(c, fresh);
   c.alive = true; c.dormant = false;
   c.x = p.x; c.z = p.z; c.y = p.y; c.yaw = p.yaw;
-  c.home = { x: p.x, z: p.z, r: CREATURES[c.creature].home };
+  // field：畑に出た耕屍の畑（その中を歩いて耕す。マルチの子へも送るので、四角の形だけを写す）
+  const F = p.field;
+  c.home = { x: p.x, z: p.z, r: CREATURES[c.creature].home, field: F ? { x: F.x, z: F.z, w: F.w, d: F.d, yaw: F.yaw } : null };
+}
+
+/**
+ * 英雄の記録を、プレイヤーが操作するクリーチャーにする（2026-12-05。教練で耕屍を選んだ。③ で 1 號藥を飲んだ時も使う）。
+ * 英雄の並び（match.fighters）のまま、体・技・体力をクリーチャーのもの（CREATURES の play）に替える。武器・楯・左手・必殺技は無くなる
+ */
+export function becomeCreature(f, type) {
+  const T = CREATURES[type];
+  const hp = T.play?.hp ?? T.hp;
+  Object.assign(f, {
+    creature: type, backstab: !!T.backstab, mutated: true,
+    weapon: null, primary: null, sidearm: null, shield: null, left: null, leftLabel: null,
+    weight: T.weight, armor: T.armor, size: T.size,
+    energy: T.energy?.max ?? 0, lying: 0, tilling: false, ultLeft: 0,
+  });
+  f.stats.maxHp = hp; f.stats.hp = hp; f.stats.speed = T.speed;
+  return f;
 }
 
 // 向き付きの四角（家・畑・教会。world/villages.js の rectDist と同じ回し方）の、中の点 (u, v) を外の座標へ
-function fromRect(h, u, v) {
+export function fromRect(h, u, v) {
   const a = (h.yaw * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
   return { x: h.x + u * c + v * s, z: h.z - u * s + v * c };
 }
@@ -128,7 +151,7 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
       return fromRect(h, u, v);
     };
     if (type === 'farmer') {
-      if (fields.length && rng.next() < 0.6) { const f = pick(fields); return fromRect(f, between(-f.w / 2 + 1.5, f.w / 2 - 1.5), between(-f.d / 2 + 1.5, f.d / 2 - 1.5)); }
+      if (fields.length && rng.next() < 0.6) { const f = pick(fields); return { ...fromRect(f, between(-f.w / 2 + 1.5, f.w / 2 - 1.5), between(-f.d / 2 + 1.5, f.d / 2 - 1.5)), field: f }; }
       if (houses.length) return nearHouse(2, 6);
     } else if (type === 'preacher') {
       if (churches.length && (rng.next() < 0.5 || !plazas.length)) {
@@ -147,7 +170,7 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
     for (let k = 0; k < 30; k++) {
       const p = candidate(type);
       const y = okSpot(p.x, p.z);
-      if (y !== null) return { x: p.x, z: p.z, y, yaw: rng.next() * 360 - 180 };
+      if (y !== null) return { x: p.x, z: p.z, y, yaw: rng.next() * 360 - 180, field: p.field || null };
     }
     return null;
   }
@@ -205,7 +228,7 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
             const a = rng.next() * Math.PI * 2, r = between(1.6, 3.4);
             const x = lead.x + Math.cos(a) * r, z = lead.z + Math.sin(a) * r;
             const y = okSpot(x, z);
-            if (y !== null) { spawn(ready[i], { x, z, y, yaw: lead.yaw + between(-40, 40) }); break; }
+            if (y !== null) { spawn(ready[i], { x, z, y, yaw: lead.yaw + between(-40, 40), field: lead.field }); break; }
           }
         }
         break;   // 1 回に 1 組だけ

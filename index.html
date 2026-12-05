@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1b211c">
 <title>時輪戰記</title>
 <!-- 版の番号（js/version.js と同じ値。古いファイルが混ざったら main.js が取り直す） -->
-<script>window.__BUILD = '2026-12-05.1';</script>
+<script>window.__BUILD = '2026-12-05.2';</script>
 <link rel="stylesheet" href="./css/style.css">
 <!-- 読み込みを速くする：ページを開いた瞬間に、エンジンと質感画像を並行して取りに行く -->
 <link rel="modulepreload" href="./vendor/playcanvas/2.23.3/playcanvas.min.mjs">
@@ -45,6 +45,7 @@
 <link rel="modulepreload" href="./js/ui/time-gate.js">
 <link rel="modulepreload" href="./js/game/miracles.js">
 <link rel="modulepreload" href="./js/render/miracle-fx.js">
+<link rel="modulepreload" href="./js/render/blood.js">
 <link rel="modulepreload" href="./js/render/intro.js">
 <link rel="modulepreload" href="./js/render/coffin.js">
 <link rel="modulepreload" href="./js/ui/matching.js">
@@ -262,6 +263,12 @@
   </div>
   <!-- 体力の板の下：効き目の残り（加護・淨炎・光壁・燃えている。祓魔僧の奇跡） -->
   <div id="buffs" class="buffs" hidden></div>
+  <!-- 下の真ん中：魔物を操作している間の氣力（エネルギー。時間で溜まり、拘束攻撃などの技で使う。2026-12-05。js/match-session.js） -->
+  <div id="energy" class="energy" hidden>
+    <span class="en-name" data-ruby>氣力<small class="sub">エネルギー</small></span>
+    <div id="en-segs" class="en-segs"></div>
+    <span id="en-note" class="en-note"></span>
+  </div>
   <!-- 右下：操作ボタン。右手（攻撃）・左手（盾で防御・強攻撃・持ち替え・祓魔僧は奇跡）・回避 -->
   <button id="btn-left" class="act-btn left" type="button">左手</button>
   <!-- 替（祓魔僧だけ）：唱える奇跡を次へ替える（PC は H）。奇跡を 2 つ以上覚えると出る -->
@@ -484,10 +491,16 @@
     </div>
     <!-- 教練（2026-11-28。利用者の指示：教練を選んだら人物を選び、それから教練を選ぶ）：1. 人物・武器 → 2. 教練の札 -->
     <div class="pane" data-pane="tchar" hidden>
+      <!-- 英雄か魔物か（2026-12-05。利用者の指示「チュートリアルで、キャラかクリーチャーかを選び、操作できる」） -->
+      <div id="tside" class="tside" role="group" aria-label="英雄か魔物か">
+        <button type="button" class="tside-btn sel" data-side="hero" aria-pressed="true" data-ruby>英雄</button>
+        <button type="button" class="tside-btn" data-side="beast" aria-pressed="false" data-ruby>魔物<small class="sub">クリーチャー</small></button>
+      </div>
       <div id="tchar-select" class="char-select"></div>
+      <div id="tbeast-select" class="char-select" hidden></div>
       <p id="tchar-desc" class="char-desc"></p>
       <div id="tloadout" class="loadout"></div>
-      <p class="lo-note">教練で使う人物を選ぶ（武器は英雄ごとの専用の物。ここで選んだ人物は、大廳と戰鬥でもそのまま）</p>
+      <p class="lo-note" id="tchar-note">教練で使う人物を選ぶ（武器は英雄ごとの専用の物。ここで選んだ人物は、大廳と戰鬥でもそのまま）</p>
       <button type="button" class="start" data-go="tutorial">次</button>
     </div>
     <div class="pane" data-pane="tutorial" hidden>

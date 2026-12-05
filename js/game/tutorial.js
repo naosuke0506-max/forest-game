@@ -254,9 +254,29 @@ export const LESSONS = {
       { text: '「神罰雷」に替えて、案山子を狙って雷の槍を投げ、当てる', done: (S) => S.strikeHits.thunder >= 1 },
     ],
   },
+  // 耕屍を操作する（2026-12-05。利用者の指示「チュートリアルで、キャラかクリーチャーかを選び、操作できる」）：大廳の教練で「魔物」を選ぶと出る。
+  //   creature：操作する魔物（game/creatures.js の becomeCreature）。案山子は 3 人：前（ふつう）・左（重い鎧。一撃目ではひるまない）・右（楯を構える）
+  farmer: {
+    name: '耕屍', creature: 'farmer', desc: '耕屍を操作する。鍬の連擊・強擊・拘束・致命攻撃と、出血を覚える（耕屍は走れない）',
+    bots: [{ char: 'sword', role: 'dummy' }, { char: 'blunt', role: 'dummy' }, { char: 'shield', role: 'guard' }],
+    setup({ me, bots }) {
+      place(bots[0], me, 2.3, 0);
+      place(bots[1], me, 3.6, -60);   // 左
+      bots[1].toughness = 'heavy';     // 重い鎧（ヘビーアーマー）：ふつうの攻撃ではひるまない
+      place(bots[2], me, 4.4, 60);    // 右
+    },
+    steps: [
+      { text: '移動スティック（PC は W A S D）で 3 m 歩く（耕屍は走れない）', done: (S) => S.moved >= 3 },
+      { text: '前の案山子に、攻擊ボタンを短く押して一撃目、続けてもう一度押して二撃目（PC は J）。二撃目が当たると吹き飛ぶ', done: (S) => S.blown >= 1 },
+      { text: '左の重い鎧の案山子に、攻擊ボタンを長押しして強擊（PC は J を長押し）。一撃目ではひるまない相手も、大きくよろめく', done: (S) => S.crushed >= 1 },
+      { text: '画面の下の氣力が満ちたら、右の楯を構えた案山子の方を向いて拘束ボタン（PC は G）。楯の上から引き倒して無防備にする', done: (S) => S.hooked >= 1 },
+      { text: '無防備な間に、正面から攻擊ボタン（「致命」に変わる）で致命攻撃', done: (S) => S.fatals >= 1 },
+      { text: '鍬を当て続けて、相手の出血を 100% にする（体力の上限の 4 分の 1 を奪い、血の跡が残る）', done: (S) => S.bleeds >= 1 },
+    ],
+  },
 };
-/** 大廳に並べる順 */
-export const LESSON_ORDER = ['basic', 'fatal', 'backstab', 'search', 'searchBed', 'ambush', 'cover', 'ult', 'control', 'shield', 'miracle', 'miracleStrike'];
+/** 大廳に並べる順（creature の教練は、大廳で「魔物」を選んだ時だけ出る） */
+export const LESSON_ORDER = ['basic', 'fatal', 'backstab', 'search', 'searchBed', 'ambush', 'cover', 'ult', 'control', 'shield', 'miracle', 'miracleStrike', 'farmer'];
 
 /** 相手を、自分の向きから右へ ang 度の向きに d m、さらに右へ side m ずらして置き、こちらを向かせる */
 function place(f, me, d, ang = 0, side = 0) {
@@ -335,7 +355,8 @@ export function createTutorBot(f, role, me) {
 export function createTutorState(lesson, { me, combat, cover, match }) {
   const S = { moved: 0, turned: 0, sprinted: false, hits: 0, dodges: 0, inside: false, searched: 0, kills: 0, covered: false, hid: false,
     fatals: 0, backstabs: 0, guardBreaks: 0, backReady: false, guarded: 0, ult: false, ultHits: 0, shieldHits: 0, controls: 0, holyMarks: 0,
-    miracles: {}, ignited: 0, strikeHits: { pillar: 0, fireball: 0, thunder: 0 } };
+    miracles: {}, ignited: 0, strikeHits: { pillar: 0, fireball: 0, thunder: 0 },
+    blown: 0, crushed: 0, hooked: 0, bleeds: 0 };   // 耕屍の教練：吹き飛ばした・強くよろめかせた・引き倒した・出血させた
   const ultHit = new Set();
   let lastX = me.x, lastZ = me.z, lastYaw = me.yaw;
   combat.on('hit', ({ attacker, target, amount, guarded, kind }) => {
@@ -355,6 +376,10 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
   combat.on('dodge', ({ fighter }) => { if (fighter === me) S.dodges++; });
   combat.on('searchStart', ({ fighter }) => { if (fighter === me) S.searched++; });
   combat.on('guardBreak', ({ by }) => { if (by === me) S.guardBreaks++; });   // 相手の楯を崩した（ガードブレイク）
+  combat.on('blown', ({ by }) => { if (by === me) S.blown++; });              // 耕屍の二撃目で吹き飛ばした
+  combat.on('crushed', ({ by }) => { if (by === me) S.crushed++; });          // 強擊で大きくよろめかせた
+  combat.on('hookedDown', ({ by }) => { if (by === me) S.hooked++; });        // 拘束攻撃で引き倒した
+  combat.on('bleed', ({ by }) => { if (by === me) S.bleeds++; });             // 出血させた
   cover.on('enter', ({ fighter }) => { if (fighter === me) S.covered = true; });
   match.on('eliminated', ({ victim, killer }) => { if (killer === me && victim !== me) S.kills++; });
   // 致命の一撃・背刺を決めた（倒しきったときは 'lethal' だけが来る）

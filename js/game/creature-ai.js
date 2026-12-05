@@ -3,12 +3,15 @@
 //   追う → 届けば攻める（game/combat.js の creatureAttack・creatureChant）→ 見失うと最後に分かった所へ → 諦めて住みかへ帰る
 //   狙うのは英雄だけ（クリーチャー同士は争わない）。攻められたら、攻めた英雄に気づく（alert）
 //   3 種の違い（利用者の指示「見た目だけが違うことは無しにする」。動きは Claude の案）：
-//     耕屍：遅いが、まっすぐ寄って鍬を振り下ろす。楯で受けるとスタミナを大きく削られる（combat.js の drain）
+//     耕屍：ふだんは畑を耕している（畑に出た耕屍。立ち止まると耕す動き）。見つけるとノロノロ（走れない）寄って、
+//       一撃目 → 二撃目、楯を構えた相手には強攻撃（楯で受けるとスタミナを大きく削られる）。エネルギーが溜まっていれば、
+//       少し離れた所から拘束攻撃で踏み込む。無防備な相手が正面にいれば、致命攻撃（2026-12-05。利用者の指示「共通」の 2 回目）
 //     誦屍：近寄らず、相手から keep の間合いを保って讀經（まわりの仲間が狂信になる）。近づかれると本で打って押し返し、下がる
 //     鎖童：小さく静かに寄り（ただし鎖の音は遠くまで聞こえる）、from の間合いから跳びかかって、鎖の重りを振り回す（まわり全部に当たる）
 //   考えるのは 1 秒に CREATURE_RULES.mindHz 回。英雄の誰からも doze m より遠いと、考えるのを間引き、立ち止まる
 import { CREATURES, CREATURE_RULES as R } from './data.js';
 import { moveFighter } from './movement.js';
+import { fromRect } from './creatures.js';
 
 const DEG = Math.PI / 180;
 const wrap = (a) => ((a + 540) % 360) - 180;
@@ -43,7 +46,7 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
   function perceive(c, m, T) {
     let best = null, bd = Infinity, near = Infinity;
     for (const h of match.fighters) {
-      if (!h.alive) continue;
+      if (!h.alive || h.creature) continue;   // クリーチャーになった英雄（教練の耕屍・③ の 1 號藥）は、仲間として狙わない
       const d = Math.hypot(h.x - c.x, h.z - c.z);
       near = Math.min(near, d);
       if (h.hidden || d > T.sight || d >= bd) continue;
@@ -124,7 +127,23 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       }
       return d < lo * 0.6 ? true : null;
     }
-    // 耕屍：まっすぐ寄って、届いたら振り下ろす
+    // 耕屍：ノロノロ寄って、届けば一撃目（二撃目は step が続ける）か強攻撃。エネルギーがあれば拘束攻撃。無防備な相手には致命攻撃
+    if (c.creature === 'farmer' && T.moves) {
+      const AI = T.ai, M = T.moves;
+      if (m.cool <= 0 && facing < 30 && t.helpless > 0 && combat.tryCritical(c)) { m.cool = AI.cool; return true; }
+      const [h0, h1] = AI.hookFrom;
+      if (m.cool <= 0 && m.seen && (c.energy || 0) >= M.hook.energy && d >= h0 && d <= h1 && facing < 15 && !(t.helpless > 0)) {
+        if (combat.creatureMove(c, 'hook', d - M.hook.pull)) { m.cool = AI.cool + M.hook.time; return true; }
+      }
+      if (d <= M.c1.reach * 0.9) {
+        if (m.cool <= 0 && facing < 25) {
+          const heavy = rng.next() < (t.guarding ? AI.guardOdds : AI.heavyOdds);
+          if (combat.creatureMove(c, heavy ? 'heavy' : 'c1')) { m.combo = !heavy; m.cool = AI.cool + (heavy ? M.heavy.time : M.c1.time + M.c2.time); }
+        }
+        return true;
+      }
+      return null;
+    }
     if (d <= A.reach * 0.85) {
       if (m.cool <= 0 && facing < 25 && combat.creatureAttack(c, A)) m.cool = A.cool + A.windup + A.recovery;
       return true;
@@ -141,8 +160,15 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       decide(c, m, T, every);
       m.think = every;
     }
-    const busy = !!c.action || c.stun > 0 || c.pinned > 0 || c.helpless > 0 || c.paralyzed > 0;
+    const busy = !!c.action || c.stun > 0 || c.pinned > 0 || c.helpless > 0 || c.paralyzed > 0 || c.lying > 0;
+    c.tilling = false;
     if (SCRIPTED.has(c.action?.kind)) return 0;
+    // 耕屍の一撃目が当たる時刻を過ぎた：まだ相手が近ければ、二撃目を続ける（当たって相手がひるんでいれば、つながる）
+    if (m.combo && c.action?.kind === 'claw' && c.action.key === 'c1' && c.action.hit) {
+      m.combo = false;
+      const t = m.target;
+      if (t && t.alive && Math.hypot(t.x - c.x, t.z - c.z) < T.moves.c2.reach + 0.6) combat.creatureMove(c, 'c2');
+    }
     m.input.forward = 0; m.input.strafe = 0;
     m.input.yaw = c.yaw;
     let pace = 0.55;   // 歩く速さの倍率（うろつく）
@@ -165,11 +191,16 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       } else if (c.mood === 'return' && c.home) {
         steer(c, m, c.home.x, c.home.z); pace = 0.75;
       } else if (c.home) {
-        // うろつく：住みかのまわりの所へゆっくり歩き、着いたら少し立ち止まる
-        if (m.pause > 0) m.pause -= dt;
+        // うろつく：住みかのまわりの所へゆっくり歩き、着いたら少し立ち止まる。
+        // 畑に出た耕屍（till）は畑の中を歩き、立ち止まっている間（till.stay 秒）は耕す
+        const F = c.home.field, till = F && T.till;
+        if (m.pause > 0) { m.pause -= dt; c.tilling = !!till; }
         else {
-          if (!m.goal) { const a = rng.next() * Math.PI * 2, r = Math.sqrt(rng.next()) * c.home.r; m.goal = { x: c.home.x + Math.cos(a) * r, z: c.home.z + Math.sin(a) * r }; }
-          if (Math.hypot(m.goal.x - c.x, m.goal.z - c.z) < 0.8) { m.goal = null; m.pause = between(2, 6); }
+          if (!m.goal) {
+            if (till) m.goal = fromRect(F, between(-F.w / 2 + 1.2, F.w / 2 - 1.2), between(-F.d / 2 + 1.2, F.d / 2 - 1.2));
+            else { const a = rng.next() * Math.PI * 2, r = Math.sqrt(rng.next()) * c.home.r; m.goal = { x: c.home.x + Math.cos(a) * r, z: c.home.z + Math.sin(a) * r }; }
+          }
+          if (Math.hypot(m.goal.x - c.x, m.goal.z - c.z) < 0.8) { m.goal = null; m.pause = till ? between(...T.till.stay) : between(2, 6); }
           else steer(c, m, m.goal.x, m.goal.z);
         }
       }

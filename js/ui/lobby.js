@@ -6,7 +6,7 @@ import { hasName } from '../core/profile.js';
 import { askName } from './namer.js';
 import { L } from './labels.js';
 import { ruby, rubyIn } from './ruby.js';
-import { CHARACTERS, MODES, MAPS, ARMS, MUTATIONS, PHASES, HERO_ARMS, heroArm } from '../game/data.js';
+import { CHARACTERS, CREATURES, MODES, MAPS, ARMS, MUTATIONS, PHASES, HERO_ARMS, heroArm } from '../game/data.js';
 import { resolveLoadout } from '../game/match.js';
 import { createCodex } from './codex.js';
 import { LESSONS, LESSON_ORDER } from '../game/tutorial.js';
@@ -66,9 +66,13 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
   const panes = Object.fromEntries([...lobby.querySelectorAll('.pane')].map((p) => [p.dataset.pane, p]));
 
   // ---- 選んでいる物 ----
-  const pick = { mode: 'kodoku', map: 'forest', char: 'shield', arms: null, mutation: null };
+  // side・beast：教練で英雄か魔物か（2026-12-05。魔物は操作できる物＝CREATURES の play があるものだけ）
+  const BEASTS = Object.keys(CREATURES).filter((id) => CREATURES[id].play);
+  const pick = { mode: 'kodoku', map: 'forest', char: 'shield', arms: null, mutation: null, side: 'hero', beast: BEASTS[0] || null };
   const loadouts = Object.fromEntries(Object.keys(CHARACTERS).map((id) => [id, resolveLoadout(id)]));
-  const show = () => onShow(pick.char, { ...loadouts[pick.char] });
+  // 大廳に立たせる人物：教練の画面で魔物を選んでいる間は、その魔物
+  const beastNow = () => (TSTEPS.includes(step) && pick.side === 'beast' && pick.beast ? pick.beast : null);
+  const show = () => onShow(pick.char, { ...loadouts[pick.char], ...(beastNow() ? { creature: beastNow() } : {}) });
 
   // ---- 画面の切り替え ----
   const codex = createCodex({ hall });
@@ -76,7 +80,9 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
   function go(to) {
     // 圖鑑を閉じたら、動きと武器を片付けて、選んでいる人物を立たせ直す
     if (step === 'codex' && to !== 'codex') { codex.close(); show(); }
+    const was = beastNow();
     step = to;
+    if (beastNow() !== was) show();   // 教練の画面に入った・出た：大廳の人物を魔物・英雄に替える
     for (const [k, p] of Object.entries(panes)) p.hidden = k !== to;
     head.innerHTML = ruby(HEADS[to]);   // 読みにくい漢字にはふりがな（ui/ruby.js）
     const seq = TSTEPS.includes(to) ? TSTEPS : STEPS, i = seq.indexOf(to);
@@ -84,6 +90,7 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
     backBtn.hidden = to === 'hall';
     if (to === 'hall') renderWho();
     if (to === 'arms') renderArms();
+    if (to === 'tchar') renderSide();   // 戰鬥の人物の画面で英雄を替えた後でも、魔物を選んでいれば魔物の説明に
     if (to === 'tutorial') renderLessons();
     if (to === 'codex') codex.open(pick.char);
   }
@@ -109,9 +116,12 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
   let startFn = null;   // 試合を始める（ready で受け取る）
   const lessonEl = document.getElementById('lesson-list'), lessonNote = document.getElementById('lesson-note');
   function renderLessons() {
-    const name = CHARACTERS[pick.char].name;
+    // 魔物を選んでいれば、その魔物の教練だけ（LESSONS の creature）。英雄なら、魔物の教練は出さない
+    const beast = beastNow();
+    const name = beast ? CREATURES[beast].name : CHARACTERS[pick.char].name;
     lessonNote.innerHTML = `${ruby(name)}で行う。選ぶとすぐ始まる。手順は画面の左に出る`;
-    lessonEl.innerHTML = LESSON_ORDER.filter((id) => !LESSONS[id].char || LESSONS[id].char === pick.char).map((id) => {
+    const fits = (t) => (beast ? t.creature === beast : !t.creature && (!t.char || t.char === pick.char));
+    lessonEl.innerHTML = LESSON_ORDER.filter((id) => fits(LESSONS[id])).map((id) => {
       const t = LESSONS[id];
       return `<button type="button" class="pick" data-lesson="${id}"><span class="pick-name">${ruby(t.name)}</span>
         ${t.char ? `<span class="pick-when">${ruby(name)}だけの教練</span>` : ''}<span class="pick-desc">${esc(t.desc)}</span></button>`;
@@ -122,8 +132,8 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
     if (!b || !startFn || lessonEl.dataset.busy) return;
     lessonEl.dataset.busy = '1';
     b.querySelector('.pick-desc').textContent = `${L.loading}…`;
-    const id = b.dataset.lesson, char = LESSONS[id].char || pick.char;
-    try { await startFn(char, { ...loadouts[char], tutorial: id }); } finally { lobby.hidden = true; }
+    const id = b.dataset.lesson, char = LESSONS[id].char || pick.char, creature = LESSONS[id].creature || null;
+    try { await startFn(char, { ...loadouts[char], tutorial: id, ...(creature ? { creature } : {}) }); } finally { lobby.hidden = true; }
   });
 
   // ---- 戰鬥・戰場：1 つだけの札（今は蠱毒と森だけ） ----
@@ -179,6 +189,42 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
     }
   }
   renderChar();
+
+  // ---- 教練の人物：英雄か魔物か（2026-12-05）。魔物は、操作できる魔物の札と、その説明と技 ----
+  const sideEl = document.getElementById('tside'), beastList = document.getElementById('tbeast-select');
+  const tList = document.getElementById('tchar-select'), tDesc = document.getElementById('tchar-desc'), tLo = document.getElementById('tloadout');
+  const tNote = document.getElementById('tchar-note'), heroNote = tNote?.textContent || '';
+  const renderSide = () => {
+    const beast = pick.side === 'beast';
+    if (tNote) tNote.textContent = beast ? '教練で操作する魔物を選ぶ（魔物は今は教練だけ。戰鬥では英雄のまま）' : heroNote;
+    for (const b of sideEl?.children || []) { const on = b.dataset.side === pick.side; b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on); }
+    if (tList) tList.hidden = beast;
+    if (beastList) beastList.hidden = !beast;
+    if (!beast) { renderChar(); return; }
+    for (const b of beastList.children) b.classList.toggle('sel', b.dataset.id === pick.beast);
+    const T = CREATURES[pick.beast];
+    tDesc.textContent = T.play.desc || '';
+    tLo.innerHTML = (T.play.moves || []).map(([name, what]) => `<div class="lo-row" role="group" aria-label="${esc(name)}">
+      <span class="lo-label">${ruby(name)}</span><div class="lo-opts"><span class="lo-btn sel lo-fixed">${esc(what)}</span></div></div>`).join('');
+  };
+  if (sideEl && beastList) {
+    for (const id of BEASTS) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'char-btn'; b.dataset.id = id; b.innerHTML = ruby(CREATURES[id].name);
+      b.addEventListener('click', () => { pick.beast = id; renderSide(); show(); });
+      beastList.appendChild(b);
+    }
+    sideEl.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-side]');
+      if (!b || b.dataset.side === pick.side) return;
+      if (b.dataset.side === 'beast' && !BEASTS.length) return;
+      pick.side = b.dataset.side;
+      renderSide();
+      show();
+    });
+    // 英雄の札を押したら、英雄の側へ戻す（戰鬥の人物の画面と同じ札）
+    tList?.addEventListener('click', () => { if (pick.side !== 'hero') { pick.side = 'hero'; renderSide(); } });
+  }
 
   // ---- 兵器・變異：キャラの時代のものから、それぞれ 1 つ（強いほど遅く届く） ----
   const armsEl = document.getElementById('arms-list'), mutEl = document.getElementById('mut-list');

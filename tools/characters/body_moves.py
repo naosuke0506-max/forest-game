@@ -10,6 +10,8 @@
 #   crit_v          前から致命の一撃を受ける（のけぞって 2 歩よろけ、尻もちをついて仰向けに倒れる。2026-12-05）
 #   supine_up       仰向けから起き上がる（致命の一撃・引きずり出された後。2026-12-05）
 #   guard_break     崩し（楯・武器を外へ大きく弾かれ、胸を開いてふらつき、立て直す。2026-12-05）
+#   blown           吹き飛ばされる（耕屍の二撃目。後ろへ飛んで背中から落ち、仰向けに倒れる。2026-12-05）
+#   hooked_v        耕屍の拘束攻撃を受ける（左肩に鍬を打ち込まれ、前へ引き倒されて両膝をつき、うなだれる → 立ち上がる。2026-12-05）
 #   hit_l_<向き>    被弾（軽い）：攻撃された向き（f 前・b 後ろ・l 左・r 右）と反対へ、体がはじかれる
 #   hit_h_<向き>    被弾（重い）：大きくのけぞり、押された向きへ一歩よろける
 #   stagger_<向き>  よろめき（防御を崩された・長いひるみ）：腕が泳ぎ、何歩もよろけてから立て直す
@@ -758,6 +760,73 @@ def guard_break_keys(shield):
     return keys, 0.35
 
 
+# ======================= 耕屍の技を受ける（2026-12-05） =======================
+def blown_keys(shield):
+    """吹き飛ばされる（耕屍の二撃目）：一撃でのけぞって足が浮き、後ろへ飛んで背中から落ち、仰向けに倒れる。
+    体はゲームが後ろへ運ぶ（game/data.js の CREATURES.farmer の blow）。倒れきるのは 0.80 秒。
+    倒れた姿は仰向けから起き上がる動き（supine_up）の始めと同じ（腰は立つ所の SUPINE_HIP m 後ろ）"""
+    S = ready(shield)
+    hb = -SUPINE_HIP
+    up_k = (-0.12, 0, 1)
+    shR, shL = S['R']['wrist'], S['L']['wrist']
+    sh_up = ((0, 1, 0.2), (0, 0.2, 1))
+    R, L = _arms_free(shield, shR, shL)
+    calm = _pose(S, S['hip'], S['hip_rot'], S['chest'], (0, 0), S['L_foot'], S['R_foot'], up_k, (0.12, 0, 1), R, L)
+    # 一撃：胸から後ろへのけぞり、両腕が前へ投げ出される
+    R, L = _arms_free(shield, add(shR, (0.20, 0.25, 0.30)), add(shL, (-0.20, 0.25, 0.30)))
+    imp = _pose(S, (0.0, -0.06, -0.14), (0, -18, 0), (0, -26, 0), (0, -34), S['L_foot'], (0.17, -0.10, 22, 25, 0.02, 0), up_k, (0.12, 0, 1), R, L,
+                clav=(12.0, 12.0))
+    # 宙へ：足が地面を離れ、体が後ろへ倒れていく（膝は軽く曲がる）
+    R, L = _arms_free(shield, add(shR, (0.30, 0.45, 0.20)), add(shL, (-0.30, 0.45, 0.20)))
+    air = _pose(S, (0.0, 0.02, -0.22), (0, -40, 0), (0, -18, 0), (0, -40), (-0.14, 0.28, 0, 0, 0.36, 0), (0.15, 0.22, 10, 0, 0.42, 0),
+                (0, 0.6, 1), (0, 0.6, 1), R, L, clav=(10.0, 10.0))
+    fall = _pose(S, (0.0, -0.46, -0.30), (0, -66, 0), (0, -12, 0), (0, -50), (-0.13, 0.50, 0, -10, 0.40, 0), (0.14, 0.46, 6, -10, 0.46, 0),
+                 (0, 1, 0.3), (0, 1, 0.3), R, L, look_k=0.7)
+    # 背中から落ちる：腕は横へ投げ出し、脚は前へ（supine_up の始めの姿）
+    R, L = _arms_free(shield, shR, shL, rw=(0.50, 0.04, hb - 0.06), lw=(-0.50, 0.04, hb - 0.06), mix_r=1.0, mix_l=1.0,
+                      rpole=(0.3, 1, -0.2), lpole=(-0.3, 1, -0.2), sh=sh_up, flat=True)
+    lying = _pose(S, (0.0, -0.88, hb), (0, -84, 0), (0, -6, 0), (0, -70), (-0.12, hb + 0.85, -8, -10, 0, 0), (0.13, hb + 0.86, 10, -10, 0, 0),
+                  (0, 1, 0.1), (0, 1, 0.1), R, L, look_k=0.6)
+    bounce = P(lying, hip=(0.0, -0.82, hb), hip_rot=(0, -76, 0), look=(0, -58))
+    return [(0.0, calm, None), (0.06, imp, 'o'), (0.24, air, 'io'), (0.46, fall, 'i'), (0.58, lying, 'i'), (0.68, bounce, 'o'),
+            (0.80, lying, 'io'), (1.10, lying, 'l')]
+
+
+def hooked_v_keys(shield):
+    """耕屍の拘束攻撃を受ける：左肩に鍬を打ち込まれて肩が落ち、前へ引き倒されて両膝をつく。うなだれたまま動けない
+    （無防備。game/data.js の CREATURES.farmer の hook.helpless 秒）。その後、片膝立ちから立ち上がる。
+    体はゲームが耕屍の前へ引き寄せる"""
+    S = ready(shield)
+    base_k = {'L_knee': (-0.12, 0, 1), 'R_knee': (0.12, 0, 1)}
+    knees = {'L_knee': (0, -0.2, 1), 'R_knee': (0, -0.2, 1)}
+    calm = P(S, hip=(0.0, -0.02, 0.0), hip_rot=(-4, 3, 0), chest=(0, 2, 0), look=(-6, 4), **base_k)
+    # 左肩を打たれる：左肩が落ち、体が左へよじれて沈む
+    struck = P(calm, hip=(-0.03, -0.14, 0.06), hip_rot=(6, 12, 10), chest=(8, 18, 14), look=(14, 26), L_clav=-12.0, R_clav=8.0,
+               R=dict(calm['R'], wrist=add(calm['R']['wrist'], (0.30, 0.28, -0.05))),
+               L=dict(calm['L'], wrist=add(calm['L']['wrist'], (-0.12, -0.12, 0.05))),
+               L_foot=add(S['L_foot'], (0, 0, 0, 25, 0, 0)), R_foot=add(S['R_foot'], (0, 0, 0, 10, 0, 0)))
+    # 前へ引かれる：膝が抜ける
+    pulled = P(struck, hip=(-0.02, -0.34, 0.16), hip_rot=(4, 20, 6), chest=(6, 24, 8), look=(8, 30), L_clav=-10.0, R_clav=4.0,
+               R=dict(calm['R'], wrist=add(calm['R']['wrist'], (0.15, -0.05, 0.10))),
+               L=dict(calm['L'], wrist=add(calm['L']['wrist'], (-0.05, -0.15, 0.08))),
+               L_foot=(-0.14, -0.12, 0, 50, 0, 0), R_foot=(0.15, -0.10, 6, 55, 0, 0), **knees)
+    # 両膝をつき、うなだれる（左肩は落ちたまま）
+    kneel = P(S, hip=(0.0, -0.52, 0.10), hip_rot=(2, 12, 4), chest=(4, 18, 8), look=(6, 34), L_clav=-10.0, R_clav=0.0,
+              R=dict(S['R'], wrist=add(S['R']['wrist'], (0.02, -0.15, 0.0))),
+              L=dict(S['L'], wrist=add(S['L']['wrist'], (0.04, -0.22, 0.0))),
+              L_foot=(-0.13, -0.32, 0, 80, 0, 0), R_foot=(0.13, -0.32, 0, 80, 0, 0), **knees)
+    sway = P(kneel, hip_rot=(5, 9, 6), chest=(2, 14, 10), look=(10, 26))
+    # 立ち上がる：右足を前へ出して片膝立ち → 立つ
+    one = P(kneel, hip=(0.0, -0.46, 0.02), hip_rot=(6, 12, 0), chest=(0, 6, 0), look=(0, 6), L_clav=0.0,
+            R=dict(S['R']), L=dict(S['L']),
+            L_foot=(-0.13, -0.36, 2, 80, 0, 0), R_foot=(0.16, 0.30, 10, 0, 0, 0), L_knee=(0, -0.2, 1), R_knee=(0.1, 0, 1))
+    rise = P(one, hip=(0.0, -0.20, 0.08), hip_rot=(8, 14, 0), chest=(2, 4, 0), L_foot=(-0.14, -0.16, 4, 40, 0, 0), R_foot=(0.16, 0.26, 12, 0, 0, 0),
+             L_knee=(0, 0, 1))
+    end = P(S, **base_k)
+    return [(0.0, calm, None), (0.08, struck, 'o'), (0.28, pulled, 'io'), (0.50, kneel, 'io'), (1.20, sway, 'io'), (1.90, kneel, 'io'),
+            (2.20, kneel, 'l'), (2.46, one, 'io'), (2.70, rise, 'io'), (2.95, end, 'o')]
+
+
 # ======================= まとめて作る =======================
 def build(rig, has_shield, made_by_name, group=None):
     """返り値：[(ゲームの名前, action, 情報)]。made_by_name：今までに作った動き（名前 → action）"""
@@ -826,6 +895,9 @@ def build(rig, has_shield, made_by_name, group=None):
     for name, k in (('as_back_v', as_back_v_keys(has_shield)), ('as_slide_v', as_slide_v_keys(has_shield)),
                     ('as_blunt_v', as_blunt_v_keys(has_shield)), ('crit_v', crit_v_keys(has_shield)),
                     ('supine_up', supine_up_keys(has_shield))):
+        out.append(make_clip(rig, name, lambda t, k=k: sample(k, t), k[-1][0]))
+    # 耕屍の技を受ける（2026-12-05）：二撃目で吹き飛ばされる（blown）・拘束攻撃で引き倒されて両膝をつく（hooked_v）
+    for name, k in (('blown', blown_keys(has_shield)), ('hooked_v', hooked_v_keys(has_shield))):
         out.append(make_clip(rig, name, lambda t, k=k: sample(k, t), k[-1][0]))
     # 崩し（楯・武器を大きく弾かれる。2026-12-05）
     k, shift = guard_break_keys(has_shield)

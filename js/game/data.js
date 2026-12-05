@@ -285,6 +285,11 @@ export const REACT = {
   guard_h: { stun: 0.35 },
   // 崩し（楯を大きく弾かれた。無防備の長さは GUARD_BREAK.time。2026-12-05）
   guard_break: { stun: 0, push: 0.35, time: 0.6 },
+  // 耕屍の技を受ける（2026-12-05）：blown 二撃目で吹き飛ばされる（後ろへ push m。lie 秒で倒れきり、仰向けから起き上がる）・
+  //   hooked_v 拘束攻撃で引き倒される（引き寄せる分はゲームが決める。無防備の長さは CREATURES.farmer.moves.hook.helpless）。
+  //   slide：体の運びは動きに入っていない（ゲームが動かした分を、そのまま見せる。render/character-view.js）
+  blown:    { stun: 0.9, push: 3.0, time: 0.62, lie: 0.8, slide: true },
+  hooked_v: { stun: 2.9, push: 0, time: 0.4, slide: true },
 };
 
 /**
@@ -687,9 +692,12 @@ export const ELEMENTS = {
   earth: { decay: 8, decayDelay: 4, heavy: 6, fall: 1.2, dodge: 0.5 },
   wind:  { decay: 8, decayDelay: 4, push: 4, stagger: 2.0, fan: { radius: 3, buildup: 30 } },
   holy:  { decay: 8, decayDelay: 4, blind: 3 },
+  // 出血（2026-12-05。利用者の指示：耕屍の鍬で溜まる）：100% で体力の上限の burst の割合の傷（楯・鎧では減らない）。地面に血の跡が残る（render/blood.js）。
+  //   属性ではない（纏・刻の報酬には出ない）。数は Claude の案
+  bleed: { decay: 6, decayDelay: 5, burst: 0.25 },
 };
 /** 状態異常の名前（溜まりの棒・知らせ。属性 → 状態異常） */
-export const AILMENTS = { fire: '火炎', thunder: '雷痺', water: '濡', earth: '重', wind: '崩', holy: '眩' };
+export const AILMENTS = { fire: '火炎', thunder: '雷痺', water: '濡', earth: '重', wind: '崩', holy: '眩', bleed: '出血' };
 /**
  * 属性強化（刻の報酬。2026-11-27。利用者が決めた：報酬の 3 枚のうち 1 枚はいつも属性強化。纏 → 操 → 従の順に 1 段ずつ）
  *   纏（enchant）：試合の終わりまで、武器に自分の属性を纏う。近接・矢が当たるたびに、属性の傷（武器の傷の damage 倍。楯でも半分通る）と、
@@ -800,9 +808,34 @@ export const MUTATIONS = {
 export const CREATURES = {
   // 耕屍：鍬を持った農民の成れの果て（今の作業着）。遅いが、鍬の振り下ろしが重い。楯で受けると鍬で楯を引っ掛けられ、スタミナを大きく削られる（drain）。
   // 2〜3 体で畑にいる（群れ group）
-  farmer: { name: '耕屍', era: '現代', kind: 'dead', backstab: true, hp: 70, armor: 1.0, weight: 'medium', size: 1.0, speed: 0.8, run: 1.35, sight: 32, hear: 1, home: 10, give: 8, group: [2, 3],
+  // 2026-12-05（利用者の指示「共通」の 2 回目）：走れない（run 1）・鍬の傷は出血を溜める・ふだんは畑を耕す（till）・技は 4 つ（moves）。
+  //   正面からだけ致命攻撃を入れられる（crit）。エネルギー（必殺技のゲージ。時間で溜まる）は 1 つだけで、拘束攻撃（hook）に使う。
+  //   プレイヤーが操作する時（教練。③ で 1 號藥）の体力は play.hp。数は Claude の案（docs/DESIGN.md「耕屍を操作する」）
+  farmer: { name: '耕屍', era: '現代', kind: 'dead', backstab: true, hp: 70, armor: 1.0, weight: 'medium', size: 1.0, speed: 0.8, run: 1.0, sight: 32, hear: 1, home: 10, give: 8, group: [2, 3],
     look: { model: 'farmer', tools: [{ id: 'hoe', socket: 'socket_R', rot: [90, 0, 0] }] },
-    attack: { reach: 2.3, arc: 60, windup: 0.75, recovery: 0.75, damage: 24, power: 'h', guardPierce: 0.2, drain: 45, cool: 1.1, clip: 'fm_chop' } },
+    till: { clip: 'fm_till', stay: [6, 14] },   // 畑に出た耕屍は、立ち止まると耕す（stay 秒の間。その後、畑の別の所へ）
+    energy: { max: 1, refill: 20 },             // エネルギー：max 本まで。1 本溜まるのに refill 秒
+    // 操作する時（教練。③ で 1 號藥）：体力・体力の板と攻擊ボタンの絵（ui/icons.js）・大廳の教練で出す説明と技
+    play: { hp: 150, icon: 'hoe', desc: '畑を耕していた村人の成れの果て。遅く、走れないが、鍬は重く当たり、出血させる。氣力が満ちると拘束攻撃',
+      moves: [['連擊', '短く押す：一撃目 → 二撃目（当たると吹き飛ばす）'], ['強擊', '長く押す：遅いが、重い鎧の相手でも大きくよろめく'],
+        ['拘束', '氣力を使う：踏み込んで鍬を肩へ打ち下ろし、引き倒して無防備に'], ['致命', '無防備な相手へ、正面から']] },
+    // 技（tools/characters/farmer_moves.py。fm_heavy は Meshy の動き）。windup：当たる時刻（動きの中の秒）・time：動きの長さ。
+    //   bleed：出血の溜まり（ELEMENTS.bleed）。c1 の chain：まともに当たると、この秒の間ひるむ（二撃目がつながる）・link：二撃目へ移れる時刻。
+    //   c2 の blow：まともに当たると、この m 後ろへ吹き飛ばされて仰向けに倒れる（英雄の blown の動き → 仰向けから起きる）。
+    //   heavy の impact：ヘビーアーマーでもひるむ強さ（ARMOR.heavy より上）・stagger：よろめく秒。drain：楯で受けた相手のスタミナを削る。
+    //   hook（拘束攻撃・エネルギー energy 本）：lungeAt の間に lunge m 踏み込み、楯では受けられない（grab。回避はできる）。
+    //   当たると相手を pull m の所まで引き寄せ（英雄の hooked_v の動き）、helpless 秒無防備にする（致命攻撃を受ける）
+    moves: {
+      c1:    { clip: 'fm_c1', windup: 0.30, time: 0.95, link: 0.40, reach: 2.2, arc: 70, damage: 12, power: 'l', bleed: 18, chain: 0.75 },
+      c2:    { clip: 'fm_c2', windup: 0.40, time: 1.15, reach: 2.3, arc: 150, damage: 18, power: 'h', bleed: 22, blow: 3.0 },
+      heavy: { clip: 'fm_heavy', windup: 1.28, time: 2.0, reach: 2.4, arc: 50, damage: 30, power: 'h', bleed: 34, impact: 60, stagger: 1.6, guardPierce: 0.2, drain: 45 },
+      hook:  { clip: 'fm_hook', windup: 0.62, time: 1.5, reach: 1.9, arc: 80, damage: 10, power: 'h', bleed: 30, lunge: 4.0, lungeAt: [0.15, 0.60], grab: true, pull: 1.5, helpless: 2.2, energy: 1 },
+    },
+    // 致命攻撃（正面から、無防備な相手へ）：鍬を高く振り上げて打ち下ろす。傷は base × CRITICAL.fatal
+    crit: { clip: 'fm_crit', victim: 'crit_v', gap: 1.45, hit: 0.95, vhit: 0.0, time: 1.95, base: 22, end: { r: 0, f: 0, yaw: 0 } },
+    // 考え（creature-ai.js）：cool 次の技まで（秒）・heavyOdds 強攻撃を選ぶ割合（相手が楯を構えていれば guardOdds）・hookFrom 拘束攻撃を狙う間合い（m）
+    ai: { cool: 1.0, heavyOdds: 0.25, guardOdds: 0.6, hookFrom: [2.8, 5.0] },
+    attack: { reach: 2.2, arc: 70, windup: 0.30, recovery: 0.65, damage: 12, power: 'l', cool: 1.0, clip: 'fm_c1' } },
   // 誦屍：本を持った教導師の成れの果て（近世の法衣）。相手から離れて本を読み（讀經）、まわりの仲間を「狂信」にする（速く・強く・ひるまない）。
   // 近づかれると本で打って押し返す。讀經の途中で斬られると途切れる
   preacher: { name: '誦屍', era: '近世', kind: 'dead', backstab: true, hp: 60, armor: 1.05, weight: 'light', size: 1.0, speed: 0.75, run: 1.3, sight: 38, hear: 1.25, home: 8, give: 10,

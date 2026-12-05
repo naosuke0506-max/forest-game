@@ -6,8 +6,10 @@
 //   動き：武器ごと（data.js の CRITICAL.byWeapon）。相手の背中側からは背中から刺す動き、前からは前の動き。される側にも動きを流す
 //         （前の暗殺の動きを使い回す。CRITICAL.moves）。引きずり出されて床に仰向けの相手には、引きずり出す動きの続き（剣を突き下ろす）
 //   流れ：寄る（approach。動き始めの所まで素早く寄る）→ 動き（strike。決まった時刻に刺す）→ 動き終わりの所へ体を移す
+//   クリーチャー（耕屍。2026-12-05 利用者の指示）：致命攻撃は正面からだけ（相手の前の左右 90 度）。背刺はしない。
+//     動きと傷の元は CREATURES の crit（傷は base × CRITICAL.fatal）。クリーチャー同士は入れない
 // 数値は game/data.js の CRITICAL・HIDE_ACTS
-import { CRITICAL, WEAPONS, HIDE_ACTS } from './data.js';
+import { CRITICAL, WEAPONS, HIDE_ACTS, CREATURES } from './data.js';
 import { inRoom } from './hiding.js';
 
 const DEG = Math.PI / 180;
@@ -50,9 +52,15 @@ export function createCritical({ fighters, yOf, move, wound, ready = null, sight
     if (t.swimming || t.falling || t.ladder || f.swimming || f.falling || f.ladder || (t.lift || 0) > 0.3) return null;
     if (t.action?.kind === 'dodge') return null;   // 転がっている相手は捕まえられない
     if (Math.abs(yOf(t) - yOf(f)) > 1.0) return null;
+    if (f.creature && t.creature) return null;
     if (!reachable(f, t)) return null;
     const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
     const facing = Math.abs(wrap(yawToward(f, t) - f.yaw)) <= CRITICAL.face / 2;
+    // クリーチャー（耕屍）：正面からだけ、無防備な相手へ（床に倒れた相手・背刺は無し）
+    if (f.creature) {
+      if (!CREATURES[f.creature]?.crit || !(t.helpless > 0) || t.action?.kind === 'downed' || d > CRITICAL.reach || !facing) return null;
+      return Math.abs(wrap(yawToward(t, f) - t.yaw)) <= 90 ? 'fatal' : null;
+    }
     // 床に仰向け（引きずり出された）：無防備の間、近くから
     if (t.action?.kind === 'downed') {
       const p = lieAt(t);
@@ -92,6 +100,7 @@ export function createCritical({ fighters, yOf, move, wound, ready = null, sight
 
   /** 動きを選ぶ：相手の背中側か前か、武器ごと。床に倒れた相手は、引きずり出す動きの続き（片手劍・雙劍）か前の動き */
   function pick(f, t, type) {
+    if (f.creature) return { move: CREATURES[f.creature].crit, behind: false };   // 耕屍：正面から鍬を打ち下ろす
     const weapon = meleeWeapon(f);
     const set = CRITICAL.byWeapon[weapon];
     if (type === 'down') {
@@ -182,8 +191,8 @@ export function createCritical({ fighters, yOf, move, wound, ready = null, sight
     if (!a.hit && a.t >= a.move.hit) {
       a.hit = true;
       if (t.alive && t.action?.kind === 'critted' && t.action.by === f) {
-        const W = WEAPONS[meleeWeapon(f)];
-        const amount = (W?.damage || 20) * (a.type === 'back' ? CRITICAL.back : CRITICAL.fatal);
+        const base = f.creature ? (CREATURES[f.creature]?.crit?.base ?? 20) : (WEAPONS[meleeWeapon(f)]?.damage || 20);
+        const amount = base * (a.type === 'back' ? CRITICAL.back : CRITICAL.fatal);
         wound(t, f, a.type, amount);
       }
     }

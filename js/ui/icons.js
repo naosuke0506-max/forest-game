@@ -51,6 +51,10 @@ export const ICONS = {
   ladder: svg(`<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M7 2v20M17 2v20"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M7 6h10M7 10.5h10M7 15h10M7 19.5h10"/>`),   // 梯子（教会の隠し扉。2026-11-22）
   door: svg(`<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M5 21V3h14v18"/><path fill="currentColor" d="M8 5.2l8 1.6v14.4l-8-1.6z" opacity=".9"/><circle cx="13.6" cy="13" r="1.1" fill="#1a1208"/>`),
   exit: svg(`<path fill="currentColor" d="M4 3h9v4h-2V5H6v14h5v-2h2v4H4z"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M10 12h10m-3.5-3.5L20 12l-3.5 3.5"/>`),
+  // 耕屍（2026-12-05。魔物を操作する）：鍬（攻擊）・鍬で引き寄せる（拘束）・血の滴（出血）
+  hoe: svg(`<path fill="currentColor" d="M2.2 20.4 14.6 8l1.4 1.4L3.6 21.8z"/><path fill="currentColor" d="M15.9 6.1 22.4 11.2 19.2 14.4 14.1 7.9z"/>`),
+  hook: svg(`<circle fill="currentColor" cx="17.4" cy="9.4" r="2.7"/><path fill="currentColor" d="M11 22c0-4.4 2.9-7.6 6.4-7.6s6.4 3.2 6.4 7.6z"/><path fill="currentColor" d="M1.4 4.6 3 3l9.6 9.6-1.6 1.6z"/><path fill="currentColor" d="M9.6 10.8 14.2 9.2 14.6 18 12.2 17.2z"/>`),   // 拘束：鍬を相手の肩へ打ち下ろす
+  blood: svg(`<path fill="currentColor" d="M12 2.5c3.6 5 6.5 8.6 6.5 12.2a6.5 6.5 0 0 1-13 0C5.5 11.1 8.4 7.5 12 2.5z"/>`),
   skull: svg(`<path fill="currentColor" d="M12 2.5c4.7 0 8 3.2 8 7.6 0 2.6-1.2 4.4-2.8 5.4V19c0 .8-.7 1.5-1.5 1.5h-1.2v-2h-1.3v2h-2.4v-2H9.5v2H8.3c-.8 0-1.5-.7-1.5-1.5v-3.5C5.2 14.5 4 12.7 4 10.1c0-4.4 3.3-7.6 8-7.6zM8.6 9.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6.8 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM12 13.6l-1.1 2h2.2z"/>`),
   close: svg(`<path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/>`),
   // ===== 操（属性を操る技。2026-11-28。game/controls.js） =====

@@ -3,7 +3,7 @@
 // 模型は tools/characters/build_character.py で作る（assets/characters/<名前>.glb と、動きの長さ・速さの .json）。
 // 戦闘の計算（game/combat.js）の状態を見て、どの動きを流すかを決めるだけ
 import * as pc from 'playcanvas';
-import { WEAPONS, DODGE, STANCE_TIME, TECHNIQUES, CRITICAL, ULT_POSE, ULT_BURST, ULT_SPECS, HIDE_ACTS, SLOPE, MIRACLES, REVIVE_TIME, LADDER, CREATURE_RULES } from '../game/data.js';
+import { WEAPONS, DODGE, STANCE_TIME, TECHNIQUES, CRITICAL, ULT_POSE, ULT_BURST, ULT_SPECS, HIDE_ACTS, SLOPE, MIRACLES, REVIVE_TIME, LADDER, CREATURE_RULES, CREATURES, REACT } from '../game/data.js';
 import { attackStats } from '../game/combat.js';
 import { techSetOf } from '../game/techniques.js';
 import { stanceShape } from '../game/stance.js';
@@ -723,7 +723,8 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       // 押されて下がった分：受けた動きの間は下がった分だけ戻し、終わったら動きの戻り（BLEND）と同じ間に 0 へ
       const rk = fighter.react;
       // 動きの中で下がる分より遠くへ押された（楯押）：動きの分だけ戻し、残りは体ごと滑って下がるように見せる
-      const kk = rk && rk.push > 0 && reactShift > 0 ? Math.min(1, reactShift / rk.push) : 1;
+      // 耕屍の技を受けた（吹き飛ぶ・引き寄せられる。REACT の slide）：動きに体の運びが入っていないので、動かした分をそのまま見せる
+      const kk = rk && REACT[rk.kind]?.slide ? 0 : rk && rk.push > 0 && reactShift > 0 ? Math.min(1, reactShift / rk.push) : 1;
       if (rk && rk.id === reactId && reactLeft > 0) { knock.x = rk.moved.x * kk; knock.z = rk.moved.z * kk; knock.fade = 0; }
       else if (knock.x || knock.z) {
         if (!knock.fade) { knock.fx = knock.x; knock.fz = knock.z; }
@@ -954,9 +955,10 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       if (a && a !== lastAction) {
         lastAction = a;
         if (a.kind === 'claw') {
-          // クリーチャーの攻撃（game/creatures.js）：振りかぶりと戻りの長さに合わせて流す
+          // クリーチャーの攻撃（game/creature-ai.js）：振りかぶりと戻りの長さに合わせて流す。
+          // 耕屍の技（time がある）は、作った速さのまま（当たる時刻 windup が、動きの中の当たる所と同じ）
           const M = a.move;
-          if (has(M.clip)) restart(M.clip, clip(M.clip).duration / (M.windup + M.recovery));
+          if (has(M.clip)) restart(M.clip, M.time ? 1 : clip(M.clip).duration / (M.windup + M.recovery));
         } else if (a.kind === 'chant') {
           // 誦屍の讀經：読み終わるまでの長さに合わせて流す
           if (has(a.clip)) restart(a.clip, clip(a.clip).duration / a.time);
@@ -1103,6 +1105,9 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       // 歩き・走り・後ろ歩き。足の運びが地面と合うように、進む速さで動きの速さを変える。
       // 止まっていて体の向きが変わっているときは、その場で足踏みしながら回る（回る速さで動きの速さを変える）
       if (vel < 0.15) {
+        // 畑を耕している耕屍（game/creature-ai.js の tilling）：耕す動きを繰り返す
+        const till = fighter.tilling && CREATURES[fighter.creature]?.till?.clip;
+        if (till && has(till)) { play(till, 1, 0.35); return; }
         const tn = yawRate < 0 ? 'turn_r' : 'turn_l';
         if (Math.abs(yawRate) > 25 && has(tn)) play(tn, Math.min(2, Math.max(0.5, Math.abs(yawRate) / (clip(tn).turn || 150))), 0.15);
         else play(loco('idle'), 1);

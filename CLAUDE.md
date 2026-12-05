@@ -242,7 +242,7 @@
   状態異常が溜まって 100% で火炎（草・木に燃え移る・回避 3 回／水／治癒で消す・消せないと焦げて倒れる。焦げた体は真っ黒＋黒い煙。赤くしない）・雷痺（無防備＝致命の一撃）。
   数は `data.js` の `ELEMENTS`、仕組みは `combat.js` の `elementHit`・`afflict`・`updateAilments`・`updateFires`、燃える物は `match-session.js` の `flammable`、
   地面の火と火炎の炎は `miracle-fx.js` の 1 つの形（`FIRE_VS`）。暗殺の傷（体力の 6 割・2 割 5 分）は、2026-12-05 に暗殺と一緒に無くした（下の「致命攻撃と背刺」）
-- **致命攻撃と背刺・崩し・鎧・刻の回復**（2026-12-05。利用者の指示「共通」。3 回に分けた 1 回目＝① 共通の戦い。② 耕屍を操作できる・③ 1 號藥を試合に、はこれから）：
+- **致命攻撃と背刺・崩し・鎧・刻の回復**（2026-12-05。利用者の指示「共通」。3 回に分けた 1 回目＝① 共通の戦い。② 耕屍を操作できる＝下・③ 1 號藥を試合に、はこれから）：
   **暗殺は無くした**（暗殺ボタン・`assassin.js`・`ASSASSIN`・教練「暗殺・迴避」。利用者の指示）。攻擊ボタンが、無防備な相手（崩し・雷痺・引きずり出されて床に倒れた）の近くで
   「致命」、背刺を取れる相手（英雄・`CREATURES` の `backstab`）の背後で「背刺」に変わる（`match-session.js` の `refreshAttack`）。傷は武器の強さ × 4・× 2.5（利用者が選んだ「武器の強さで」）。
   計算は `js/game/critical.js`（入れられるか `check`・寄る・動き・`CRITICAL.byWeapon`）と `combat.js` の `criticalWound`。される側の動きと、倒れきる時刻・倒れた腰の所は
@@ -251,6 +251,13 @@
   崩し（スタミナが足りない受け＝楯を弾かれて 2 秒無防備。`guardBreak`）・攻撃 0.6 倍／回避 0.8 倍のスタミナ（`STAMINA_USE`）・鎧の強さ（スーパー／ヘビー。`ARMOR`・`armorOf`）・
   刻ごとに体力 5 割回復（`PHASE_HEAL`）・体力の板は左上の地図の下・敵の頭上の体力の棒（捕捉した相手と、傷を与えて 6 秒。`hud.js` の `updateTags`）。
   確かめは作業用の場所の `crittest.mjs`（計算だけ 52 項目）と `crittut.js`（教練「致命」「背刺」を本物のページで最後まで。LESSON・CHAR）。動きの姿は作業用の場所の `clipsheet.py`（Blender で横から撮る。大廳で撮るより速い）
+  - **耕屍を操作できる**（2026-12-05。「共通」の 2 回目。`docs/DESIGN.md` の「耕屍を操作できる」）：耕屍の技（連擊 c1→c2・強擊 heavy・拘束 hook・致命 fm_crit）は `data.js` の `CREATURES.farmer` の
+    `moves`（動きは `tools/characters/farmer_moves.py`。fm_chop は使わなくなった）、ボタン → 技は `combat.js` の `creatureControl`、技の効き目は `creatureMove`・`clawEffects`、出血は `bleedBurst`（`ELEMENTS.bleed`）、
+    氣力は `CREATURES` の `energy`（時間で溜まる）。英雄の記録を魔物に替えるのは `creatures.js` の `becomeCreature`（`loadout.creature` → `main.js` → `startPracticeMatch`）。
+    魔物の画面は `match-session.js` の `beast`（下の氣力の棒 `#energy`・拘束ボタン `showHook`・英雄のボタンを隠す・いつも三人称 `forceThird`・拘束の踏み込みを操作側へ写す `clawLunge`）、血の跡は `js/render/blood.js`（描画命令 1 つ）。
+    大廳の教練の「英雄」「魔物」の札は `lobby.js` の `renderSide`（魔物の時は `LESSONS` の `creature` の教練だけ。大廳に魔物の模型を立てるのは `hall.js` の `show`）。
+    AI の耕屍は畑を耕す（`creature-ai.js` の tilling・fm_till）。**操作できる魔物を足すときは** `CREATURES` に `play`・`moves`・`energy`、`creatureControl`、その魔物の教練、`icons.js` の絵を足す。
+    確かめは作業用の場所の `farmertest.mjs`（計算だけ 52 項目）と `farmtut.js`（本物のページで教練「耕屍」を最後まで）。今はクリーチャー同士は当たらず、AI は操作する耕屍を狙わない（③ で決める）
 - **歩きの動き**（2026-11-16。`js/render/character-view.js`）：脚の動きは進む向きで選ぶ（`legs`：歩き・走り・後ろ歩き・横歩き strafe_r/l）。
   斜めは腰から下をひねる（`twistLegs`）。楯を構える・弓を引く・横歩きの間は、上半身の層（背骨から上だけを上書き。`setUpper`）で、
   上半身と脚を別々に動かす。全身の動きを足すときは、歩きながらする物かどうかを考えて、上半身の層に入れるかを決める。
