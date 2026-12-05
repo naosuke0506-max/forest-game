@@ -2,7 +2,7 @@
 // 人間も bot も、同じ形の入力 { attack: 押している, guard: 押している } で動かす。
 // PlayCanvas に依存しない（後でオンライン化するとき、サーバーにそのまま移せるように）
 import { updateDive } from './swim.js';
-import { WEAPONS, COMBAT, DODGE, HEAVY, TECH, SHIELD_SKILLS, SHIELD_MOVES, SHIELDS, DASH_ATTACKS, DASH, SWIM, MIRACLES, REVIVE_TIME, ELEMENTS, CRITICAL, HIDE_ACTS, GUARD_BREAK, ARMOR, STAMINA_USE, ULT_BURST, ULTIMATE, PIERCE_ARROW, ULT_SPECS, ENCHANT } from './data.js';
+import { WEAPONS, COMBAT, DODGE, HEAVY, TECH, SHIELD_SKILLS, SHIELD_MOVES, SHIELDS, DASH_ATTACKS, DASH, SWIM, MIRACLES, REVIVE_TIME, ELEMENTS, CRITICAL, HIDE_ACTS, GUARD_BREAK, ARMOR, STAMINA_USE, ULT_BURST, ULTIMATE, PIERCE_ARROW, ULT_SPECS, ENCHANT, CREATURES, REACT } from './data.js';
 import { selectedMiracle, selectMiracle, cycleMiracle, miracleReady, startCool, updateMiracles } from './miracles.js';
 import { canUlt, spendUlt, ultOf } from './ultimate.js';
 import { createUltMoves } from './ult-moves.js';
@@ -79,7 +79,10 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   }
 
   /** ダメージを与える。from：攻撃した人（向きの判定に使う） */
-  function damage(target, raw, attacker, { pierce = 0, through = false, fromX, fromZ, kind = 'melee', power = 'l', physical = true, impact: impactIn } = {}) {
+  // 最後の damage の結果（{ amount, guarded, steady } か、崩した { broke }。避けられた・効かなかったら null）。耕屍の技の後の効き目に使う
+  let lastHit = null;
+  function damage(target, raw, attacker, { pierce = 0, through = false, fromX, fromZ, kind = 'melee', power = 'l', physical = true, impact: impactIn, grab = false } = {}) {
+    lastHit = null;
     if (!target.alive || match.state !== 'running') return;
     // 回避中の、攻撃が当たらない時間
     const a = target.action;
@@ -118,7 +121,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       spendStamina(target, blocked * COMBAT.guardStaminaPerDamage);
       amount -= blocked;
       guarded = true;
-    } else if (physical && target.guarding && target.stamina > 0 && angleTo(target.yaw, dx, dz) <= COMBAT.guardArc / 2) {
+    } else if (physical && !grab && target.guarding && target.stamina > 0 && angleTo(target.yaw, dx, dz) <= COMBAT.guardArc / 2) {
+      // grab：楯では受けられない（耕屍の拘束攻撃。回避はできる）
       const cut = target.shield ? (SHIELDS[target.shield]?.cut ?? COMBAT.guardReduceShield) : COMBAT.guardReduce;
       const full = !!target.shield && cut >= 1;
       const reduce = cut * (1 - (full ? skillPierce : pierce));
@@ -129,6 +133,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         // 崩し（ガードブレイク。2026-12-05。利用者の指示）：受けきるスタミナが足りない。傷は受けず、楯を大きく弾かれて無防備になる（致命攻撃を受ける）
         spendStamina(target, target.stamina);
         guardBreak(target, attacker, fromX, fromZ);
+        lastHit = { broke: true };
         return;
       }
       spendStamina(target, need);
@@ -138,8 +143,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     target.hitFlash = 0.25;
     if (target.cover) cover?.exit(target);   // 攻撃を受けたら壁から離れる
     target.lastHitBy = attacker;
-    // 受けた動き：被弾（軽い・重い）・よろめき・防禦の受け（game/reactions.js）。ひるむ時間もここで決まる
-    if (!steady) startReact(target, reactKind(target, { guarded, power, pierce, impact, crush }), fromX, fromZ);
+    // 受けた動き：被弾（軽い・重い）・よろめき・防禦の受け（game/reactions.js）。ひるむ時間もここで決まる。
+    // 吹き飛ばされて倒れている間（lying）は、倒れたまま（起き上がってから、ふつうに受ける）
+    if (!steady && !(target.lying > 0)) startReact(target, reactKind(target, { guarded, power, pierce, impact, crush }), fromX, fromZ);
     if (crush && guarded && !steady) { target.guarding = false; if (target.action?.kind === 'shield') target.action = null; }   // 岩の鎧の槍：楯ごとよろめく
     if (!guarded && !steady) {                   // まともに受けるとひるむ（振りかぶり・溜めも止まる）
       const ta = target.action;
@@ -154,6 +160,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       interruptTech(target);
     }
     emit('hit', { attacker, target, amount, guarded, kind, power });
+    lastHit = { amount, guarded, steady };
     if (target.stats.hp <= 0) {
       if (revive(target, attacker)) return;
       target.stats.hp = 0;
@@ -244,7 +251,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
 
   // ---- 属性（炎・雷）と状態異常（火炎・雷痺）。利用者の指示 2026-11-18（data.js の ELEMENTS） ----
   const EF = ELEMENTS.fire, ET = ELEMENTS.thunder, EW = ELEMENTS.water, EE = ELEMENTS.earth, EWi = ELEMENTS.wind, EH = ELEMENTS.holy;
-  const AIL_KEYS = ['fire', 'thunder', 'water', 'earth', 'wind', 'holy'];
+  const AIL_KEYS = ['fire', 'thunder', 'water', 'earth', 'wind', 'holy', 'bleed'];   // bleed：出血（耕屍の鍬。属性ではない）
   /** t が楯を前（fromX, fromZ の方）へ構えているか */
   const guardsFront = (t, fromX, fromZ) => t.guarding && !!t.shield && t.stamina > 0 && angleTo(t.yaw, fromX - t.x, fromZ - t.z) <= COMBAT.guardArc / 2;
   /**
@@ -317,6 +324,20 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     else if (el === 'earth') startHeavy(t, by);
     else if (el === 'wind') startBroken(t, by);
     else if (el === 'holy') startDazzle(t, by);
+    else if (el === 'bleed') bleedBurst(t, by);
+  }
+  /**
+   * 出血（耕屍の鍬。2026-12-05。利用者の指示）：100% で体力の上限の ELEMENTS.bleed.burst の割合の傷（楯・鎧・防禦力では減らない）。
+   * 地面に血の跡が残る（'bleed' の知らせ。render/blood.js）。倒しきれば倒れる（教練の自分は倒れない）
+   */
+  function bleedBurst(t, by) {
+    const n = t.stats.maxHp * ELEMENTS.bleed.burst;
+    emit('bleed', { fighter: t, by, x: t.x, y: yOf(t), z: t.z, yaw: t.yaw });
+    if (t.stats.hp <= n + 0.01) { lethal(t, by && by !== t ? by : null, 'bleed'); return; }
+    t.stats.hp -= n;
+    t.hitFlash = 0.25;
+    t.lastHitBy = by;
+    emit('hit', { attacker: by, target: t, amount: n, guarded: false, kind: 'bleed' });
   }
   /** 溜まりの入れ物（6 属性。fireT などは、最後に溜まってからの秒） */
   function ailOf(t) {
@@ -963,6 +984,126 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     kindle: (spot, y, owner) => kindle(spot, y, owner),
   });
 
+  // ---- 耕屍の技（2026-12-05。利用者の指示「共通」の 2 回目。数は data.js の CREATURES.farmer.moves） ----
+  const CLAW_COMBO = 0.35;   // 一撃目が終わってから、この秒の間に押せば二撃目
+  /**
+   * 技が当たった後の効き目（r は damage の結果）：出血を溜める（楯で受けたら半分）。まともに当たれば（楯・スーパーアーマーでなく）、
+   * 一撃目はひるみが長く二撃目がつながる（chain）・二撃目は吹き飛ばされて仰向けに倒れる（blow）・強攻撃は強くよろめく（stagger。
+   * ヘビーアーマーでも＝impact）・拘束攻撃は引き寄せて両膝をつかせ、無防備に（grab）
+   */
+  function clawEffects(f, t, M, r) {
+    if (!r || r.broke) return;
+    if (M.bleed && r.amount > 0 && t.alive) afflict(t, 'bleed', M.bleed * (r.guarded ? 0.5 : 1), f);
+    if (!t.alive || r.guarded || r.steady || t.lying > 0) return;
+    if (M.grab) hookDown(f, t, M);
+    else if (M.blow) blowDown(f, t, M);
+    else if (M.stagger) { startReact(t, 'stagger', f.x, f.z); t.stun = Math.max(t.stun, M.stagger); emit('crushed', { fighter: t, by: f }); }
+    else if (M.chain) { startReact(t, 'hit_h', f.x, f.z); t.stun = Math.max(t.stun, M.chain); }
+  }
+  /** 受けた人のしていたことを止める（ひるみ・倒れる前に） */
+  function stopFor(t) {
+    if (t.cover) cover?.exit(t);
+    const ta = t.action;
+    if (ta && !LOCKED.has(ta.kind)) {
+      if (ta.kind === 'miracle' && !ta.done) emit('miracleBroken', { fighter: t, id: ta.id });
+      if (ta.kind === 'chant') emit('chantBroken', { fighter: t });
+      t.action = null;
+    }
+    t.guarding = false;
+    t.sprinting = false;
+    interruptTech(t);
+  }
+  /** 二撃目：後ろへ M.blow m 吹き飛ばされ、仰向けに倒れる（blown の動き）。倒れきったら起き上がる（update の lying） */
+  function blowDown(f, t, M) {
+    if (firm(t) || t.heavy > 0) return;   // 水の衣・岩の鎧・不動（重い間）は吹き飛ばされない
+    stopFor(t);
+    startReact(t, 'blown', f.x, f.z);
+    t.react.push = M.blow;
+    t.lying = REACT.blown.lie;
+    t.stun = Math.max(t.stun, REACT.blown.stun);
+    emit('blown', { fighter: t, by: f });
+  }
+  /** 拘束攻撃：耕屍の前 M.pull m の所まで引き寄せ、耕屍の方を向いて両膝をつかせる（hooked_v の動き）。M.helpless 秒無防備 */
+  function hookDown(f, t, M) {
+    if (firm(t) || t.heavy > 0) return;
+    stopFor(t);
+    const d = Math.hypot(t.x - f.x, t.z - f.z);
+    startReact(t, 'hooked_v', f.x, f.z);
+    t.react.px = -t.react.px; t.react.pz = -t.react.pz;   // 押すのではなく、耕屍の方へ引き寄せる
+    t.react.push = Math.max(0, d - M.pull);
+    t.yaw = Math.atan2(-(f.x - t.x), -(f.z - t.z)) / DEG;
+    t.helpless = Math.max(t.helpless || 0, M.helpless);
+    t.stun = Math.max(t.stun, REACT.hooked_v.stun);
+    emit('hookedDown', { fighter: t, by: f, time: M.helpless });
+  }
+  /**
+   * 耕屍の技を始める。拘束攻撃はエネルギーを使い（足りなければ 'energyShort'）、前（左右 35 度）にいる一番近い相手の方を向いて、
+   * その手前まで踏み込む（行き過ぎない。lunge を渡せばその m）
+   */
+  function startClaw(f, key, lunge = null) {
+    const M = CREATURES[f.creature]?.moves?.[key];
+    if (!M) return false;
+    if (M.energy) {
+      if ((f.energy || 0) < M.energy - 1e-6) { emit('energyShort', { fighter: f }); return false; }
+      f.energy -= M.energy;
+    }
+    let L = M.lunge || 0;
+    if (L && lunge !== null) L = Math.max(0, Math.min(L, lunge));
+    else if (L) {
+      let best = null, bd = L + M.reach;
+      for (const t of fighters) {
+        if (t === f || !t.alive || t.hidden || t.creature) continue;
+        const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
+        if (d < bd && angleTo(f.yaw, dx, dz) <= 35 && Math.abs(yOf(t) - yOf(f)) < 1.6) { bd = d; best = t; }
+      }
+      if (best) {
+        f.yaw = Math.atan2(-(best.x - f.x), -(best.z - f.z)) / DEG;
+        L = Math.max(0, Math.min(L, bd - (M.pull ?? 1.25)));   // 引き寄せる間合い（拘束攻撃は 1.5 m）の手前で止まる
+      }
+    }
+    f.action = { kind: 'claw', key, t: 0, hit: false, move: M, moved: 0, lunge: L, next: null };
+    f._clawCombo = -1;
+    f.guarding = false;
+    f.sprinting = false;
+    emit('swing', { fighter: f, heavy: M.power === 'h', tech: { hits: [M.windup], power: M.power } });   // 音は当たる時刻に（audio/sfx.js の swing）
+    emit('clawMove', { fighter: f, key });
+    return true;
+  }
+  /** 耕屍の技（key：c1・c2・heavy・hook）。c2 は一撃目の途中なら次の段として覚え、当たった後の link 秒で移る。始めた・覚えたら true */
+  function creatureMove(f, key, lunge = null) {
+    if (!f.alive || f.stun > 0 || f.helpless > 0 || f.pinned > 0 || f.paralyzed > 0 || f.lying > 0) return false;
+    const a = f.action;
+    if (key === 'c2' && a?.kind === 'claw' && a.key === 'c1') {
+      if (a.hit && a.t >= (a.move.link ?? 0)) return startClaw(f, 'c2');
+      a.next = 'c2';
+      return true;
+    }
+    if (a) return false;
+    if (key === 'c1' && (f._clawCombo ?? -1) >= clock) key = 'c2';   // 一撃目が終わってすぐに押した：二撃目
+    return startClaw(f, key, lunge);
+  }
+  /**
+   * クリーチャーを操作している（教練で耕屍を選んだ。③ で 1 號藥）：攻擊ボタンを短く押す＝一撃目（一撃目の途中・すぐ後なら二撃目）、
+   * 長押し（コントローラーは R2）＝強攻撃、必殺ボタン＝拘束攻撃（エネルギー）。無防備な相手が正面にいれば、攻擊ボタンで致命攻撃。
+   * 走る・回避・防禦・必殺技・操・隠れることはできない
+   */
+  function creatureControl(f, input, k) {
+    f.guarding = false;
+    f.sprinting = false;
+    const padHeavy = !!input.heavy && !f._padHeavy;
+    f._padHeavy = !!input.heavy;
+    if (k.ultPressed) { creatureMove(f, 'hook'); return; }
+    if (k.pressed && (!f.action || (f.action.kind === 'claw' && f.action.hit)) && tryCritical(f)) return;
+    if (padHeavy && !f.action) { creatureMove(f, 'heavy'); return; }
+    if (k.pressed) f._press = { at: clock, used: false };
+    const p = f._press;
+    if (k.held && p && !p.used && clock - p.at >= TECH.hold && !f.action) { p.used = true; creatureMove(f, 'heavy'); }
+    if (k.released) {
+      if (p && !p.used) { const a = f.action; creatureMove(f, a?.kind === 'claw' && a.key === 'c1' ? 'c2' : 'c1'); }
+      f._press = null;
+    }
+  }
+
   /** 近接の当たり判定：間合いと角度に入っている、ほかの全員に当たる */
   function meleeHit(f, w) {
     const fy = yOf(f);
@@ -976,7 +1117,10 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (d > 0.6 && angleTo(f.yaw, dx, dz) > w.arc / 2) continue;
       // 耕屍の鍬（クリーチャー。data.js の CREATURES の drain）：楯・防禦で受けた相手は、鍬で引っ掛けられてスタミナを大きく削られる（尽きると崩れる）
       if (w.drain && t.guarding && angleTo(t.yaw, f.x - t.x, f.z - t.z) <= COMBAT.guardArc / 2) { spendStamina(t, w.drain); emit('hooked', { fighter: f, target: t }); }
-      damage(t, w.damage, f, { pierce: w.guardPierce, fromX: f.x, fromZ: f.z, power: w.power || 'l' });
+      // impact：ひるませる強さ（耕屍の強攻撃はヘビーアーマーでもひるむ）・grab：楯では受けられない（耕屍の拘束攻撃）
+      damage(t, w.damage, f, { pierce: w.guardPierce, fromX: f.x, fromZ: f.z, power: w.power || 'l', impact: w.impact, grab: !!w.grab });
+      const res = lastHit;
+      if (f.creature && w.windup !== undefined && (w.bleed || w.chain || w.blow || w.stagger || w.grab)) clawEffects(f, t, w, res);   // 耕屍の技の効き目
       if (w.push && t.alive) knock(t, f.x, f.z, w.push, 0.35, 0.5);   // 誦屍の本：push m 押し返す（よろめく）
       enchantHit(t, f, w.damage, f.x, f.z);   // 纏（属性強化）：武器に纏った属性の傷と溜まり
       hits++;
@@ -1169,6 +1313,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       // 落ちている間（天坑の縦穴。game/fall.js）と、梯子に掴まっている間（教会の隠し扉。world/church.js）も、何もできない
       if (f.falling || f.ladder) { f.guarding = false; if (f.action && f.action.kind !== 'dodge') f.action = null; return; }   // 梯子に掴まっている間も
       if (f.stun > 0) { f.guarding = false; if (f.action?.kind === 'draw') f.action = null; return; }
+      if (f.lying > 0) { f.guarding = false; return; }   // 吹き飛ばされて倒れている（耕屍の二撃目）
+      // クリーチャーを操作している（2026-12-05。教練。③ で 1 號藥）：鍬の技だけ（creatureControl）
+      if (f.creature) { creatureControl(f, input, { pressed, released, held: attackIn, ultPressed }); return; }
       // 必殺技（利用者の指示 2026-11-25）：1 つの試合で 1 回（延長戰でもう 1 回）。攻撃・溜め・弓を引いている途中からでも出せる。
       // 隠れている間・ひるんでいる間・回避の間・致命攻撃などの間は出せない（game/ultimate.js の canUlt）。出せなければ 'ultDenied' を知らせる
       if (ultPressed) {
@@ -1351,6 +1498,17 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         updateMiracles(f, dt);   // 奇跡の待ち時間と、加護・炎の残り（game/miracles.js）
         updateAilments(f, dt);   // 属性の溜まり・火炎・雷痺（利用者の指示 2026-11-18）
         if (!f.alive) continue;
+        // 吹き飛ばされて仰向けに倒れた（耕屍の二撃目）：倒れきったら、仰向けから起き上がる（blown の終わりの腰は supine_up の始めと同じ所）
+        if (f.lying > 0) {
+          f.lying -= dt;
+          if (f.lying <= 0) {
+            f.lying = 0;
+            if (!LOCKED.has(f.action?.kind) && !f.swimming && !f.falling) { f.action = null; getUp(f, 'supine', null, -CRITICAL.supineHip); }
+          }
+        }
+        // エネルギー（クリーチャーの必殺技のゲージ。2026-12-05）：時間で溜まる（data.js の CREATURES の energy）
+        const EN = f.creature && CREATURES[f.creature]?.energy;
+        if (EN && !(f.energy >= EN.max)) f.energy = Math.min(EN.max, (f.energy || 0) + dt / EN.refill);
         // 燃えている（淨炎）：少しずつ傷が増える。水に入ると消える
         if (f.burn) {
           if (f.swimming) { f.burn = null; emit('extinguish', { fighter: f }); }
@@ -1396,16 +1554,22 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
             if (!a.hit && a.t >= st.windup) { a.hit = true; meleeHit(f, st); }
             if (a.t >= st.windup + st.recovery) f.action = null;
           } else if (a.kind === 'claw') {
-            // クリーチャーの攻撃（game/creatures.js が始める）：振りかぶりの間に跳びかかる分（鎖童）だけ前へ進み、windup 秒に当たる
-            const M = a.move;
-            if (M.lunge && a.t <= M.windup) {
-              const u = Math.min(1, a.t / M.windup), goal = M.lunge * (1 - (1 - u) * (1 - u)), step = goal - (a.moved || 0);
-              a.moved = goal;
-              const rad = (f.yaw * Math.PI) / 180;
-              shove(f, -Math.sin(rad) * step, -Math.cos(rad) * step);
+            // クリーチャーの攻撃（game/creature-ai.js が始める。耕屍の技は creatureMove）：踏み込む分（鎖童の跳びかかり・耕屍の拘束攻撃。
+            // lungeAt の間。無ければ振りかぶりの間）だけ前へ進み、windup 秒に当たる。動きの長さは time（無ければ windup + recovery）。
+            // 耕屍の一撃目の途中で二撃目を押してあれば（next）、当たった後の link 秒で移る
+            const M = a.move, T = M.time ?? (M.windup + M.recovery), L = a.lunge ?? M.lunge ?? 0;
+            if (L > 0 && a.moved < L) {
+              const [l0, l1] = M.lungeAt || [0, M.windup];
+              if (a.t > l0) {
+                const u = Math.min(1, (a.t - l0) / (l1 - l0)), goal = L * (1 - (1 - u) * (1 - u)), step = goal - (a.moved || 0);
+                a.moved = goal;
+                const rad = (f.yaw * Math.PI) / 180;
+                shove(f, -Math.sin(rad) * step, -Math.cos(rad) * step);
+              }
             }
-            if (!a.hit && a.t >= M.windup) { a.hit = true; meleeHit(f, { ...M, damage: M.damage }); }
-            if (a.t >= M.windup + M.recovery) f.action = null;
+            if (!a.hit && a.t >= M.windup) { a.hit = true; meleeHit(f, M); }
+            if (a.next && a.hit && a.t >= (M.link ?? T)) startClaw(f, a.next);
+            else if (a.t >= T) { if (a.key === 'c1') f._clawCombo = clock + CLAW_COMBO; f.action = null; }
           } else if (a.kind === 'chant') {
             // 誦屍の讀經：at 秒から読み終わるまで、まわりの仲間を狂信にする（game/creatures.js が毎フレーム見る）。time 秒で終わる
             if (a.t >= a.time) { f.action = null; emit('chantEnd', { fighter: f }); }
@@ -1498,10 +1662,14 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
      */
     creatureAttack(f, move) {
       if (!f.alive || f.action || f.stun > 0 || f.helpless > 0 || f.pinned > 0 || f.paralyzed > 0) return false;
-      f.action = { kind: 'claw', t: 0, hit: false, move, moved: 0 };
+      f.action = { kind: 'claw', t: 0, hit: false, move, moved: 0, lunge: move.lunge || 0 };
       emit('swing', { fighter: f, heavy: move.power === 'h', tech: { hits: [move.windup], power: move.power } });   // 音は振りかぶりの終わりに（audio/sfx.js の swing）
       return true;
     },
+    /** 耕屍の技を始める（key：c1・c2・heavy・hook。data.js の CREATURES.farmer.moves。拘束攻撃はエネルギーを使う）。始めた・次の段として覚えたら true */
+    creatureMove: (f, key, lunge = null) => creatureMove(f, key, lunge),
+    /** 入れられる相手がいれば、致命攻撃・背刺を始める（クリーチャーの考えが使う）。始めたら true */
+    tryCritical: (f) => tryCritical(f),
     /** 誦屍の讀經を始める（chant は data.js の CREATURES.preacher.chant）。始めたら true */
     creatureChant(f, chant) {
       if (!f.alive || f.action || f.stun > 0 || f.helpless > 0 || f.pinned > 0 || f.paralyzed > 0) return false;
