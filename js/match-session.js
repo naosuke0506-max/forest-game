@@ -480,7 +480,11 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     else if (by === me) hud.addFeed(`${fighter.name}が出血した`);
   });
   combat.on('hookedDown', ({ fighter, by }) => {
-    if (fighter === me) hud.centerMsg('拘束', '鍬で引き倒された（しばらく動けない）', 2);
+    if (fighter === me) {
+      hud.centerMsg('拘束', '鍬で引き倒された（しばらく動けない）', 2);
+      // 耕屍の方を向いて膝をつく（体の向きは試合の計算が決めた。操作の向きで上書きしないよう、操作の向きも合わせる）
+      if (!isGuest && by) player.follow(player.position.x, player.position.y, player.position.z, Math.atan2(-(by.x - me.x), -(by.z - me.z)) * 180 / Math.PI);
+    }
     else if (by === me) hud.addFeed(`${fighter.name}を引き倒した（正面から攻擊ボタンで致命攻撃）`);
   });
   combat.on('energyShort', ({ fighter }) => { if (fighter === me) hud.addFeed('氣力が足りない（時間で溜まる）'); });
@@ -677,8 +681,15 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     const a = f.action, k = a?.kind;
     if (SCRIPTED.has(k) || k === 'dodge' || k === 'ult' || k === 'control') return true;
     if (f.react && f.react.push > 0 && f.react.t <= f.react.time) return true;
-    return k === 'attack' && ((a.tech?.dash && a.t <= DASH.lungeTime + 0.05) || !!a.tech?.slide);
+    return (k === 'attack' && ((a.tech?.dash && a.t <= DASH.lungeTime + 0.05) || !!a.tech?.slide)) || clawLunge(f);
   };
+  /** 魔物の踏み込み（耕屍の拘束攻撃。combat.js の claw の lungeAt の間）：試合の計算が体を前へ動かす */
+  function clawLunge(f) {
+    const a = f.action;
+    if (a?.kind !== 'claw') return false;
+    const L = a.lunge ?? a.move?.lunge ?? 0;
+    return L > 0 && a.t <= (a.move?.lungeAt?.[1] ?? a.move?.windup ?? 0) + 0.05;
+  }
   let wasScripted = false, twistBase = null;
   setBtn(searchBtn, ICONS.eye, L.search);
   // 姿勢ボタン：押したときにすること（立っていれば「しゃがむ」、しゃがむ・伏せていれば「立つ」）。長押しで伏せる
@@ -1266,7 +1277,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       const lunging = me.action?.kind === 'attack' && ((me.action.tech?.dash && me.action.t <= DASH.lungeTime + 0.05) || me.action.tech?.slide);   // 疾驅攻撃の踏み込み・奧義の滑り
       // 必殺技（雷霆一閃の稲妻・踏み込み）も、試合の計算が体を動かす。前は写さなかったので、毎フレーム操作の位置へ戻され、踏み込んでも進まなかった（2026-11-25）
       // 操（雷步の稲妻）も同じ
-      if (me.alive && (me.action?.kind === 'dodge' || me.action?.kind === 'ult' || me.action?.kind === 'control' || pushed || lunging)) { player.position.x = me.x; player.position.z = me.z; player.position.y = me.y; }
+      // 魔物（耕屍）の拘束攻撃の踏み込みも同じ（2026-12-05。写さないと、本物のページでは踏み込まずに空振りした）
+      if (me.alive && (me.action?.kind === 'dodge' || me.action?.kind === 'ult' || me.action?.kind === 'control' || pushed || lunging || clawLunge(me))) { player.position.x = me.x; player.position.z = me.z; player.position.y = me.y; }
       // 致命攻撃の動きなど：体の位置と向きを、プレイヤーの操作へ合わせる（動きが終わった時の、体の移った所と向きも）
       const scriptedNow = SCRIPTED.has(me.action?.kind);
       const viewBefore = player.viewYaw;

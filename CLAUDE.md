@@ -254,7 +254,7 @@
   - **耕屍を操作できる**（2026-12-05。「共通」の 2 回目。`docs/DESIGN.md` の「耕屍を操作できる」）：耕屍の技（連擊 c1→c2・強擊 heavy・拘束 hook・致命 fm_crit）は `data.js` の `CREATURES.farmer` の
     `moves`（動きは `tools/characters/farmer_moves.py`。fm_chop は使わなくなった）、ボタン → 技は `combat.js` の `creatureControl`、技の効き目は `creatureMove`・`clawEffects`、出血は `bleedBurst`（`ELEMENTS.bleed`）、
     氣力は `CREATURES` の `energy`（時間で溜まる）。英雄の記録を魔物に替えるのは `creatures.js` の `becomeCreature`（`loadout.creature` → `main.js` → `startPracticeMatch`）。
-    魔物の画面は `match-session.js` の `beast`（下の氣力の棒 `#energy`・拘束ボタン `showHook`・英雄のボタンを隠す・いつも三人称 `forceThird`）、血の跡は `js/render/blood.js`（描画命令 1 つ）。
+    魔物の画面は `match-session.js` の `beast`（下の氣力の棒 `#energy`・拘束ボタン `showHook`・英雄のボタンを隠す・いつも三人称 `forceThird`・拘束の踏み込みを操作側へ写す `clawLunge`）、血の跡は `js/render/blood.js`（描画命令 1 つ）。
     大廳の教練の「英雄」「魔物」の札は `lobby.js` の `renderSide`（魔物の時は `LESSONS` の `creature` の教練だけ。大廳に魔物の模型を立てるのは `hall.js` の `show`）。
     AI の耕屍は畑を耕す（`creature-ai.js` の tilling・fm_till）。**操作できる魔物を足すときは** `CREATURES` に `play`・`moves`・`energy`、`creatureControl`、その魔物の教練、`icons.js` の絵を足す。
     確かめは作業用の場所の `farmertest.mjs`（計算だけ 52 項目）と `farmtut.js`（本物のページで教練「耕屍」を最後まで）。今はクリーチャー同士は当たらず、AI は操作する耕屍を狙わない（③ で決める）
