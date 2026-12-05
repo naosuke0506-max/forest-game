@@ -27,7 +27,8 @@ const VOICE = {
   cleric:  { pitch: 1.12, death: 'v_death_5' },
 };
 // クリーチャー（2026-12-04）：英雄の声の録音を高さを変えて使う（専用の声ができるまで）。鎖童は子供なので高く、誦屍は低く
-const CREATURE_VOICE = { farmer: { pitch: 0.74, death: 'v_death_3' }, preacher: { pitch: 0.66, death: 'v_death_4' }, thrall: { pitch: 1.3, death: 'v_death_2' } };
+const CREATURE_VOICE = { farmer: { pitch: 0.74, death: 'v_death_3' }, preacher: { pitch: 0.66, death: 'v_death_4' }, thrall: { pitch: 1.3, death: 'v_death_2' },
+  hatchet: { pitch: 0.8, death: 'v_death_1' } };   // 斧屍（2026-12-05）
 const voiceOf = (f) => (f?.creature ? CREATURE_VOICE[f.creature] : VOICE[f?.char]) || VOICE.shield;
 
 // 武器の種類：斬る（剣・ダガー）・突く（槍・矢）・打つ（メイス）
@@ -241,7 +242,7 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
     hit(attacker, target, guarded, kind) {
       const d = at(target, 1);
       if (!d) return;
-      const how = kind === 'arrow' ? 'pierce' : attacker?.creature ? (attacker.creature === 'farmer' ? 'slash' : 'blunt') : KIND[attacker?.weapon] || 'slash';   // 鍬は刃・本と重りは打つ
+      const how = kind === 'arrow' ? 'pierce' : attacker?.creature ? (attacker.creature === 'farmer' || attacker.creature === 'hatchet' ? 'slash' : 'blunt') : KIND[attacker?.weapon] || 'slash';   // 鍬と手斧は刃・本と重りは打つ
       if (guarded) {   // 盾で受けた
         playSample(d, 'hit_shield', { rate: jitter(0.06) * (how === 'blunt' ? 0.85 : 1), gain: how === 'blunt' ? 1 : 0.85 });
         return;

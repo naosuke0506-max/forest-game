@@ -81,7 +81,7 @@
     動きは耕屍の模型に入った Meshy の動き＋英雄の被弾・よろめきを骨ごとに移し、足を地面へそろえる。作り直したら、作業用の場所の `footz.py` で動きごとの足の高さを測る）。持つ道具（鍬・本）は `weapons.js` の `MODEL_FILES`、鎖童の鎖と鉄球は `js/render/ball-chain.js`
     （`tools/make_ball_chain.py`）。どの模型・道具・点かは `data.js` の `CREATURES` の `look`、動きの名前は `attack.clip`・`chant.clip`。作るのは `match-session.js` の `creatureView`。
     **クリーチャーを足すときは** `CREATURES`（`look`・背刺を取れるかの `backstab` も）・`CREATURE_WAVES`・`creature-ai.js` の `fight`・`creatures.js` の `candidate`（出る所）・音・ふりがな・`creatures.json` に足す。
-    斧屍・處刑人・叢鬼・籠屍の模型（手斧・チェーンソー）は 2026-12-04 に届いて `source_models/` に置いた（動き・戦い方はまだ）。
+    處刑人・叢鬼・籠屍の模型（チェーンソー）は 2026-12-04 に届いて `source_models/` に置いた（動き・戦い方はまだ）。斧屍（手斧）は 2026-12-05 に入れた（誦屍の召喚だけで出る。動きは `tools/characters/hatchet_moves.py`。確かめは作業用の場所の `hatchettest.mjs`）。
     確かめは作業用の場所の `creaturetest.mjs`（計算だけ 31 項目）と `creatureshot.js`（本物のページ）・`nettest_cr.js`（2 つのタブでマルチ。この機械は 1 秒に 1 回ほどしか描けないので、決まった秒ではなく出来事を待つ）。`?creatures=0` で出さない
 - 大廳の背景は時代ごとにランダムで替わる予定（今は中世の城だけ）。時代を足すときは、広間の形・小物（`hall-room.js`・`hall-props.js`）を時代ごとに作り、
   曲は `music.js` の `HALL_MUSIC` に足す（曲は 8 小節を切り出して継ぎ目なく繰り返す。切り方は `assets/music/CREDITS.md` の大廳の行。切り出しは `tools/music/cut_hall_loop.py`＝

@@ -284,7 +284,7 @@ source_models/characters/ キャラの元の模型（Tripo AI で骨付けした
 source_models/capes/     英雄のマントの元の模型（Tripo AI。骨なし。ゲームは読み込まない）
 assets/capes/            英雄のマント（tools/characters/build_cape.py で体に合わせ、揺れる骨の鎖を入れた物。名前.json に鎖と体の筒）
 assets/weapons/          武器・盾の模型（持ち手を原点にそろえたもの。クリーチャーの鍬 hoe・本 book も）
-assets/creatures/        クリーチャーの模型（耕屍 farmer・誦屍 preacher・鎖童 thrall。骨と動き入り、.json に動きの長さ・速さ）と、鎖童の鎖と鉄球（ball_chain）
+assets/creatures/        クリーチャーの模型（耕屍 farmer・誦屍 preacher・鎖童 thrall・斧屍 hatchet＝誦屍の召喚だけで出る。骨と動き入り、.json に動きの長さ・速さ）と、鎖童の鎖と鉄球（ball_chain）
 source_models/creatures/ クリーチャーの元の模型（利用者が Tripo・Meshy で作った物。耕屍の farmer.glb には Meshy の動きが入っていて、3 体の動きの元にする。ゲームは読み込まない）
 source_models/weapons/   武器・盾の元の模型（Tripo AI の GLB。ゲームは読み込まない）
 tools/process_weapons.mjs 武器・盾の模型の向きと持ち手をそろえ、軽くする道具（開発用。cd tools && npm ci）
@@ -508,6 +508,7 @@ blender -b --python tools/characters/make_motions.py -- source_models/motions/cr
 - `tools/characters/build_creature.py`：クリーチャーの体（2026-12-04）。`blender -b --python tools/characters/build_creature.py -- <名前> assets/creatures`。
   設定は `tools/characters/creatures.json`（元の模型・骨の種類・三角形・画像の大きさ・指の握り・道具を付ける点・動きの割り当て）。Meshy の骨（Mixamo の名前）は英雄と同じ名前に直し、
   動きは耕屍の模型に入った Meshy の動きと英雄の動きから、骨ごとの休みの向きの違いを直して移す（腰の高さの違いも合わせる）。腰の前後左右の動きは消し、動きごとにいちばん低い足を地面へそろえる（浮く・沈むのを直す）
+- `tools/characters/farmer_moves.py`・`hatchet_moves.py`：耕屍の鍬の技・斧屍の手斧の技（手と足の位置から作る。`build_creature.py` が `creatures.json` の `moves:` から呼ぶ）
 - `tools/make_ball_chain.py`：鎖童の鎖と鉄球（2026-12-04）。`blender -b --python tools/make_ball_chain.py -- source_models/weapons/ball_chain.glb <作業用のフォルダ>` の後、
   `cd tools && node process_weapons.mjs <作業用のフォルダ> ../assets/weapons ball_chain`（出力は `assets/creatures/`）と、`ball_chain.json` を `assets/creatures/` に写す。
   鍬と本は英雄の武器と同じ（`decimate_weapon.py` で 3000 にしてから `process_weapons.mjs ... hoe book`）

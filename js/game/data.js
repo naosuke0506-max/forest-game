@@ -862,9 +862,22 @@ export const CREATURES = {
   thrall: { name: '鎖童', era: '古代', kind: 'dead', hp: 45, armor: 1.1, weight: 'heavy', size: 0.66, speed: 0.7, run: 1.3, amble: 0.4, sight: 26, hear: 1.4, home: 6, give: 12, rattle: 16,
     look: { model: 'thrall', chain: true },
     attack: { reach: 2.0, arc: 360, windup: 0.6, recovery: 0.9, damage: 18, power: 'h', guardPierce: 0.1, cool: 1.6, lunge: 3.2, from: [2.6, 6.5], clip: 'th_lunge' } },
+  // 斧屍：手斧を持った村人の成れの果て（今の作業着。2026-12-05。利用者の指示「耕屍以外にも斧屍も召喚できる」＝誦屍の召喚で、耕屍か斧屍が出る）。
+  //   森には出ない（CREATURE_WAVES に無い。召喚だけ）。技・数は Claude の案（docs/DESIGN.md「クリーチャーとボス（案）」の「近くでは手斧で素早く 2 回叩く」）：
+  //   耕屍より体力が少なく少し速い。手斧で素早く 2 回叩く（一撃目は短くひるませ、二撃目につながる）。正面から致命攻撃。背刺を取れる。
+  //   動きは tools/characters/hatchet_moves.py（ax_c1・ax_c2・ax_crit・待機 ax_idle）。手斧を投げる技は、まだ無い
+  hatchet: { name: '斧屍', era: '現代', kind: 'dead', backstab: true, hp: 55, armor: 1.0, weight: 'medium', size: 1.0, speed: 0.5, run: 1.0, sight: 30, hear: 1.1, home: 8, give: 8,
+    look: { model: 'hatchet', tools: [{ id: 'hand_axe', socket: 'socket_R', rot: [90, 0, 0] }] },
+    moves: {
+      c1: { clip: 'ax_c1', windup: 0.28, time: 0.77, link: 0.34, reach: 1.9, arc: 70, damage: 9, power: 'l', bleed: 14, chain: 0.55 },
+      c2: { clip: 'ax_c2', windup: 0.26, time: 0.80, reach: 2.0, arc: 120, damage: 11, power: 'l', bleed: 18 },
+    },
+    crit: { clip: 'ax_crit', victim: 'crit_v', gap: 1.15, hit: 0.86, vhit: 0.0, time: 1.8, base: 16, end: { r: 0, f: 0, yaw: 0 } },
+    ai: { cool: 0.8 },
+    attack: { reach: 1.9, arc: 70, windup: 0.28, recovery: 0.49, damage: 9, power: 'l', cool: 0.8, clip: 'ax_c1' } },
 };
-/** クリーチャーの種類の並び（出す順・圖鑑の順） */
-export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall'];
+/** クリーチャーの種類の並び（出す順・圖鑑の順）。斧屍は森には出ない（誦屍の召喚だけ） */
+export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall', 'hatchet'];
 /**
  * 刻ごとに森にいるクリーチャーの数（Claude の案）。第 1 刻（朝）から順に。最後の行より後の刻は、最後の行のまま
  * 倒されると、CREATURE_RULES.respawn 秒の後に、誰にも見られていない所へまた出る

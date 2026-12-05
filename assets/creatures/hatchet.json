@@ -1,0 +1,82 @@
+{
+ "scale": 1.7964,
+ "tris": 8000,
+ "group": "creature",
+ "clips": {
+  "walk": {
+   "duration": 2.9667,
+   "loop": true,
+   "speed": 0.52
+  },
+  "back": {
+   "duration": 2.9667,
+   "loop": true,
+   "speed": 0.52
+  },
+  "hit": {
+   "duration": 0.4,
+   "loop": false,
+   "speed": 0
+  },
+  "stagger": {
+   "duration": 1.2667,
+   "loop": false,
+   "speed": 0
+  },
+  "death": {
+   "duration": 2.5667,
+   "loop": false,
+   "speed": 0
+  },
+  "prone_up": {
+   "duration": 1.8333,
+   "loop": false,
+   "speed": 0
+  },
+  "as_back_v": {
+   "duration": 2.2,
+   "loop": false,
+   "speed": 0
+  },
+  "as_blunt_v": {
+   "duration": 2.2,
+   "loop": false,
+   "speed": 0
+  },
+  "as_slide_v": {
+   "duration": 2.6,
+   "loop": false,
+   "speed": 0
+  },
+  "crit_v": {
+   "duration": 1.5,
+   "loop": false,
+   "speed": 0
+  },
+  "supine_up": {
+   "duration": 1.4667,
+   "loop": false,
+   "speed": 0
+  },
+  "idle": {
+   "duration": 3.0,
+   "loop": true,
+   "speed": 0
+  },
+  "ax_c1": {
+   "duration": 0.7667,
+   "loop": false,
+   "speed": 0
+  },
+  "ax_c2": {
+   "duration": 0.8,
+   "loop": false,
+   "speed": 0
+  },
+  "ax_crit": {
+   "duration": 1.8,
+   "loop": false,
+   "speed": 0
+  }
+ }
+}

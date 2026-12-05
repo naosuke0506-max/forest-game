@@ -129,17 +129,20 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       }
       return d < lo * 0.6 ? true : null;
     }
-    // 耕屍：ノロノロ寄って、届けば一撃目（二撃目は step が続ける）か強攻撃。エネルギーがあれば拘束攻撃。無防備な相手には致命攻撃
-    if (c.creature === 'farmer' && T.moves) {
+    // 技（moves）を持つもの（耕屍・斧屍）：寄って、届けば一撃目（二撃目は step が続ける）か強攻撃。エネルギーがあれば拘束攻撃。
+    //   無防備な相手には致命攻撃。強攻撃・拘束攻撃は、持っているものだけ（斧屍は持たない）
+    if (T.moves) {
       const AI = T.ai, M = T.moves;
       if (m.cool <= 0 && facing < 30 && t.helpless > 0 && combat.tryCritical(c)) { m.cool = AI.cool; return true; }
-      const [h0, h1] = AI.hookFrom;
-      if (m.cool <= 0 && m.seen && (c.energy || 0) >= M.hook.energy && d >= h0 && d <= h1 && facing < 15 && !(t.helpless > 0)) {
-        if (combat.creatureMove(c, 'hook', d - M.hook.pull)) { m.cool = AI.cool + M.hook.time; return true; }
+      if (M.hook && AI.hookFrom) {
+        const [h0, h1] = AI.hookFrom;
+        if (m.cool <= 0 && m.seen && (c.energy || 0) >= M.hook.energy && d >= h0 && d <= h1 && facing < 15 && !(t.helpless > 0)) {
+          if (combat.creatureMove(c, 'hook', d - M.hook.pull)) { m.cool = AI.cool + M.hook.time; return true; }
+        }
       }
       if (d <= M.c1.reach * 0.9 + stepIn(M.c1)) {   // 一撃目は踏み込んでから当たるので、その分遠くから振り始める
         if (m.cool <= 0 && facing < 25) {
-          const heavy = rng.next() < (t.guarding ? AI.guardOdds : AI.heavyOdds);
+          const heavy = !!M.heavy && rng.next() < (t.guarding ? AI.guardOdds : AI.heavyOdds);
           if (combat.creatureMove(c, heavy ? 'heavy' : 'c1')) { m.combo = !heavy; m.cool = AI.cool + (heavy ? M.heavy.time : M.c1.time + M.c2.time); }
         }
         return true;
