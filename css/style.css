@@ -1301,3 +1301,11 @@ body.pad #hud .act-btn, body.pad #hud .icon-btn, body.pad #stick { display: none
 .namer-btns .start { margin: 0; }
 .namer-cancel { display: block; min-width: 140px; min-height: 44px; margin: 12px auto 0; font: 600 16px var(--serif); letter-spacing: .3em; color: var(--dim); background: transparent; border: 1px solid var(--edge-soft); border-radius: 4px; }
 .namer-cancel[hidden] { display: none; }
+
+/* まばたき（2026-12-05。ui/blink.js）：上下のまぶたが一瞬で閉じて真っ暗になり、すぐ開く。画面の部品（#hud・z-index 20）より下 */
+.blink { position: fixed; inset: 0; z-index: 17; pointer-events: none; overflow: hidden; --bl: .12s; }
+.blink .bl-lid { position: absolute; left: -2%; right: -2%; height: 52%; background: #000; transform: scaleY(0); box-shadow: 0 0 24px 18px #000; }
+.blink .bl-lid.top { top: -2%; transform-origin: 50% 0; }
+.blink .bl-lid.bot { bottom: -2%; transform-origin: 50% 100%; }
+.blink.on .bl-lid { animation: blinkLid var(--bl) linear; }
+@keyframes blinkLid { 0% { transform: scaleY(0); } 25% { transform: scaleY(1); } 70% { transform: scaleY(1); } 100% { transform: scaleY(0); } }

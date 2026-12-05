@@ -417,6 +417,13 @@ export const DIVE = { depth: 1.5, rate: 1.6, speed: 0.85, breath: 20, recover: 2
  *   落ちた先は池なので、傷は負わない（陸に落ちても、今は傷を付けない）
  */
 export const FALL = { start: 1.2, gravity: 13, max: 26, air: 0.35 };
+/**
+ * まばたき（2026-12-05。利用者の指示「全キャラ共通でまばたきを追加し、一瞬画面が真っ暗になるように」「自動で相手の目にも、疲れると多い」）。
+ *   every：ふだんの間（秒。この間のどこか）、tired：疲れきった時の間（秒）。time：閉じている秒（tiredTime：疲れきった時）。
+ *   fresh：スタミナがこの割合より多ければふだん、spent：この割合より少なければ疲れきり（間は 2 つの間で混ぜる）。
+ *   自分の画面は一瞬真っ暗（ui/blink.js）。bot・クリーチャーは閉じている間、目で気づけない（game/senses.js の canSee）。計算は game/blink.js
+ */
+export const BLINK = { every: [6, 10], tired: [2, 4], time: 0.12, tiredTime: 0.16, fresh: 0.5, spent: 0.1 };
 /** 梯子（教会の隠し扉の縦穴。2026-11-22）：上り下りする速さ（m/秒）。動き（ladder_up・ladder_down）はこの速さに合わせて流す */
 export const LADDER = { speed: 1.25 };
 

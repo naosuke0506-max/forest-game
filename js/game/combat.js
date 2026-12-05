@@ -13,6 +13,7 @@ import { techSetOf, controlTech, updateTech, interruptTech } from './techniques.
 import { reactKind, startReact, updateReact } from './reactions.js';
 import { createCritical, meleeWeapon } from './critical.js';
 import { createHideActs } from './hide-acts.js';
+import { blinkFighter } from './blink.js';
 
 const DEG = Math.PI / 180;
 const wrap = (a) => ((a + 540) % 360) - 180;
@@ -1546,6 +1547,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         updateMiracles(f, dt);   // 奇跡の待ち時間と、加護・炎の残り（game/miracles.js）
         updateAilments(f, dt);   // 属性の溜まり・火炎・雷痺（利用者の指示 2026-11-18）
         if (!f.alive) continue;
+        if (!f.human) blinkFighter(f, dt);   // まばたき（bot・クリーチャー。閉じている間は目で気づけない。人は自分の画面が暗くなる。game/blink.js）
         // 耕屍の技で倒れた：倒れきったら起き上がる。吹き飛ばされた（二撃目）は仰向けから（blown の終わりの腰は supine_up の始めと同じ所）、
         // 叩きつけられた（強擊）はうつ伏せから（slam_v の終わりは prone_up の始めと同じ姿・同じ所）
         if (f.lying > 0) {

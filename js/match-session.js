@@ -33,6 +33,7 @@ import { createUltDust } from './render/ult-dust.js';
 import { createUltFx } from './render/ult-fx.js';
 import { createUltShow, mixColor } from './render/ult-show.js';
 import { createCritShow } from './render/crit-show.js';
+import { createBlinkScreen } from './ui/blink.js';
 import { createUltHeroFx } from './render/ult-hero-fx.js';
 import { crestSvg } from './ui/crests.js';
 import { createMiracleFx } from './render/miracle-fx.js';
@@ -786,6 +787,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   // 致命攻撃・背刺のカメラ演出（2026-12-05。自分が入れる・受ける時。render/crit-show.js）：2 人を横から映し、一撃で閃光・揺れ・ヒットストップ
   const critShow = createCritShow({ camera: player.camera, player, views, me, heightAt: terrain.heightAt });
   combat.on('critical', (e) => { if (!ultShow.active) critShow.play(e); });
+  const blinkScreen = createBlinkScreen();   // 自分のまばたき：一瞬画面が真っ暗（ui/blink.js。bot・クリーチャーは game/combat.js で）
   combat.on('hit', (e) => { if (e.kind === 'fatal' || e.kind === 'backstab') critShow.impact(e); });     // 傷が入った・倒した
   combat.on('spared', (e) => { if (e.how === 'fatal' || e.how === 'backstab') critShow.impact(e); });   // 教練の自分（倒れない）
   // 英雄ごとの必殺技の見た目（水の竜巻と波・稲妻・嵐の大矢など。render/ult-hero-fx.js）
@@ -1308,6 +1310,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       if (!frozenTime) { dust.update(dt); holes.update(combat.projectiles); }
       ultShow.update(frozenTime ? 0 : dt); // 必殺技の寄るカメラ・揺れ（プレイヤーの操作がカメラを置いた後。時間が止まっている間は、技と一緒に止まる）
       critShow.update(frozenTime ? 0 : dt);   // 致命攻撃・背刺のカメラ・揺れ
+      blinkScreen.update(dt, running && me.alive && !spectating && !ultShow.active && !critShow.active, me);   // まばたき（演出の間・観戦・時間が止まっている間はしない）
       ultFx.update(frozenTime ? 0 : dt);   // 必殺技の光・衝撃波・粒（板は、動かした後のカメラへ向ける）
       heroFx.update(frozenTime ? 0 : dt);  // 英雄ごとの必殺技の見た目
       miracleFx.update(frozenTime ? 0 : dt);   // 時間が止まっている間は、光も炎も止まる
@@ -1410,6 +1413,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     ultFx,   // 確認用（必殺技の見た目の数）
     ultShow, // 確認用（必殺技の寄るカメラ）
     critShow, // 確認用（致命攻撃・背刺のカメラ）
+    blinkScreen, // 確認用（自分のまばたき）
     get heroFx() { return heroFx; },   // 確認用（英雄ごとの必殺技の見た目）
     lanterns,   // 確認用（角燈）
     /** 確認用：捕捉している相手（無ければ null）と、捕まえられる相手がいるか */
