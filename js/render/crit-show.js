@@ -12,6 +12,7 @@ const IN = 0.22, OUT = 0.35, CAP = 5;   // 寄る秒・戻る秒・長すぎる�
  * @param {{ camera: pc.Entity, player: object, views: Map, me: object, heightAt: (x: number, z: number) => number }} o
  *   player.cameraClear(x, y, z, from)：カメラを置ける所か（壁・家具・岩に当たらないか。main.js）
  *   player.leafy(x0, z0, x1, z1)：その線が茂み・若木の葉を通るか（main.js）
+ *   player.grassAt(x, z)：大草原の背の高い草の高さ（m。無ければ 0。main.js）
  */
 export function createCritShow({ camera, player, views, me, heightAt }) {
   const root = document.createElement('div');
@@ -33,7 +34,8 @@ export function createCritShow({ camera, player, views, me, heightAt }) {
   /**
    * 構図：2 人の真ん中を、2 人を結ぶ線の横から見る（入れる人の右側を先に試す）。置けなければ近づける・斜めにする。
    * カメラのまわり（margin）にも空きが要り、カメラから 2 人の腰が見えること。
-   * 茂み・若木の葉が手前をふさがない所を先に探し（player.leafy。main.js）、どこも葉にかかる時だけ葉を見ずに選ぶ
+   * 茂み・若木の葉や背の高い草が手前をふさがない所を先に探し（player.leafy・player.grassAt。main.js）、どこもふさがる時だけそれを見ずに選ぶ。
+   * 草が手前をふさぐ時は、カメラを上げて見下ろす（1.35 m → 2.0 m → 2.6 m）
    */
   function compose(A, T) {
     const ax = A.x, az = A.z, tx = T.x, tz = T.z;
@@ -52,19 +54,32 @@ export function createCritShow({ camera, player, views, me, heightAt }) {
       const d = Math.hypot(fx - px, fz - pz) || 1, u = Math.max(0, 1 - 0.45 / d);
       return player.leafy(px, pz, px + (fx - px) * u, pz + (fz - pz) * u);
     });
-    for (const leaves of [true, false]) {
+    // 草：カメラから 2 人の胸（地面から 1.1 m）までの線が、手前 0.6 m より先で、背の高い草の穂先（高さの 1.3 倍）より低い所を通るか
+    const grassy = (px, py, pz) => !under && player.grassAt && [[ax, az], [tx, tz]].some(([fx, fz]) => {
+      const fy = y + 1.1, d = Math.hypot(fx - px, fz - pz), n = Math.ceil((d - 0.6) / 0.4);
+      for (let i = 0; i < n; i++) {
+        const u = (i * 0.4) / d, x = px + (fx - px) * u, z = pz + (fz - pz) * u, gh = player.grassAt(x, z);
+        if (gh > 0 && py + (fy - py) * u - heightAt(x, z) < gh * 1.3) return true;
+      }
+      return false;
+    });
+    for (const strict of [true, false]) {
       for (const k of [1, 0.8, 0.62]) {
         for (const turn of [0, 35, -35, 60, -60]) {   // 0：真横・±35・±60：入れる人の後ろ寄り・前寄りへ回す
           for (const s of [1, -1]) {
             const r = (turn * s * Math.PI) / 180, c = Math.cos(r), sn = Math.sin(r);
             const nx = (rx * c - ux * sn) * s, nz = (rz * c - uz * sn) * s;
-            const px = mx + nx * D * k, pz = mz + nz * D * k, py = y + 1.35;
-            if (leaves && leafy(px, pz)) continue;
-            if (!ok(px, py, pz, mid)) continue;
-            const m = 0.35;
-            if (![[nx * m, 0, nz * m], [rz * m, 0, -rx * m], [-rz * m, 0, rx * m], [0, m, 0]].every(([ox, oy, oz]) => ok(px + ox, py + oy, pz + oz, mid))) continue;
-            if (player.cameraClear && !(player.cameraClear(ax, yOf(A) + 0.9, az, [px, py, pz]) && player.cameraClear(tx, yOf(T) + 0.9, tz, [px, py, pz]))) continue;
-            return { p: [px, py, pz], l: [mx, y + 0.95, mz], drift: [ux * 0.22 * s, uz * 0.22 * s] };
+            const px = mx + nx * D * k, pz = mz + nz * D * k;
+            if (strict && leafy(px, pz)) continue;
+            for (const lift of strict ? [1.35, 2.0, 2.6] : [1.35]) {
+              const py = y + lift;
+              if (strict && grassy(px, py, pz)) continue;
+              if (!ok(px, py, pz, mid)) continue;
+              const m = 0.35;
+              if (![[nx * m, 0, nz * m], [rz * m, 0, -rx * m], [-rz * m, 0, rx * m], [0, m, 0]].every(([ox, oy, oz]) => ok(px + ox, py + oy, pz + oz, mid))) continue;
+              if (player.cameraClear && !(player.cameraClear(ax, yOf(A) + 0.9, az, [px, py, pz]) && player.cameraClear(tx, yOf(T) + 0.9, tz, [px, py, pz]))) continue;
+              return { p: [px, py, pz], l: [mx, y + (lift > 1.5 ? 0.8 : 0.95), mz], drift: [ux * 0.22 * s, uz * 0.22 * s] };
+            }
           }
         }
       }

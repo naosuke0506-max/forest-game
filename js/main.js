@@ -155,8 +155,9 @@ async function boot() {
   // 歩ける床（地面のほかに、家の一階・二階の床と階段）
   const floors = createFloors(terrain.heightAt);
   // 視線をさえぎる物（bot の目。game/sight.js）：家・柵・木の幹・岩など。大草原の背の高い草も、低い所の視線をさえぎる
+  const grassAt = zones ? (x, z) => { const p = zones.weights(x, z).prairie; return p > 0.35 ? 1.25 * Math.min(1, p) : 0; } : null;
   const sight = createSight(terrain.heightAt, {
-    grassAt: zones ? (x, z) => { const p = zones.weights(x, z).prairie; return p > 0.35 ? 1.25 * Math.min(1, p) : 0; } : null,
+    grassAt,
     openAt: (x, y, z) => land.cave.voidAt(x, y, z),   // 地面の下でも、洞窟の空いた所は見通せる（洞窟の中どうしは見える。岩はさえぎる）
   });
   for (const t of trees?.trunks || []) sight.addCyl(t.x, t.z, t.r, terrain.heightAt(t.x, t.z) - 0.3, t.top);
@@ -202,6 +203,7 @@ async function boot() {
       leafCells.get(k).push({ x: p.x, z: p.z, r });
     }
   }
+  player.grassAt = grassAt;   // 大草原の背の高い草の高さ（m。無ければ 0）。致命攻撃のカメラが草に埋もれないように
   player.leafy = (x0, z0, x1, z1) => {
     const dx = x1 - x0, dz = z1 - z0, L2 = dx * dx + dz * dz || 1;
     for (let i = Math.floor((Math.min(x0, x1) - 1) / LEAF); i <= Math.floor((Math.max(x0, x1) + 1) / LEAF); i++) {
