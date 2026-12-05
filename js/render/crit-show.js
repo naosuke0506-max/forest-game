@@ -35,7 +35,7 @@ export function createCritShow({ camera, player, views, me, heightAt }) {
    * 構図：2 人の真ん中を、2 人を結ぶ線の横から見る（入れる人の右側を先に試す）。置けなければ近づける・斜めにする。
    * カメラのまわり（margin）にも空きが要り、カメラから 2 人の腰が見えること。
    * 茂み・若木の葉や背の高い草が手前をふさがない所を先に探し（player.leafy・player.grassAt。main.js）、どこもふさがる時だけそれを見ずに選ぶ。
-   * 草が手前をふさぐ時は、カメラを上げて見下ろす（1.35 m → 2.0 m → 2.6 m → 3.2 m）。2 人のまわりの草は、どこから見てもかかるので見ない
+   * 地面の起伏や草が手前をふさぐ時は、カメラを上げて見下ろす（カメラの所の地面から 1.35 m → 2.0 m → 2.6 m → 3.2 m）。2 人のまわりの草は、どこから見てもかかるので見ない
    */
   function compose(A, T) {
     const ax = A.x, az = A.z, tx = T.x, tz = T.z;
@@ -54,12 +54,13 @@ export function createCritShow({ camera, player, views, me, heightAt }) {
       const d = Math.hypot(fx - px, fz - pz) || 1, u = Math.max(0, 1 - 0.45 / d);
       return player.leafy(px, pz, px + (fx - px) * u, pz + (fz - pz) * u);
     });
-    // 草：カメラから 2 人の胸（地面から 1.1 m）までの線が、カメラの側で（人の 1.2 m 手前まで）背の高い草の穂先より低い所を通るか
-    const grassy = (px, py, pz) => !under && player.grassAt && [[ax, az], [tx, tz]].some(([fx, fz]) => {
+    // 地面と草：カメラから 2 人の胸（地面から 1.1 m）までの線が、カメラの側で（人の 1.2 m 手前まで）、地面の起伏や草の穂先より低い所を通るか
+    //   （ふつうの草は 0.8 m まで、背の高い草はその穂先まで。cameraClear は地面と草を見ないので、ここで見る。2 人のまわりの草は、どこから見てもかかるので見ない）
+    const grassy = (px, py, pz) => !under && [[ax, az], [tx, tz]].some(([fx, fz]) => {
       const fy = y + 1.1, d = Math.hypot(fx - px, fz - pz), n = Math.ceil((d - 1.2) / 0.4);
       for (let i = 0; i < n; i++) {
-        const u = (i * 0.4) / d, x = px + (fx - px) * u, z = pz + (fz - pz) * u, gh = player.grassAt(x, z);
-        if (gh > 0 && py + (fy - py) * u - heightAt(x, z) < gh + 0.1) return true;
+        const u = (i * 0.4) / d, x = px + (fx - px) * u, z = pz + (fz - pz) * u;
+        if (py + (fy - py) * u < heightAt(x, z) + Math.max(0.8, (player.grassAt?.(x, z) || 0) + 0.1)) return true;
       }
       return false;
     });
@@ -71,8 +72,10 @@ export function createCritShow({ camera, player, views, me, heightAt }) {
             const nx = (rx * c - ux * sn) * s, nz = (rz * c - uz * sn) * s;
             const px = mx + nx * D * k, pz = mz + nz * D * k;
             if (strict && leafy(px, pz)) continue;
+            // 高さはカメラの所の地面から（2 人より高い土手の上では、2 人の足もとから測ると草の中に入った）
+            const ground = under ? y : Math.max(y, heightAt(px, pz));
             for (const lift of strict ? [1.35, 2.0, 2.6, 3.2] : [1.35]) {
-              const py = y + lift;
+              const py = ground + lift;
               if (strict && grassy(px, py, pz)) continue;
               if (!ok(px, py, pz, mid)) continue;
               const m = 0.35;
