@@ -2,10 +2,10 @@
 // 画面中央の大きな知らせ、フェーズ報酬の選択、試合の結果
 import { L } from './labels.js';
 import * as pc from 'playcanvas';
-import { CHARACTERS, phaseAt, DIVE, ELEMENT_KINDS } from '../game/data.js';
+import { CHARACTERS, CREATURES, phaseAt, DIVE, ELEMENT_KINDS } from '../game/data.js';
 import { ruby } from './ruby.js';
 import { TIMES } from '../world/time-of-day.js';
-import { timeIcon, weaponIconOf } from './icons.js';
+import { timeIcon, weaponIconOf, ICONS } from './icons.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -112,7 +112,7 @@ export function createHud(match, me, { label = null, trial = null } = {}) {
   const hpFill = $('#hp-fill'), hpText = $('#hp-text'), stFill = $('#st-fill');
   // 体力の板：紋章（持っている武器の絵）・人物の名前・受けた分が遅れて減る棒（見た目は css の .vitals）
   const hpTrail = $('#hp-trail'), vitalsEl = $('.vitals'), crest = $('#vt-crest'), nameEl = $('#vt-name');
-  if (nameEl) nameEl.textContent = CHARACTERS[me.char]?.name || '';
+  if (nameEl) nameEl.textContent = (me.creature ? CREATURES[me.creature]?.name : CHARACTERS[me.char]?.name) || '';   // 魔物を操作している間は、その魔物の名前
   let crestOf = null, hpShown = -1, stShown = -1, lowShown = null;
   const brBar = $('#br-bar'), brFill = $('#br-fill');
   let brShown = false, brW = -1;
@@ -157,7 +157,7 @@ export function createHud(match, me, { label = null, trial = null } = {}) {
       }
       const low = f.alive && f.stats.hp < f.stats.maxHp * 0.3;
       if (low !== lowShown) { lowShown = low; vitalsEl?.classList.toggle('low', low); }
-      if (crest && crestOf !== f.weapon) { crestOf = f.weapon; crest.innerHTML = weaponIconOf(f.weapon); }
+      if (crest && crestOf !== (f.creature || f.weapon)) { crestOf = f.creature || f.weapon; crest.innerHTML = f.creature ? ICONS[CREATURES[f.creature].play?.icon] || ICONS.skull : weaponIconOf(f.weapon); }   // 魔物はその絵（耕屍は鍬）
       if (hurtTimer > 0) { hurtTimer -= 1 / 60; if (hurtTimer <= 0) hurtEl.style.opacity = 0; }
     },
     /**

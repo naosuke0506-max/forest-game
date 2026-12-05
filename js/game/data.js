@@ -815,7 +815,10 @@ export const CREATURES = {
     look: { model: 'farmer', tools: [{ id: 'hoe', socket: 'socket_R', rot: [90, 0, 0] }] },
     till: { clip: 'fm_till', stay: [6, 14] },   // 畑に出た耕屍は、立ち止まると耕す（stay 秒の間。その後、畑の別の所へ）
     energy: { max: 1, refill: 20 },             // エネルギー：max 本まで。1 本溜まるのに refill 秒
-    play: { hp: 150 },
+    // 操作する時（教練。③ で 1 號藥）：体力・体力の板と攻擊ボタンの絵（ui/icons.js）・大廳の教練で出す説明と技
+    play: { hp: 150, icon: 'hoe', desc: '畑を耕していた村人の成れの果て。遅く、走れないが、鍬は重く当たり、出血させる。氣力が満ちると拘束攻撃',
+      moves: [['連擊', '短く押す：一撃目 → 二撃目（当たると吹き飛ばす）'], ['強擊', '長く押す：遅いが、重い鎧の相手でも大きくよろめく'],
+        ['拘束', '氣力を使う：踏み込んで鍬を肩へ打ち下ろし、引き倒して無防備に'], ['致命', '無防備な相手へ、正面から']] },
     // 技（tools/characters/farmer_moves.py。fm_heavy は Meshy の動き）。windup：当たる時刻（動きの中の秒）・time：動きの長さ。
     //   bleed：出血の溜まり（ELEMENTS.bleed）。c1 の chain：まともに当たると、この秒の間ひるむ（二撃目がつながる）・link：二撃目へ移れる時刻。
     //   c2 の blow：まともに当たると、この m 後ろへ吹き飛ばされて仰向けに倒れる（英雄の blown の動き → 仰向けから起きる）。

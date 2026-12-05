@@ -7,6 +7,8 @@ import * as pc from 'playcanvas';
 import { sceneBudget } from '../core/mesh-utils.js';
 import { loadTextureSet } from '../world/materials.js';
 import { createFighter } from '../game/match.js';
+import { becomeCreature } from '../game/creatures.js';
+import { CREATURES } from '../game/data.js';
 import { loadCharacterModel, createCharacterView } from './character-view.js';
 import { loadWeaponModels, createWeaponModel, createShieldModel } from './weapons.js';
 import { buildRoom, DAIS, FIRE, TORCHES, BRAZIERS } from './hall-room.js';
@@ -245,14 +247,19 @@ export function createHall(app, config) {
     const my = ++token;
     const f = createFighter({ id: 'hall', name: '', char, isPlayer: false, color: [1, 1, 1], loadout });
     f.x = ORIGIN[0]; f.y = ORIGIN[1] + DAIS; f.z = ORIGIN[2]; f.yaw = 195;   // こちらを向き、少し右（選ぶ画面の側）へ向いて立つ
+    // 魔物（2026-12-05。教練で「魔物」を選んだ）：その魔物の模型と、手に持つ道具（耕屍の鍬）
+    const T = loadout?.creature ? CREATURES[loadout.creature] : null;
+    if (T) becomeCreature(f, loadout.creature);
     figure = f;
+    const toolIds = (T?.look.tools || []).map((t) => t.id);
     const [model] = await Promise.all([
-      loadCharacterModel(app, char),
-      loadWeaponModels(app, [f.primary, ...(f.sidearm ? [f.sidearm] : []), ...(f.shield ? ['shield'] : []), ...(f.left === 'miracle' ? ['talisman'] : [])]),
+      T ? loadCharacterModel(app, T.look.model, 'creatures') : loadCharacterModel(app, char),
+      loadWeaponModels(app, T ? toolIds : [f.primary, ...(f.sidearm ? [f.sidearm] : []), ...(f.shield ? ['shield'] : []), ...(f.left === 'miracle' ? ['talisman'] : [])]),
     ]);
     if (my !== token) return;   // 読み込む間に別の人物が選ばれた
     view?.destroy();
-    view = createCharacterView(app, f, null, model);
+    view = T ? createCharacterView(app, f, null, { ...model, cape: null, size: T.size, tools: (T.look.tools || []).map((t) => ({ socket: t.socket, rot: t.rot, model: createWeaponModel(t.id) })) })
+      : createCharacterView(app, f, null, model);
     view.update(0);
     view.root.reparent(root);
     adopt(view.root);

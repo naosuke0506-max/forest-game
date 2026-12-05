@@ -674,6 +674,32 @@ small.sub { display: block; margin: 4px 0 0; font-size: 12px; font-weight: 400; 
 .buffs { position: absolute; left: calc(14px + var(--safe-l)); top: calc(var(--mm) + 84px + var(--safe-t)); display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none;
   max-width: min(340px, 36vw); }
 .buffs[hidden] { display: none; }
+.buffs .bf.gauge.bleed i { background: #d0283a; }
+.buffs .bf.bleed { border-color: rgba(220, 50, 60, .75); color: #ffd6d6; }
+/* 魔物の氣力（2026-12-05）：下の真ん中。黒鉄の板に古い金の縁。溜まる間は暗い赤紫、満ちると明るく脈打つ（技を出せる） */
+.energy { position: absolute; left: 50%; bottom: calc(16px + var(--safe-b, 0px)); transform: translateX(-50%); pointer-events: none;
+  display: flex; align-items: center; gap: 10px; padding: 6px 14px 7px; min-width: min(360px, 44vw); box-sizing: border-box;
+  background: linear-gradient(180deg, rgba(30, 25, 18, .92), rgba(10, 8, 6, .9)); border: 1px solid var(--edge); border-radius: 4px;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(0, 0, 0, .6), inset 0 0 0 3px rgba(217, 180, 95, .07); }
+.energy[hidden] { display: none; }
+/* 教練の人物：英雄か魔物か（2026-12-05）。札 2 つ。選んでいる方は金の縁 */
+.tside { display: flex; gap: 8px; margin: 0 0 10px; }
+.tside-btn { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 10px; font: 700 16px/1.2 var(--serif); color: var(--gold-hi);
+  background: linear-gradient(180deg, rgba(30, 25, 18, .92), rgba(10, 8, 6, .9)); border: 1px solid var(--edge-soft); border-radius: 4px; cursor: pointer; letter-spacing: .12em; }
+.tside-btn .sub { font: 400 10px/1.2 sans-serif; letter-spacing: 0; color: rgba(243, 220, 154, .7); }
+.tside-btn.sel { border-color: var(--gold-hi); box-shadow: 0 0 0 1px rgba(243, 220, 154, .5), 0 0 10px rgba(217, 180, 95, .3); }
+#tbeast-select[hidden], #tchar-select[hidden] { display: none; }
+.energy .en-name { display: flex; flex-direction: column; align-items: center; font: 700 15px/1.1 var(--serif, serif); color: var(--gold-hi, #f3dc9a); letter-spacing: .1em; white-space: nowrap; }
+.energy .en-name .sub { font: 400 9px/1.2 sans-serif; color: rgba(243, 220, 154, .7); letter-spacing: 0; }
+.energy .en-segs { flex: 1; display: flex; gap: 5px; }
+.energy .en-seg { position: relative; flex: 1; height: 12px; background: rgba(0, 0, 0, .7); box-shadow: 0 0 0 1px rgba(217, 180, 95, .38); border-radius: 1px; overflow: hidden; }
+.energy .en-seg i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(180deg, #b0607a, #6a1838 55%, #34081a); transition: width .15s linear; }
+.energy .en-seg.full i { background: linear-gradient(180deg, #ffb0c0, #e0305a 50%, #800a2a); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35); }
+.energy .en-seg.full { box-shadow: 0 0 0 1px rgba(255, 140, 160, .8), 0 0 10px rgba(255, 60, 100, .55); animation: enPulse 1s ease-in-out infinite alternate; }
+@keyframes enPulse { from { box-shadow: 0 0 0 1px rgba(255, 140, 160, .7), 0 0 6px rgba(255, 60, 100, .35); } to { box-shadow: 0 0 0 1px rgba(255, 190, 200, .95), 0 0 14px rgba(255, 60, 100, .75); } }
+.energy .en-note { font: 700 12px/1 var(--mono, monospace); color: var(--gold-hi, #f3dc9a); min-width: 3.2em; text-align: right; }
+/* 魔物の拘束ボタン（必殺ボタンの所）：氣力が足りない間は暗く、溜まる分を影で */
+.act-btn.ult.beast .ab-count { display: none; }
 /* 潜っている間は、体力の板に息の棒が足されて背が伸びる分だけ、札を下げる */
 .vitals:has(#br-bar:not([hidden])) ~ .buffs { top: calc(var(--mm) + 96px + var(--safe-t)); }
 .buffs .bf { display: flex; align-items: center; gap: 5px; padding: 3px 9px 3px 6px; border-radius: 12px; border: 1px solid rgba(217, 180, 95, .55);
