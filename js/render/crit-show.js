@@ -42,15 +42,28 @@ export function createCritShow({ camera, player, views, me, heightAt }) {
     let ux = tx - ax, uz = tz - az;
     const sep = Math.hypot(ux, uz) || 1;
     ux /= sep; uz /= sep;
-    const y = Math.max(yOf(A), yOf(T)), mx = (ax + tx) / 2, mz = (az + tz) / 2;
+    // 入れる人から見た右（線の右）・左
+    const rx = -uz, rz = ux;
+    // 動きで体が運ばれる技（劍の滑斬は相手を通り過ぎて振り向く。game/critical.js の move.end）は、動き終わりの所までを 1 枚に入れる。
+    //   真ん中は「入れる人の今の所・受ける人・動き終わりの所」の線の上の広がりの真ん中（前は 2 人の真ん中で、技が画面の端で終わった）
+    const end = A.action?.kind === 'critical' ? A.action.move?.end : null;
+    let ex = ax, ez = az;
+    if (end && (end.r || end.f)) {
+      const r = ((A.yaw || 0) * Math.PI) / 180, fx = -Math.sin(r), fz = -Math.cos(r), qx = Math.cos(r), qz = -Math.sin(r);
+      ex = ax + qx * (end.r || 0) + fx * (end.f || 0);
+      ez = az + qz * (end.r || 0) + fz * (end.f || 0);
+    }
+    const pe = (ex - ax) * ux + (ez - az) * uz, lo = Math.min(0, pe), hi = Math.max(sep, pe), c = (lo + hi) / 2;
+    const se = (ex - ax) * rx + (ez - az) * rz;   // 動き終わりの横のずれ（滑斬は少し左）
+    const mx = ax + ux * c + rx * se * 0.5, mz = az + uz * c + rz * se * 0.5;
+    const y = Math.max(yOf(A), yOf(T));
     const under = y < heightAt(mx, mz) - 1.5;   // 洞窟の中（上の地面とは比べない）
     const clear = (px, py, pz, from) => !player.cameraClear || player.cameraClear(px, py, pz, from);
     const ok = (px, py, pz, from) => (under || py > heightAt(px, pz) + 0.35) && clear(px, py, pz, from);
-    // 入れる人から見た右（線の右）・左
-    const rx = -uz, rz = ux;
-    const D = Math.max(2.7, sep * 1.2 + 1.7), mid = [mx, y + 1.1, mz];
-    // 葉：カメラから 2 人の手前 0.45 m までの線（人の足もとの茂みまでは見ない）
-    const leafy = (px, pz) => player.leafy && [[ax, az], [tx, tz], [mx, mz]].some(([fx, fz]) => {
+    const D = Math.max(2.7, (hi - lo) * 1.2 + 1.7), mid = [mx, y + 1.1, mz];
+    const spots = ex === ax && ez === az ? [[ax, az], [tx, tz], [mx, mz]] : [[ax, az], [tx, tz], [ex, ez], [mx, mz]];
+    // 葉：カメラから 2 人（と動き終わりの所）の手前 0.45 m までの線（人の足もとの茂みまでは見ない）
+    const leafy = (px, pz) => player.leafy && spots.some(([fx, fz]) => {
       const d = Math.hypot(fx - px, fz - pz) || 1, u = Math.max(0, 1 - 0.45 / d);
       return player.leafy(px, pz, px + (fx - px) * u, pz + (fz - pz) * u);
     });
