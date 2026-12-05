@@ -268,7 +268,7 @@ export const LESSONS = {
     steps: [
       { text: '移動スティック（PC は W A S D）で 3 m 歩く（耕屍は走れない）', done: (S) => S.moved >= 3 },
       { text: '前の案山子に、攻擊ボタンを短く押して一撃目、続けてもう一度押して二撃目（PC は J）。二撃目が当たると吹き飛ぶ', done: (S) => S.blown >= 1 },
-      { text: '左の重い鎧の案山子に、攻擊ボタンを長押しして強擊（PC は J を長押し）。一撃目ではひるまない相手も、大きくよろめく', done: (S) => S.crushed >= 1 },
+      { text: '左の重い鎧の案山子に、攻擊ボタンを長押しして強擊（PC は J を長押し）。一撃目ではひるまない相手も、地面に叩きつけて突っ伏させる', done: (S) => S.slammed >= 1 },
       { text: '画面の下の氣力が満ちたら、右の楯を構えた案山子の方を向いて拘束ボタン（PC は G）。楯の上から引き倒して無防備にする', done: (S) => S.hooked >= 1 },
       { text: '無防備な間に、正面から攻擊ボタン（「致命」に変わる）で致命攻撃', done: (S) => S.fatals >= 1 },
       { text: '鍬を当て続けて、相手の出血を 100% にする（体力の上限の 4 分の 1 を奪い、血の跡が残る）', done: (S) => S.bleeds >= 1 },
@@ -356,7 +356,7 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
   const S = { moved: 0, turned: 0, sprinted: false, hits: 0, dodges: 0, inside: false, searched: 0, kills: 0, covered: false, hid: false,
     fatals: 0, backstabs: 0, guardBreaks: 0, backReady: false, guarded: 0, ult: false, ultHits: 0, shieldHits: 0, controls: 0, holyMarks: 0,
     miracles: {}, ignited: 0, strikeHits: { pillar: 0, fireball: 0, thunder: 0 },
-    blown: 0, crushed: 0, hooked: 0, bleeds: 0 };   // 耕屍の教練：吹き飛ばした・強くよろめかせた・引き倒した・出血させた
+    blown: 0, slammed: 0, hooked: 0, bleeds: 0 };   // 耕屍の教練：吹き飛ばした・叩きつけた・引き倒した・出血させた
   const ultHit = new Set();
   let lastX = me.x, lastZ = me.z, lastYaw = me.yaw;
   combat.on('hit', ({ attacker, target, amount, guarded, kind }) => {
@@ -377,7 +377,7 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
   combat.on('searchStart', ({ fighter }) => { if (fighter === me) S.searched++; });
   combat.on('guardBreak', ({ by }) => { if (by === me) S.guardBreaks++; });   // 相手の楯を崩した（ガードブレイク）
   combat.on('blown', ({ by }) => { if (by === me) S.blown++; });              // 耕屍の二撃目で吹き飛ばした
-  combat.on('crushed', ({ by }) => { if (by === me) S.crushed++; });          // 強擊で大きくよろめかせた
+  combat.on('slammed', ({ by }) => { if (by === me) S.slammed++; });          // 強擊で地面に叩きつけた
   combat.on('hookedDown', ({ by }) => { if (by === me) S.hooked++; });        // 拘束攻撃で引き倒した
   combat.on('bleed', ({ by }) => { if (by === me) S.bleeds++; });             // 出血させた
   cover.on('enter', ({ fighter }) => { if (fighter === me) S.covered = true; });

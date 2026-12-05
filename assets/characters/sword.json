@@ -423,6 +423,11 @@
    "loop": false,
    "speed": 0.0
   },
+  "slam_v": {
+   "duration": 0.8,
+   "loop": false,
+   "speed": 0.0
+  },
   "guard_break": {
    "duration": 2.0,
    "loop": false,

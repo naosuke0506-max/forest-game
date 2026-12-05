@@ -60,6 +60,21 @@ function loadImage(url) {
 }
 
 /** 草の画像を読み込む（失敗したら null。そのときは地面の草を出さない） */
+/**
+ * 背の高い草（1.2〜1.7 m）が茂っている所か：その場所の穂先の高さ（m）、まばらなら 0（2026-12-05。致命攻撃のカメラが草に埋もれないように。render/crit-show.js）。
+ * 多さは草を置くのと同じ決め方（エリアの重み × DENSITY.tall。道の上は少し）。舗装・川・洞窟には生えない。区画の中のむら（fbm）は見ない
+ */
+export function tallGrassAt(zones) {
+  if (!zones) return () => 0;
+  return (x, z) => {
+    if (zones.paved?.(x, z) || (zones.wet?.(x, z) ?? 0) > 0.5 || (zones.caveArea?.(x, z) ?? 0) > 0.2) return 0;
+    const w = zones.weights(x, z);
+    let d = w.mixed * DENSITY.mixed.tall + w.deep * DENSITY.deep.tall + w.prairie * DENSITY.prairie.tall + w.castle * DENSITY.castle.tall;
+    if (zones.path(x, z) > 0.5) d *= zones.trackGrass?.(x, z) ?? PATH_DENSITY;   // 道の上（舗装でない路肩・林道）にも少し生える
+    return d > 0.08 ? KINDS.tall.size[1][1] : 0;
+  };
+}
+
 export async function loadGroundCover(app, quality) {
   try {
     const img = await loadImage('./assets/trees_blender/grass.webp');

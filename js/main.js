@@ -11,7 +11,7 @@ import { createWater } from './world/water.js';
 import { createVillage } from './world/castle.js';
 import { createFloors } from './world/floors.js';
 import { createZones } from './world/zones.js';
-import { loadGroundCover, createGroundCover } from './world/ground-cover.js';
+import { loadGroundCover, createGroundCover, tallGrassAt } from './world/ground-cover.js';
 import { createSunGlare, createSkyOcclusion } from './render/sun-glare.js';
 import { createSkyLights } from './render/sky-lights.js';
 import { createAirParticles } from './render/air-particles.js';
@@ -155,8 +155,9 @@ async function boot() {
   // 歩ける床（地面のほかに、家の一階・二階の床と階段）
   const floors = createFloors(terrain.heightAt);
   // 視線をさえぎる物（bot の目。game/sight.js）：家・柵・木の幹・岩など。大草原の背の高い草も、低い所の視線をさえぎる
+  const grassAt = zones ? (x, z) => { const p = zones.weights(x, z).prairie; return p > 0.35 ? 1.25 * Math.min(1, p) : 0; } : null;
   const sight = createSight(terrain.heightAt, {
-    grassAt: zones ? (x, z) => { const p = zones.weights(x, z).prairie; return p > 0.35 ? 1.25 * Math.min(1, p) : 0; } : null,
+    grassAt,
     openAt: (x, y, z) => land.cave.voidAt(x, y, z),   // 地面の下でも、洞窟の空いた所は見通せる（洞窟の中どうしは見える。岩はさえぎる）
   });
   for (const t of trees?.trunks || []) sight.addCyl(t.x, t.z, t.r, terrain.heightAt(t.x, t.z) - 0.3, t.top);
@@ -191,6 +192,31 @@ async function boot() {
     if (land.cave.inside(cp.x, cp.z, cp.y) < 0.3) return true;
     const q = land.cave.at(x, z);
     return !!q && q.d < -0.3 && y > q.floor + 0.25 && y < q.ceil - 0.3;
+  };
+  // 茂み・若木の葉（目の高さをふさぐ）：頭から見て線が葉を通るか（2026-12-05。致命攻撃のカメラが手前の茂みに隠れたため。render/crit-show.js）。
+  //   cameraClear は葉を見ない（ふだんのカメラは、茂みに入っても止めずに透かして見る）。4 m の升目に分けて、線の近くだけ調べる
+  const leafCells = new Map(), LEAF = 4, leafKey = (i, j) => i * 4096 + j;
+  for (const name of ['bush', 'sapling']) {
+    const crown = treeModels?.types?.[name]?.meta?.crownRadius ?? 1;   // 葉の広がりの半径（大きさ 1 の時。assets/trees_blender/trees.json）
+    for (const p of trees?.placements?.[name] || []) {
+      const d = p.mat.data, s = Math.hypot(d[0], d[1], d[2]);   // 置いた大きさ（0.8〜1.2）
+      const k = leafKey(Math.floor(p.x / LEAF), Math.floor(p.z / LEAF));
+      if (!leafCells.has(k)) leafCells.set(k, []);
+      leafCells.get(k).push({ x: p.x, z: p.z, r: crown * s * 0.9 });
+    }
+  }
+  player.grassAt = tallGrassAt(zones);   // 背の高い草の穂先の高さ（m。まばらなら 0。world/ground-cover.js）。致命攻撃のカメラが草に埋もれないように
+  player.leafy = (x0, z0, x1, z1) => {
+    const dx = x1 - x0, dz = z1 - z0, L2 = dx * dx + dz * dz || 1;
+    for (let i = Math.floor((Math.min(x0, x1) - 1) / LEAF); i <= Math.floor((Math.max(x0, x1) + 1) / LEAF); i++) {
+      for (let j = Math.floor((Math.min(z0, z1) - 1) / LEAF); j <= Math.floor((Math.max(z0, z1) + 1) / LEAF); j++) {
+        for (const b of leafCells.get(leafKey(i, j)) || []) {
+          const u = Math.max(0, Math.min(1, ((b.x - x0) * dx + (b.z - z0) * dz) / L2));
+          if (Math.hypot(x0 + dx * u - b.x, z0 + dz * u - b.z) < b.r) return true;
+        }
+      }
+    }
+    return false;
   };
   // 時間帯（朝・昼・夕暮れ・深夜）。霧の色が変わったら、空の無い所の背景色も合わせる
   env.onFogColor = (c) => { player.camera.camera.clearColor = c; };

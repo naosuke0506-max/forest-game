@@ -20,6 +20,8 @@ const TURN = 200;          // 向きを変える速さ（度/秒）
 const TRACK = 1.5;         // 見失ってからも、この秒の間は居場所が分かる
 const LOOK = 3;            // 最後に分かった所に着いてから、見回す秒
 const SCRIPTED = new Set(['critted', 'dragged', 'downed', 'getup']);   // 試合の計算が体を動かしている間は、動かさない
+/** 技が当たるまでに踏み込む m（耕屍の連擊の steps のうち、当たる時刻より前の分。前に人がいれば手前で止まるので 8 割） */
+const stepIn = (M) => (M.steps || []).reduce((sum, [t0, , dist]) => sum + (t0 < M.windup ? dist * 0.8 : 0), 0);
 
 /**
  * @param {object} o
@@ -135,7 +137,7 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       if (m.cool <= 0 && m.seen && (c.energy || 0) >= M.hook.energy && d >= h0 && d <= h1 && facing < 15 && !(t.helpless > 0)) {
         if (combat.creatureMove(c, 'hook', d - M.hook.pull)) { m.cool = AI.cool + M.hook.time; return true; }
       }
-      if (d <= M.c1.reach * 0.9) {
+      if (d <= M.c1.reach * 0.9 + stepIn(M.c1)) {   // 一撃目は踏み込んでから当たるので、その分遠くから振り始める
         if (m.cool <= 0 && facing < 25) {
           const heavy = rng.next() < (t.guarding ? AI.guardOdds : AI.heavyOdds);
           if (combat.creatureMove(c, heavy ? 'heavy' : 'c1')) { m.combo = !heavy; m.cool = AI.cool + (heavy ? M.heavy.time : M.c1.time + M.c2.time); }
@@ -167,7 +169,7 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
     if (m.combo && c.action?.kind === 'claw' && c.action.key === 'c1' && c.action.hit) {
       m.combo = false;
       const t = m.target;
-      if (t && t.alive && Math.hypot(t.x - c.x, t.z - c.z) < T.moves.c2.reach + 0.6) combat.creatureMove(c, 'c2');
+      if (t && t.alive && Math.hypot(t.x - c.x, t.z - c.z) < T.moves.c2.reach + 0.6 + stepIn(T.moves.c2)) combat.creatureMove(c, 'c2');
     }
     m.input.forward = 0; m.input.strafe = 0;
     m.input.yaw = c.yaw;

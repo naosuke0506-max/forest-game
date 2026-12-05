@@ -792,6 +792,29 @@ def blown_keys(shield):
             (0.80, lying, 'io'), (1.10, lying, 'l')]
 
 
+def slam_v_keys(shield):
+    """耕屍の強擊で叩きつけられる（2026-12-05。利用者の指示「地面に叩きつけられ突っ伏す」）：上から打たれて肩と頭が押し下げられ、
+    膝が抜けて前へ崩れ、うつ伏せに叩きつけられて一度はね、突っ伏す。倒れた姿は伏せから起き上がる動き（prone_up）の始めと同じ
+    （腰は立っていた所のまま）。叩きつけられるのは 0.32 秒（game/data.js の REACT.slam_v）"""
+    S = ready(shield)
+    prone = prone_up_keys(shield)[0][1]
+    up_k = (-0.12, 0, 1)
+    shR, shL = S['R']['wrist'], S['L']['wrist']
+    R, L = _arms_free(shield, shR, shL)
+    calm = _pose(S, S['hip'], S['hip_rot'], S['chest'], (0, 0), S['L_foot'], S['R_foot'], up_k, (0.12, 0, 1), R, L)
+    # 一撃：上から押しつぶされ、肩と頭が落ちて膝が曲がる（腕は前へ垂れる）
+    R, L = _arms_free(shield, add(shR, (0.06, -0.10, 0.16)), add(shL, (-0.06, -0.10, 0.16)))
+    imp = _pose(S, (0.0, -0.26, 0.04), (0, 30, 0), (0, 28, 0), (0, 34), S['L_foot'], (0.17, -0.14, 22, 20, 0, 0),
+                (-0.12, 0.4, 1), (0.12, 0.4, 1), R, L, clav=(-12.0, -12.0))
+    # 膝が地面へ落ち、前へ倒れていく（手を前へ出す）
+    R, L = _arms_free(shield, add(shR, (0.10, -0.06, 0.34)), add(shL, (-0.10, -0.06, 0.34)))
+    buckle = _pose(S, (0.0, -0.58, 0.02), (0, 58, 0), (0, 12, 0), (0, 22), (-0.13, -0.42, 0, 62, 0, 0), (0.14, -0.40, 6, 62, 0, 0),
+                   (0, -0.6, 1), (0, -0.6, 1), R, L)
+    bounce = P(prone, hip=(0.0, -0.79, 0.0), hip_rot=(0, 76, 0))
+    return [(0.0, calm, None), (0.06, imp, 'o'), (0.20, buckle, 'i'), (0.32, prone, 'i'), (0.40, bounce, 'o'), (0.52, prone, 'io'),
+            (0.80, prone, 'l')]
+
+
 def hooked_v_keys(shield):
     """耕屍の拘束攻撃を受ける：左肩に鍬を打ち込まれて肩が落ち、前へ引き倒されて両膝をつく。うなだれたまま動けない
     （無防備。game/data.js の CREATURES.farmer の hook.helpless 秒）。その後、片膝立ちから立ち上がる。
@@ -896,8 +919,9 @@ def build(rig, has_shield, made_by_name, group=None):
                     ('as_blunt_v', as_blunt_v_keys(has_shield)), ('crit_v', crit_v_keys(has_shield)),
                     ('supine_up', supine_up_keys(has_shield))):
         out.append(make_clip(rig, name, lambda t, k=k: sample(k, t), k[-1][0]))
-    # 耕屍の技を受ける（2026-12-05）：二撃目で吹き飛ばされる（blown）・拘束攻撃で引き倒されて両膝をつく（hooked_v）
-    for name, k in (('blown', blown_keys(has_shield)), ('hooked_v', hooked_v_keys(has_shield))):
+    # 耕屍の技を受ける（2026-12-05）：二撃目で吹き飛ばされる（blown）・拘束攻撃で引き倒されて両膝をつく（hooked_v）・
+    # 強擊で地面に叩きつけられて突っ伏す（slam_v）
+    for name, k in (('blown', blown_keys(has_shield)), ('hooked_v', hooked_v_keys(has_shield)), ('slam_v', slam_v_keys(has_shield))):
         out.append(make_clip(rig, name, lambda t, k=k: sample(k, t), k[-1][0]))
     # 崩し（楯・武器を大きく弾かれる。2026-12-05）
     k, shift = guard_break_keys(has_shield)
