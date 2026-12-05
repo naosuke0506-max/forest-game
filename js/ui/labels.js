@@ -6,7 +6,7 @@ export const L = {
   title: '蠱毒',              // 戰鬥の形（モード）の名前（こどく：壺の中で毒虫を食い合わせ、最後に残った 1 匹が蠱になる昔の呪術）
   you: '汝',                 // あなた（自分の名前の表示）
   // 右下のボタン
-  attack: '攻擊', shoot: '射', thrust: '突', assassinate: '暗殺', finisher: '誅殺',
+  attack: '攻擊', shoot: '射', thrust: '突', fatal: '致命', backstab: '背刺',
   dodge: '迴避', search: '搜索', sprint: '疾驅', skill: '技能',
   control: '操',   // 操ボタン（属性を操る技。2026-11-28。ボタンには技の名前が出る：水鞭・雷步・岩壁・爆炎・旋風）
   ult: '必殺',   // 必殺ボタン（必殺技。2026-11-25。延長戰＝第 6 刻からは L.overtime）

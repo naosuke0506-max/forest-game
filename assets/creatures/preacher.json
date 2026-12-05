@@ -52,6 +52,31 @@
    "duration": 1.8333,
    "loop": false,
    "speed": 0
+  },
+  "as_back_v": {
+   "duration": 2.2,
+   "loop": false,
+   "speed": 0
+  },
+  "as_blunt_v": {
+   "duration": 2.2,
+   "loop": false,
+   "speed": 0
+  },
+  "as_slide_v": {
+   "duration": 2.6,
+   "loop": false,
+   "speed": 0
+  },
+  "crit_v": {
+   "duration": 1.5,
+   "loop": false,
+   "speed": 0
+  },
+  "supine_up": {
+   "duration": 1.4667,
+   "loop": false,
+   "speed": 0
   }
  }
 }

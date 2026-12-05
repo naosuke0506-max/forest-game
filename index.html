@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1b211c">
 <title>時輪戰記</title>
 <!-- 版の番号（js/version.js と同じ値。古いファイルが混ざったら main.js が取り直す） -->
-<script>window.__BUILD = '2026-12-04.3';</script>
+<script>window.__BUILD = '2026-12-05.1';</script>
 <link rel="stylesheet" href="./css/style.css">
 <!-- 読み込みを速くする：ページを開いた瞬間に、エンジンと質感画像を並行して取りに行く -->
 <link rel="modulepreload" href="./vendor/playcanvas/2.23.3/playcanvas.min.mjs">
@@ -118,6 +118,7 @@
 <link rel="modulepreload" href="./js/game/movement.js">
 <link rel="modulepreload" href="./js/game/bot.js">
 <link rel="modulepreload" href="./js/game/combat.js">
+<link rel="modulepreload" href="./js/game/critical.js">
 <link rel="modulepreload" href="./js/render/viewmodel.js">
 <link rel="modulepreload" href="./js/render/weapons.js">
 <link rel="modulepreload" href="./js/render/projectiles.js">
@@ -248,7 +249,7 @@
   <!-- 画面中央の大きな知らせ -->
   <div id="center-msg" class="center-msg" hidden><div class="cm-title"></div><div class="cm-sub"></div></div>
   <div id="stats" class="stats"></div>
-  <!-- 下：自分の体力とスタミナ -->
+  <!-- 左上（地図の下）：自分の体力とスタミナ -->
   <div class="vitals">
     <div id="vt-crest" class="vt-crest"></div>
     <div class="vt-body">
@@ -259,7 +260,7 @@
       <div id="br-bar" class="bar br" hidden><i id="br-fill"></i></div>
     </div>
   </div>
-  <!-- 体力の板の上：効き目の残り（加護・淨炎・光壁・燃えている。祓魔僧の奇跡） -->
+  <!-- 体力の板の下：効き目の残り（加護・淨炎・光壁・燃えている。祓魔僧の奇跡） -->
   <div id="buffs" class="buffs" hidden></div>
   <!-- 右下：操作ボタン。右手（攻撃）・左手（盾で防御・強攻撃・持ち替え・祓魔僧は奇跡）・回避 -->
   <button id="btn-left" class="act-btn left" type="button">左手</button>
@@ -285,8 +286,6 @@
   <button id="btn-search" class="act-btn search" type="button" hidden>搜索</button>
   <!-- 楯攻撃（楯を持つキャラだけ。楯の技の名前が出る：鳶形楯は楯擊） -->
   <button id="btn-shield" class="act-btn shield" type="button" hidden>楯擊</button>
-  <!-- 暗殺できる相手が近くにいると出る：暗殺（攻撃ボタンとは別） -->
-  <button id="btn-assassinate" class="act-btn assassinate" type="button" hidden>暗殺</button>
   <!-- 捕捉（ロックオン）：近くの直接見える敵を捕まえる（体が自動で向く）。捕まえている間は「解除」。捕まえられる相手がいない間は暗い（PC は Tab） -->
   <button id="btn-lock" class="act-btn lock" type="button" hidden>捕捉</button>
   <!-- コントローラーで遊ぶ間（body.pad）：画面のボタンを隠し、右下に「その時できること」と待ち時間のある技の札だけを出す（js/ui/pad-hud.js） -->
@@ -477,7 +476,7 @@
     <div class="pane" data-pane="hall">
       <p id="hall-who" class="hall-who"></p>
       <div class="menu">
-        <button type="button" class="menu-btn" data-go="tchar" data-ruby>教練<small class="sub">人物を選んで、遊び方を覚える（基本・暗殺・必殺技・操・人物ごとの技）</small></button>
+        <button type="button" class="menu-btn" data-go="tchar" data-ruby>教練<small class="sub">人物を選んで、遊び方を覚える（基本・致命・背刺・必殺技・操・人物ごとの技）</small></button>
         <button type="button" class="menu-btn" data-go="mode" data-ruby>戰鬥<small class="sub">試合を選んで始める</small></button>
         <button type="button" class="menu-btn" data-go="codex" data-ruby>圖鑑<small class="sub">人物・武器・技・必殺技の説明</small></button>
         <button type="button" class="menu-btn" data-act="settings">設定<small class="sub">音・題の曲・表示</small></button>

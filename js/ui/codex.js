@@ -3,7 +3,7 @@
 //   動きの再生は、動作監督の画面と同じ作り：動きの一覧（見出しごと）・流す／止める・繰り返す・速さ・時刻のつまみ
 import { L } from './labels.js';
 import { ruby, rubyIn } from './ruby.js';
-import { CHARACTERS, LOADOUTS, WEAPONS, SHIELDS, PLANNED, ARMS, MUTATIONS, PHASES, SKILL_TYPES, SHARED_SKILLS, TECHNIQUES, SHIELD_SKILLS, MIRACLES, MIRACLE_SLOTS, ULTIMATES, ULTIMATE, ELEMENT_KINDS, AILMENTS, CONTROL, HERO_ARMS, heroArm } from '../game/data.js';
+import { CRITICAL, CHARACTERS, LOADOUTS, WEAPONS, SHIELDS, PLANNED, ARMS, MUTATIONS, PHASES, SKILL_TYPES, SHARED_SKILLS, TECHNIQUES, SHIELD_SKILLS, MIRACLES, MIRACLE_SLOTS, ULTIMATES, ULTIMATE, ELEMENT_KINDS, AILMENTS, CONTROL, HERO_ARMS, heroArm } from '../game/data.js';
 import { crestSvg } from './crests.js';
 import { attackStats } from '../game/combat.js';
 import { resolveLoadout } from '../game/match.js';
@@ -21,7 +21,7 @@ const arcText = (a) => (a >= 360 ? '周り' : `前 ${a}°`);
 /** 技の威力（数値は game/data.js から求める。WEAPON_ARTS の ref） */
 function powerText(ref) {
   if (!ref) return '';
-  if (ref.lethal) return '一撃で倒す';
+  if (ref.crit) { const k = ref.crit === 'back' ? CRITICAL.back : CRITICAL.fatal, W = WEAPONS[ref.w]; return W ? `${R(W.damage * k)}（武器の強さの ${k} 倍）` : `武器の強さの ${k} 倍`; }
   if (ref.shield) {
     const S = SHIELD_SKILLS[ref.shield];
     return S.push ? `傷なし（${S.push} 米押し返す）・間合 ${S.reach} 米・${arcText(S.arc)}` : `${S.damage}・間合 ${S.reach} 米・${arcText(S.arc)}`;
@@ -55,20 +55,20 @@ const ART_OF_CLIP = (() => {
     for (const a of list) {
       const r = a.ref;
       if (r?.shield) out[SHIELD_SKILLS[r.shield].clip] = a;
-      else if (r?.w && TECHNIQUES[r.w] && r.t !== 'plain' && r.t !== 'heavy') {
-        const T = r.t === 'combo' ? TECHNIQUES[r.w].combo[r.i] : TECHNIQUES[r.w][r.t];
-        for (const c of [T.clip, T.in, T.hold]) if (c) out[c] = a;
+      else if (r?.w && !r.crit && TECHNIQUES[r.w] && r.t !== 'plain' && r.t !== 'heavy') {   // 致命攻撃・背刺（r.crit）は下で
+        const T = r.t === 'combo' ? TECHNIQUES[r.w].combo?.[r.i] : TECHNIQUES[r.w][r.t];
+        if (T) for (const c of [T.clip, T.in, T.hold]) if (c) out[c] = a;
       }
     }
   }
   out.as_back = WEAPON_ARTS.armingsword.find((a) => a.name === '背刺');
-  // 鈍器・短劍の暗殺（背後から）
+  // 鈍器・短劍の背刺（背後から）
   for (const [w, c] of [['mace', 'mc_as_back'], ['warhammer', 'wh_as_back'], ['lucerne', 'lc_as_back'], ['dagger', 'dg_as_back']]) {
-    out[c] = WEAPON_ARTS[w].find((a) => a.ref?.lethal);
+    out[c] = WEAPON_ARTS[w].find((a) => a.ref?.crit === 'back');
   }
   out.as_slide = WEAPON_ARTS.armingsword.find((a) => a.name === '滑斬');
   for (const c of ['a1', 'a2', 'a3']) out[c] = { effect: '技の無い武器（槍）の通常攻撃（専用の動きができるまで使う）', power: '武器による' };
-  out.heavy = { effect: '左手の強い一撃・暗殺・誅殺（専用の動きができるまで使う）', power: `武器の ${1.7} 倍` };
+  out.heavy = { effect: '左手の強い一撃・決まった動きの無い武器の致命の一撃（専用の動きができるまで使う）', power: `武器の ${1.7} 倍` };
   return out;
 })();
 // 武器の性能の言葉に、今の言葉の短い説明を添える（利用者の指示 2026-11-10：漢字が難しくて分からない人にも分かるように）
@@ -107,7 +107,7 @@ const ELEMENT_NOTE = (el) => {
     water: '濡：動きとスタミナの戻りが鈍る。火は消えるが、雷がよく通る（感電）・地がよく溜まる（泥濘）',
     earth: '重：転んで、しばらく走れず回避が短い。重い間は崩れない（不動）',
     wind: '崩：吹き飛ばされ、しばらく防禦できない。燃えている相手に当てると炎が燃え広がる（煽火）',
-    holy: '眩：目がくらむ。目がくらんだ相手は、前からの暗殺も深く入る（盲撃）' }[el] || '';
+    holy: '眩：目がくらむ。目がくらんだ相手には、致命の一撃が深く入る（盲撃）' }[el] || '';
   return `${E.name}の属性。当てるたびに状態異常が溜まり、100% で${A}になる。${what}。刻の報酬の「屬性強化」で、纏（武器に${E.name}を纏う）→ 操 → 従と強くなる（従はまだ作っていない）`;
 };
 /** 操（属性強化の 2 段目。2026-11-28。game/controls.js）：英雄ごとの技の説明 */

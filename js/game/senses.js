@@ -46,7 +46,7 @@ export function createSenses({ sight = null, heightAt }) {
   /**
    * viewer は target に目で気づくか（前の 120 度・見える距離・体の半分以上が直接見える）
    * @param {{ ignoreHidden?: boolean, visible?: number }} [opt] ignoreHidden：隠れようとしている所でも数える（隠れるところを見たか）。
-   *   visible：体のこの割合以上が見えれば「見えた」（ふつうは SENSES.visible。暗殺できるかは 0.7。data.js の ASSASSIN.seen）
+   *   visible：体のこの割合以上が見えれば「見えた」（ふつうは SENSES.visible）
    */
   function canSee(viewer, target, { ignoreHidden = false, visible = SENSES.visible } = {}) {
     if (!target.alive || (target.hidden && !ignoreHidden) || target === viewer) return false;

@@ -7,6 +7,9 @@
 #   ladder_up・ladder_down・ladder_idle  梯子を上る・下りる・掴まって止まる（教会の隠し扉の縦穴。2026-11-22。利用者が選んだ「専用の動き」）
 #   crouch_walk     しゃがみ歩き（深くしゃがんで歩く。顔はまっすぐ前）。前の動き（make_motions.py の中腰の物）と入れ替える
 #   prone_up        伏せから起き上がる（腕で押し上げる → 片膝を引き寄せる → 片膝立ち → 立つ）。前の動きと入れ替える
+#   crit_v          前から致命の一撃を受ける（のけぞって 2 歩よろけ、尻もちをついて仰向けに倒れる。2026-12-05）
+#   supine_up       仰向けから起き上がる（致命の一撃・引きずり出された後。2026-12-05）
+#   guard_break     崩し（楯・武器を外へ大きく弾かれ、胸を開いてふらつき、立て直す。2026-12-05）
 #   hit_l_<向き>    被弾（軽い）：攻撃された向き（f 前・b 後ろ・l 左・r 右）と反対へ、体がはじかれる
 #   hit_h_<向き>    被弾（重い）：大きくのけぞり、押された向きへ一歩よろける
 #   stagger_<向き>  よろめき（防御を崩された・長いひるみ）：腕が泳ぎ、何歩もよろけてから立て直す
@@ -636,6 +639,125 @@ def as_blunt_v_keys(shield):
             (1.28, sway, 'l'), (1.36, hit, 'o'), (1.62, slump, 'io'), (1.98, lying, 'i'), (2.20, lying, 'l')]
 
 
+# ======================= 致命攻撃（2026-12-05） =======================
+# 致命攻撃を前から受ける（crit_v）は仰向けに倒れ、起き上がりは仰向けから（supine_up）。引きずり出された相手（床に仰向け）の起き上がりも同じ動き
+SUPINE_HIP = 0.35   # 仰向けの腰は、起き上がった後に立つ所の 0.35 m 後ろ（game/data.js の CRITICAL.supineHip と同じ値）
+
+
+def _arms_free(shield, rrel, lrel, rw=(0.25, 0.04, -0.6), lw=(-0.25, 0.04, -0.6), mix_r=0.0, mix_l=0.0,
+               rpole=(0.5, -1, -0.4), lpole=(-0.8, -1, -0.2), sh=None, flat=False):
+    """腕の書き方を、どの姿でも同じ形にそろえる（肩からの位置 rrel・lrel と、地面の上の点 rw・lw の間を mix で。混ぜ方が切り替わっても滑らかに）"""
+    R = carry({'wrist': rrel, 'wrist_w': rw, 'w_mix': mix_r, 'pole': rpole}, FLAT if (flat and CARRY_NOW[0]) else None)
+    L = {'wrist': lrel, 'wrist_w': lw, 'w_mix': mix_l, 'pole': lpole}
+    if shield:
+        n, u = sh or ((-0.2, 0, 1), (0, 1, 0))
+        L.update(normal=n, up=u)
+    return R, L
+
+
+def _pose(S, hip, rot, chest, look, lf, rf, lk, rk, R, L, clav=(0.0, 0.0), look_k=0.9):
+    return P(S, hip=hip, hip_rot=rot, chest=chest, look=look, look_k=look_k, R=R, L=L, L_foot=lf, R_foot=rf,
+             L_knee=lk, R_knee=rk, L_clav=clav[0], R_clav=clav[1])
+
+
+def crit_v_keys(shield):
+    """前から致命の一撃を受ける（一撃が入った時から流す）：大きくのけぞって 2 歩よろけ、膝が抜けて尻もちをつき、仰向けに倒れる。
+    倒れきるのは 1.20 秒。腰は前から 0.66 m 後ろ（game/data.js の CRITICAL.victims）"""
+    S = ready(shield)
+    up_k, sit_k = (-0.12, 0, 1), (0, 1, 0.5)
+    shR, shL = S['R']['wrist'], S['L']['wrist']
+    sh_up = ((0, 1, 0.2), (0, 0.2, 1))   # 楯：地面に仰向け（面を上へ）
+    R, L = _arms_free(shield, shR, shL)
+    calm = _pose(S, S['hip'], S['hip_rot'], S['chest'], (0, 0), S['L_foot'], S['R_foot'], up_k, (0.12, 0, 1), R, L)
+    # 一撃：のけぞり、両腕がはね上がる
+    R, L = _arms_free(shield, add(shR, (0.30, 0.35, -0.30)), add(shL, (-0.30, 0.35, -0.30)))
+    imp = _pose(S, (0.0, -0.10, -0.12), (0, -14, 0), (0, -24, 0), (0, -30), S['L_foot'], (0.17, -0.14, 22, 25, 0, 0), up_k, (0.12, 0, 1), R, L,
+                clav=(12.0, 12.0))
+    # よろける：右足を大きく後ろへ。手は傷口（腹）へ（楯の腕は下がる）
+    R, L = _arms_free(shield, (-0.10, -0.55, 0.22), (-0.25, -0.62, 0.10) if shield else (0.10, -0.55, 0.22))
+    reel = _pose(S, (0.0, -0.14, -0.38), (0, -10, 5), (0, -16, 8), (0, -18), (-0.16, -0.02, 6, 25, 0.04, 0), (0.17, -0.55, 22, 0, 0, 0),
+                 up_k, (0.12, 0, 1), R, L)
+    # 膝が抜ける：体が沈み、前へ丸まる
+    give = _pose(S, (0.0, -0.40, -0.50), (0, -4, 3), (0, 8, 0), (0, 10), (-0.16, -0.22, 6, 0, 0, 0), (0.17, -0.55, 22, 0, 0, 0),
+                 (-0.12, 0.2, 1), (0.12, 0.2, 1), R, L)
+    # 尻もち：両手を後ろの地面に着き、膝を立てる
+    R, L = _arms_free(shield, shR, shL, rw=(0.26, 0.04, -0.92), lw=(-0.26, 0.04, -0.92), mix_r=1.0, mix_l=1.0,
+                      rpole=(0.6, -0.3, -1), lpole=(-0.6, -0.3, -1), sh=sh_up, flat=True)
+    sit = _pose(S, (0.0, -0.78, -0.62), (0, -30, 0), (0, -6, 0), (0, -10), (-0.14, -0.12, 0, -10, 0, 0), (0.16, -0.18, 8, -10, 0, 0),
+                sit_k, sit_k, R, L)
+    # 仰向けに倒れる：腕は横へ投げ出し、脚は前へ伸びる
+    R, L = _arms_free(shield, shR, shL, rw=(0.50, 0.04, -0.72), lw=(-0.50, 0.04, -0.72), mix_r=1.0, mix_l=1.0,
+                      rpole=(0.3, 1, -0.2), lpole=(-0.3, 1, -0.2), sh=sh_up, flat=True)
+    back = _pose(S, (0.0, -0.86, -0.66), (0, -70, 0), (0, -8, 0), (0, -55), (-0.13, 0.10, 0, -10, 0, 0), (0.14, 0.12, 6, -10, 0, 0),
+                 (0, 1, 0.2), (0, 1, 0.2), R, L, look_k=0.6)
+    lying = _pose(S, (0.0, -0.88, -0.66), (0, -84, 0), (0, -6, 0), (0, -70), (-0.12, 0.19, -8, -10, 0, 0), (0.13, 0.20, 10, -10, 0, 0),
+                  (0, 1, 0.1), (0, 1, 0.1), R, L, look_k=0.6)
+    return [(0.0, calm, None), (0.08, imp, 'o'), (0.30, reel, 'io'), (0.52, give, 'io'), (0.74, sit, 'i'), (1.00, back, 'io'),
+            (1.20, lying, 'o'), (1.50, lying, 'l')]
+
+
+def supine_up_keys(shield):
+    """仰向けから起き上がる：上体を起こして手を後ろに着き、膝を立てて座る → 手を前に着いてしゃがむ → 立つ。
+    始めの腰は、立つ所の SUPINE_HIP m 後ろ（頭は後ろ、足は前）"""
+    S = ready(shield)
+    hb = -SUPINE_HIP
+    sh_up = ((0, 1, 0.2), (0, 0.2, 1))
+    shR, shL = S['R']['wrist'], S['L']['wrist']
+    R, L = _arms_free(shield, shR, shL, rw=(0.50, 0.04, hb - 0.06), lw=(-0.50, 0.04, hb - 0.06), mix_r=1.0, mix_l=1.0,
+                      rpole=(0.3, 1, -0.2), lpole=(-0.3, 1, -0.2), sh=sh_up, flat=True)
+    lying = _pose(S, (0.0, -0.88, hb), (0, -84, 0), (0, -6, 0), (0, -70), (-0.12, hb + 0.85, -8, -10, 0, 0), (0.13, hb + 0.86, 10, -10, 0, 0),
+                  (0, 1, 0.1), (0, 1, 0.1), R, L, look_k=0.6)
+    # 上体を起こす：両手を腰の後ろに着く
+    R, L = _arms_free(shield, shR, shL, rw=(0.24, 0.04, hb - 0.30), lw=(-0.24, 0.04, hb - 0.30), mix_r=1.0, mix_l=1.0,
+                      rpole=(0.6, -0.3, -1), lpole=(-0.6, -0.3, -1), sh=sh_up, flat=True)
+    prop = _pose(S, (0.0, -0.86, hb), (0, -40, 0), (0, 12, 0), (0, -10), (-0.13, hb + 0.70, -4, -6, 0, 0), (0.14, hb + 0.72, 6, -6, 0, 0),
+                 (0, 1, 0.6), (0, 1, 0.6), R, L)
+    # 膝を立てて座る
+    sit = _pose(S, (0.0, -0.80, hb + 0.05), (0, 0, 0), (0, 18, 0), (0, 10), (-0.14, 0.12, 0, 0, 0, 0), (0.15, 0.10, 6, 0, 0, 0),
+                (-0.1, 0.6, 1), (0.1, 0.6, 1), R, L)
+    # 手を前の地面に着いて、しゃがむ
+    R, L = _arms_free(shield, shR, shL, rw=(0.18, 0.04, 0.34), lw=(-0.18, 0.04, 0.34), mix_r=1.0, mix_l=1.0,
+                      rpole=(0.6, -0.3, -1), lpole=(-0.6, -0.3, -1), sh=((-0.3, 1, 0.2), (0, 0.2, 1)), flat=True)
+    squat = _pose(S, (0.0, -0.55, -0.10), (0, 38, 0), (0, 14, 0), (0, 15), (-0.14, 0.12, 0, 0, 0, 0), (0.15, 0.10, 6, 0, 0, 0),
+                  (-0.12, 0, 1), (0.12, 0, 1), R, L)
+    # 立つ
+    R, L = _arms_free(shield, shR, shL)
+    rise = _pose(S, (0.0, -0.25, -0.04), (6, 16, 0), (2, 4, 0), (0, 4), (-0.16, 0.10, 6, 0, 0, 0), (0.17, -0.06, 22, 0, 0, 0),
+                 (-0.12, 0, 1), (0.12, 0, 1), R, L)
+    end = _pose(S, S['hip'], S['hip_rot'], S['chest'], (0, 0), S['L_foot'], S['R_foot'], (-0.12, 0, 1), (0.12, 0, 1), R, L)
+    return [(0.0, lying, None), (0.30, prop, 'io'), (0.58, sit, 'io'), (0.85, squat, 'io'), (1.15, rise, 'io'), (1.45, end, 'o')]
+
+
+def guard_break_keys(shield):
+    """崩し（防禦を崩された。2026-12-05）：受けた楯（楯の無い人は武器と腕）を外へ大きく弾かれ、のけぞって 2 歩下がる。
+    胸を開いたまま、ふらついて立て直せない間（無防備。game/data.js の GUARD_BREAK.time 2.0 秒）を見せてから、構え直す。
+    下がる分は 0.35 m（REACT.guard_break の push と同じ）"""
+    S = ready(shield)
+    a = 0.0
+    A, B = lead_foot(S, a)
+    imp = recoil(S, a, 3.4, arms=1.3)
+    if shield:
+        imp['L'] = dict(imp['L'], wrist=(-0.72, 0.05, 0.12), normal=(-0.8, 0.5, 0.25), up=(0.2, 1, -0.3))
+    imp = P(imp, L_clav=14.0, R_clav=14.0)
+    w1 = moved(recoil(S, a, 3.0, arms=1.2), a, 0.18, [(A, 0.30, 0.08)])
+    w2 = moved(recoil(S, a, 2.6, arms=1.1), a, 0.32, [(A, 0.30, 0.0), (B, 0.40, 0.08)])
+    # ふらつく（胸を開いたまま。腕は外へ泳ぐ）
+    o1 = moved(recoil(S, a, 2.2, arms=1.0), a, 0.35, [(A, 0.30, 0.0), (B, 0.40, 0.0)])
+    o1 = P(o1, chest=add(o1['chest'], (8, 0, 6)), look=add(o1['look'], (10, 0)))
+    o2 = moved(recoil(S, a, 2.0, arms=0.9), a, 0.35, [(A, 0.30, 0.0), (B, 0.40, 0.0)])
+    o2 = P(o2, chest=add(o2['chest'], (-8, 2, -6)), look=add(o2['look'], (-10, 4)))
+    o3 = moved(recoil(S, a, 1.6, arms=0.7), a, 0.35, [(A, 0.30, 0.0), (B, 0.40, 0.0)])
+    if shield:
+        for p in (w1, w2, o1, o2, o3):
+            k = 1.0 if p is not o3 else 0.7
+            p['L'] = dict(p['L'], wrist=add((-0.62, -0.10, 0.20), (0, -0.15 * (1 - k), 0.1 * (1 - k))), normal=(-0.75, 0.35, 0.5), up=(0.15, 1, -0.15))
+    reg = moved(recoil(S, a, 0.6, arms=0.2), a, 0.35, [(A, 0.35, 0.0), (B, 0.35, 0.0)])
+    end = moved(S, a, 0.35, [(A, 0.35, 0.0), (B, 0.35, 0.0)])
+    keys = [(0.0, S, None), (0.10, imp, 'o'), (0.32, w1, 'io'), (0.56, w2, 'io'), (0.86, o1, 'io'), (1.16, o2, 'io'), (1.46, o3, 'io'),
+            (1.74, reg, 'io'), (2.00, end, 'io')]
+    return keys, 0.35
+
+
 # ======================= まとめて作る =======================
 def build(rig, has_shield, made_by_name, group=None):
     """返り値：[(ゲームの名前, action, 情報)]。made_by_name：今までに作った動き（名前 → action）"""
@@ -700,10 +822,16 @@ def build(rig, has_shield, made_by_name, group=None):
         name, act, meta = make_clip(rig, f'turn_{side}', fn, dur, loop=True)
         meta['turn'] = TURN_DEG_S
         out.append((name, act, meta))
-    # 暗殺される側（背刺・滑斬・鈍器の暗殺）
+    # 背刺・致命攻撃をされる側（前の暗殺の動きを使い回す：背刺・滑斬・鈍器。2026-12-05 に前からの致命の一撃 crit_v を足した）
     for name, k in (('as_back_v', as_back_v_keys(has_shield)), ('as_slide_v', as_slide_v_keys(has_shield)),
-                    ('as_blunt_v', as_blunt_v_keys(has_shield))):
+                    ('as_blunt_v', as_blunt_v_keys(has_shield)), ('crit_v', crit_v_keys(has_shield)),
+                    ('supine_up', supine_up_keys(has_shield))):
         out.append(make_clip(rig, name, lambda t, k=k: sample(k, t), k[-1][0]))
+    # 崩し（楯・武器を大きく弾かれる。2026-12-05）
+    k, shift = guard_break_keys(has_shield)
+    name, act, meta = make_clip(rig, 'guard_break', lambda t, k=k: sample(k, t), k[-1][0])
+    meta['shift'] = round(shift * rig.K, 4)
+    out.append((name, act, meta))
     # 這う・伏せ・伏せる：顔をまっすぐ前（水平）へ
     for n in ('crawl', 'prone', 'prone_down'):
         if n in made_by_name:

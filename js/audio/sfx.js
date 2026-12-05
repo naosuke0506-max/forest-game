@@ -415,15 +415,12 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
       playSample(d, 'hit_blunt', { t: 0.02, rate: 0.8, gain: 0.7 });
       toneHit(d, { t: 0.02, dur: 0.6, f0: 60, f1: 40, gain: 0.3 });
     },
-    assassinate(f) {
+    /** 致命攻撃・背刺を始めた：大きく振る音と掛け声（刺す音は 'hit' の傷で lethal） */
+    critical(f) {
       const d = at(f, 1);
       if (!d) return;
       playSample(d, 'swing_heavy', { rate: 0.9, gain: 0.9 });
       voice(f, 'v_attack', 0.8);
-    },
-    assassinFail(f) {
-      const d = at(f, 1);
-      if (d) playSample(d, 'swing_light', { rate: 0.8, gain: 0.7 });
     },
     /**
      * 時計台の秒針（刻の終わりの 10 秒。1 秒ごと）：歯車が 1 つ進む「カチッ」。硬い爪の当たる音と、短い金属の響き、
@@ -951,9 +948,8 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
   combat.on('switch', ({ fighter }) => sfx.switchWeapon(fighter));
   combat.on('searchStart', ({ fighter, spot }) => sfx.search(fighter, spot.kind));
   combat.on('lethal', ({ target }) => sfx.lethal(target));
-  combat.on('hit', ({ target, kind, wound }) => { if (kind === 'assassinate' && wound) sfx.lethal(target); });   // 暗殺で倒しきらなかったときも、刺す・打つ音（2026-11-18）
-  combat.on('assassinate', ({ attacker }) => sfx.assassinate(attacker));
-  combat.on('assassinFail', ({ attacker }) => sfx.assassinFail(attacker));
+  combat.on('hit', ({ target, kind, wound }) => { if ((kind === 'fatal' || kind === 'backstab') && wound) sfx.lethal(target); });   // 致命の一撃・背刺で倒しきらなかったときも、刺す・打つ音
+  combat.on('critical', ({ attacker }) => sfx.critical(attacker));
   match.on('eliminated', ({ victim }) => sfx.death(victim));
   match.on('tick', ({ left }) => sfx.clockTick(left));   // 刻の終わりの 10 秒：秒針の「カチッ」
   match.on('phaseStart', () => sfx.bell());              // 0 秒（刻が変わった瞬間）：鐘の「カーン、カーン！」

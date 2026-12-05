@@ -47,6 +47,16 @@
    "duration": 1.8333,
    "loop": false,
    "speed": 0
+  },
+  "crit_v": {
+   "duration": 1.5,
+   "loop": false,
+   "speed": 0
+  },
+  "supine_up": {
+   "duration": 1.4667,
+   "loop": false,
+   "speed": 0
   }
  }
 }

@@ -3,7 +3,7 @@
 // 模型は tools/characters/build_character.py で作る（assets/characters/<名前>.glb と、動きの長さ・速さの .json）。
 // 戦闘の計算（game/combat.js）の状態を見て、どの動きを流すかを決めるだけ
 import * as pc from 'playcanvas';
-import { WEAPONS, DODGE, STANCE_TIME, TECHNIQUES, ASSASSIN, ULT_POSE, ULT_BURST, ULT_SPECS, HIDE_ACTS, SLOPE, MIRACLES, REVIVE_TIME, LADDER, CREATURE_RULES } from '../game/data.js';
+import { WEAPONS, DODGE, STANCE_TIME, TECHNIQUES, CRITICAL, ULT_POSE, ULT_BURST, ULT_SPECS, HIDE_ACTS, SLOPE, MIRACLES, REVIVE_TIME, LADDER, CREATURE_RULES } from '../game/data.js';
 import { attackStats } from '../game/combat.js';
 import { techSetOf } from '../game/techniques.js';
 import { stanceShape } from '../game/stance.js';
@@ -318,7 +318,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   const HERO_CLIP = { shield: 'sh_ult', archer: 'bw_ult', polearm: 'sp_ult', cleric: 'cl_gate', blunt: { mace: 'mc_ult', warhammer: 'wh_ult', lucerne: 'lc_ult' } };
   const heroClip = () => { const c = HERO_CLIP[fighter.char]; return typeof c === 'object' ? c[fighter.weapon] : c; };
   let charred = false, charK = 0, paraHeld = false;   // 火炎で焦げて倒れた（黒くなっていく割合）・雷痺で止めている
-  const VICTIM = /^(as_back_v|as_slide_v|drag_wd_v|drag_bed_v)$/;   // される側の動き（倒れても最後の姿のまま）
+  const VICTIM = /^(as_back_v|as_slide_v|as_blunt_v|crit_v|drag_wd_v|drag_bed_v)$/;   // 致命攻撃・背刺をされる側の動き（倒れても最後の姿のまま）
   // 攻撃を受けた動き（game/reactions.js の fighter.react）：流している受けた動きの番号と残りの時間。
   // 押されて下がった分（knock）：動きの中で体が下がっているので、位置をその分だけ戻して描く（受けた動きが終わったら BLEND の間に 0 へ）
   let reactId = 0, reactLeft = 0, reactShift = 0;   // reactShift：受けた動きの中で体が下がる距離（m）
@@ -327,7 +327,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   let swimLift = 0, swimLiftWant = 0;
   const knock = { x: 0, z: 0, fade: 0, fx: 0, fz: 0 };
   const knockV = new pc.Vec3();
-  // snap：動き終わりに体の位置と向きが移った（暗殺の滑斬など。fighter.snapPose）。次の動きへは混ぜずにすぐ移る（移った所で姿が合っている）
+  // snap：動き終わりに体の位置と向きが移った（滑斬・引きずり出されて起き上がるなど。fighter.snapPose）。次の動きへは混ぜずにすぐ移る（移った所で姿が合っている）
   let snap = false;
   const play = (name, speed = 1, blend = BLEND) => {
     if (!has(name)) return;
@@ -339,11 +339,20 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     }
   };
   // 同じ動きを最初から流し直す（攻撃が続いたとき・ひるみが重なったとき）
-  const restart = (name, speed = 1) => {
+  const restart = (name, speed = 1, from = 0) => {
     if (!has(name)) return;
     body.anim.speed = speed;
-    body.anim.baseLayer.transition(name, 0.08, 0);
+    body.anim.baseLayer.transition(name, snap ? 0 : 0.08, from);   // from：動きのこの秒から流す（致命攻撃の続きなど）
     current = name;
+    snap = false;
+  };
+  /** 動きの at 秒の姿で止める（床に仰向けで無防備な間など） */
+  const holdAt = (name, at, blend = 0.12) => {
+    if (!has(name)) return;
+    body.anim.speed = 0;
+    body.anim.baseLayer.transition(name, snap ? 0 : blend, at);
+    current = name;
+    snap = false;
   };
 
   // しゃがむ・伏せる：模型に専用の動き（crouch・prone など）が無いときだけ使う仮の姿勢。しゃがむは体を低く縮め少し前へ傾け、
@@ -459,7 +468,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       qAim.setFromAxisAngle(root.right, aim / spine.length);
       for (const b of spine) { qBone.mul2(qAim, b.getRotation()); b.setRotation(qBone); }
     }
-    // 暗殺などの決まった動きの間は、左腕（と楯）を隠す：動きの途中や終わりの姿で、楯と左腕が目の前に来て前が見えなくなるため（2026-11-17）
+    // 致命攻撃などの決まった動きの間は、左腕（と楯）を隠す：動きの途中や終わりの姿で、楯と左腕が目の前に来て前が見えなくなるため（2026-11-17）
     if (fpLeftHidden && lArm) lArm.setLocalScale(0.001, 0.001, 0.001);
     else if (fighter.shield && lArm) {
       qArm.setFromAxisAngle(root.right, -SHIELD_FP.down);
@@ -535,8 +544,8 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       for (const t of [...set.combo, set.charge, set.charge2]) if (t.clip === name || t.in === name || t.hold === name) return id;
     }
     if (name.endsWith('_ult')) for (const [id, P] of Object.entries(ULT_POSE)) if (P.clip === name && WEAPONS[id]) return id;   // 長劍・雙劍の大技（前の奧義の動き）
-    for (const [id, m] of Object.entries(ASSASSIN.byWeapon)) {   // 暗殺の動き（片手劍の背刺・滑斬、鈍器・短劍の背後から）
-      if (Object.values(m).some((k) => ASSASSIN.moves[k].clip === name)) return id;
+    for (const [id, m] of Object.entries(CRITICAL.byWeapon)) {   // 致命攻撃・背刺の動き（片手劍の背刺・滑斬、鈍器・短劍の背後から）
+      if (Object.values(m).some((k) => CRITICAL.moves[k].clip === name && !/^(a1|mc_c2|wh_cut3|dg_c2|lc_cut1)$/.test(name))) return id;
     }
     const st = name.split('_')[0];
     return Object.keys(WEAPONS).find((id) => WEAPONS[id].stance === st) || null;
@@ -610,7 +619,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       if (!v && weaponHolder && WEAPONS[shownWeapon]?.kind === 'bow') { weaponHolder.setLocalRotation(BOW_HOLD); bowFp = 0; }   // 一人称で傾けた弓を戻す
       if (!v && !headHidden) headBone?.setLocalScale(1, 1, 1);
     },
-    /** 一人称で、左腕（と楯）を隠す（暗殺などの決まった動きの間）。外すと戻す */
+    /** 一人称で、左腕（と楯）を隠す（致命攻撃などの決まった動きの間）。外すと戻す */
     setFpLeftHidden(v) {
       if (v === fpLeftHidden) return;
       fpLeftHidden = v;
@@ -623,7 +632,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       if (!v && !firstPerson) headBone?.setLocalScale(1, 1, 1);
     },
     /**
-     * 頭の向いている向き（度。戦う人の向きの約束）。暗殺などの動きで頭が向いた先を、一人称の目に使う（2026-11-17）。
+     * 頭の向いている向き（度。戦う人の向きの約束）。致命攻撃などの動きで頭が向いた先を、一人称の目に使う（2026-11-17）。
      * 頭の骨のどの軸が前かは模型によって違うので、何もしていない間に、体の向きと一番よく合う軸と、そのずれを測っておく（headCal）
      * 測れていなければ null
      */
@@ -633,7 +642,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       const raw = (Math.atan2(-v.x * headCal.sign, -v.z * headCal.sign) * 180) / Math.PI;
       return raw + headCal.off;
     },
-    /** 肩の線から見た体の向き（度。戦う人の向きの約束）。暗殺などの動きで体が回った分を、一人称の目に足すのに使う */
+    /** 肩の線から見た体の向き（度。戦う人の向きの約束）。致命攻撃などの動きで体が回った分を、一人称の目に足すのに使う */
     get shoulderYaw() {
       if (!lShoulder || !rShoulder) return fighter.yaw;
       const a = lShoulder.getPosition(), b = rShoulder.getPosition();
@@ -697,7 +706,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
 
   /** 動き：戦闘の計算の状態を見て、どの動きを流すかを決める */
   function updateAnim(dt) {
-      // 動き終わりに体の位置と向きが移った（暗殺の滑斬など）：速さ・回る速さ・目の位置を測り直す（移った分を歩いた・回ったと見ない）
+      // 動き終わりに体の位置と向きが移った（滑斬など）：速さ・回る速さ・目の位置を測り直す（移った分を歩いた・回ったと見ない）
       if (fighter.snapPose) {
         fighter.snapPose = false; snap = true;
         px = fighter.x; pz = fighter.z; vel = 0; fwd = 0; pYaw = fighter.yaw; yawRate = 0; eyeReady = false;
@@ -793,7 +802,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       if (fighter.weapon !== shownWeapon) showWeapon(fighter.weapon);
 
       if (!fighter.alive) {
-        // 倒れた：倒れる動き。ただし、暗殺された・引きずり出された（される側の動きの途中）なら、その動きの最後の姿のまま
+        // 倒れた：倒れる動き。ただし、致命攻撃・背刺をされた・引きずり出された（される側の動きの途中）なら、その動きの最後の姿のまま
         if (!deathStarted) { deathStarted = true; if (!VICTIM.test(current)) restart('death', 1); }
         return;
       }
@@ -858,8 +867,9 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       if (r && r.id !== reactId) {
         reactId = r.id;
         const name = r.dir ? `${r.kind}_${r.dir}` : r.kind;
-        const alt = r.kind === 'stagger' ? 'stagger' : r.kind.startsWith('guard') ? null : 'hit';
-        const use = has(name) ? name : alt && has(alt) ? alt : null;
+        // 崩し（guard_break。楯を大きく弾かれる）：その動きの無い模型は、後ろへのよろめき
+        const alt = r.kind === 'stagger' ? 'stagger' : r.kind === 'guard_break' ? (has('stagger_b') ? 'stagger_b' : 'stagger') : r.kind.startsWith('guard') ? null : 'hit';
+        const use = has(name) ? name : has(r.kind) ? r.kind : alt && has(alt) ? alt : null;
         if (use) {
           restart(use, 1);
           reactLeft = clip(use).duration * 0.95;
@@ -876,12 +886,14 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       if (fighter.stun > 0) return;
 
       const a = fighter.action;
-      // 暗殺する（game/assassin.js）：飛びかかる間は走り、動き（背刺・滑斬）が始まったらその動き。片手劍でなければ強い一撃
-      if (a?.kind === 'assassinate') {
+      // 致命攻撃・背刺をする（game/critical.js。2026-12-05）：寄る間は走り、動きが始まったらその動き（from 秒から・speed の速さ）。
+      // 決まった動きの無い武器は強い一撃（PLAIN。動きの長さを time に合わせる）
+      if (a?.kind === 'critical') {
         if (a !== lastAction || a.phase !== lastPhase) {
           lastAction = a; lastPhase = a.phase;
+          const M = a.move;
           if (a.phase === 'approach') play('run', 1.5, 0.08);
-          else if (a.move && has(a.move.clip)) restart(a.move.clip, 1);
+          else if (has(M.clip)) restart(M.clip, M.fit ? clip(M.clip).duration / M.time : (M.speed ?? 1), M.from ?? 0);
           else { const name = has('heavy') ? 'heavy' : 'a1'; if (has(name)) restart(name, clip(name).duration / 0.7); }
         }
         return;
@@ -891,19 +903,34 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
         if (a !== lastAction) { lastAction = a; if (has(a.clip)) restart(a.clip, 1); }
         return;
       }
-      // 引きずり出して止め：片手劍はその動き。ほかの武器は、止めの少し前から強い一撃
+      // 引きずり出す：片手劍・雙劍はその動き（床に倒した所まで）。ほかの武器は、覗いた姿のまま
       if (a?.kind === 'drag') {
-        if (a !== lastAction) { lastAction = a; lastPhase = ''; if (a.move && has(a.move.clip)) restart(a.move.clip, 1); }
-        else if (!a.move && lastPhase !== 'swing' && a.t >= a.drag.kill - 0.5) {
-          lastPhase = 'swing';
-          const name = has('heavy') ? 'heavy' : 'a1';
-          if (has(name)) restart(name, clip(name).duration / 0.7);
-        }
+        if (a !== lastAction) { lastAction = a; if (a.move && has(a.move.clip)) restart(a.move.clip, 1); }
         return;
       }
-      // 暗殺される：される側の動き（背刺をされる・滑斬をされる）
-      if (a?.kind === 'assassinated') {
-        if (a !== lastAction) { lastAction = a; if (has(a.clip)) restart(a.clip, 1); }
+      // 引きずり出されて床に仰向け（無防備）：引きずり出される動きの hold 秒の姿で止める（引きずり出される動きの続きなら、そこまで流してから止める）
+      if (a?.kind === 'downed') {
+        if (a !== lastAction) { lastAction = a; if (current !== a.clip) holdAt(a.clip, a.hold, 0); }
+        if (current === a.clip && body.anim.speed > 0 && body.anim.baseLayer.activeStateCurrentTime >= a.hold) body.anim.speed = 0;
+        return;
+      }
+      // 致命攻撃・背刺をされる：攻める人が寄る間と、刺される時刻を合わせて待つ間（delay）は、今の姿（床に倒れていればその姿）のまま。
+      // それから、される側の動きを from 秒から流す（前からの致命攻撃は crit_v。無い模型はよろめき）
+      if (a?.kind === 'critted') {
+        if (a !== lastAction || (lastPhase === 'wait' && !a.wait && a.t >= (a.delay || 0))) {
+          lastAction = a;
+          if (a.wait || a.t < (a.delay || 0)) {
+            lastPhase = 'wait';
+            if (a.down) { if (current !== a.down.clip) holdAt(a.down.clip, a.down.hold, 0); }
+            // 崩し・よろめきの途中（無防備）なら、その姿のまま、ゆっくり流して待つ（構え直して見えないように）
+            else if (/^(guard_break|stagger|hit_h)/.test(current || '')) body.anim.speed = 0.3;
+            else play(loco('idle'), 1, 0.15);
+          } else {
+            lastPhase = 'go';
+            const name = has(a.clip) ? a.clip : has('stagger') ? 'stagger' : null;
+            if (name) restart(name, 1, name === a.clip ? (a.from || 0) : 0);
+          }
+        }
         return;
       }
       // 溜め：溜めに入る動きの後は、溜めている動きを繰り返す
@@ -960,10 +987,6 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
           const st = attackStats(fighter.weapon, a.heavy);
           const name = a.heavy && has('heavy') ? 'heavy' : ['a1', 'a2', 'a3'][swingIndex++ % 3];
           if (has(name)) restart(name, clip(name).duration / (st.windup + st.recovery));   // 動きの無い模型では何もしない
-        } else if (a.kind === 'finisher') {
-          // 致命の一撃：強攻撃の大きな振り（専用の動きができるまで）
-          const name = has('heavy') ? 'heavy' : 'a1';
-          if (has(name)) restart(name, clip(name).duration / 0.85);
         } else if (a.kind === 'draw') {
           restart('draw', clip('draw').duration / WEAPONS[fighter.weapon].drawTime);
         } else if (a.kind === 'release') {
@@ -1002,8 +1025,10 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
           // 蘇生の加護で蘇る：崩れて膝をついた姿から、光を受けて立ち上がる
           if (has('cl_rise')) restart('cl_rise', clip('cl_rise').duration / REVIVE_TIME);
         } else if (a.kind === 'getup') {
-          // 暗殺されて生き残った（利用者の指示 2026-11-18：暗殺は体力の一部を削る）：倒れた姿から起き上がる
-          if (has('prone_up')) restart('prone_up', clip('prone_up').duration / (a.time ?? ASSASSIN.getup));   // 重（地の状態異常）で転んだ時は短い
+          // 背刺で生き残った・重（地の状態異常）で転んだ：うつ伏せから起き上がる（prone_up）。
+          // 前からの致命の一撃（crit_v）で生き残った・引きずり出されて床に仰向けだった：仰向けから起き上がる（supine_up。無い模型は prone_up）
+          const name = a.rise === 'supine' && has('supine_up') ? 'supine_up' : 'prone_up';
+          if (has(name)) restart(name, clip(name).duration / (a.time ?? CRITICAL.getup));
         } else if (a.kind === 'dodge') {
           const d = DODGE[fighter.weight] || DODGE.medium;
           restart(d.anim, clip(d.anim) ? clip(d.anim).duration / d.duration : 1);

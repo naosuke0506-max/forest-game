@@ -38,7 +38,7 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
   let yaw = 200, pitch = -2, groundY = terrain.heightAt(pos.x, pos.z), bob = 0, lastMag = 0;
   let headYaw = 0;                      // 首の向き（体の向きからの左右。度。左が正）
   let look = yaw;                       // 見ている向き（左右。度。体の向き＋首の向き）。なぞった分だけ動く
-  let twist = 0;                        // 暗殺などの動きの間、体（肩の線）が回った分（度）。目もそれに付いて回る（体と一緒に回る）
+  let twist = 0;                        // 致命攻撃などの動きの間、体（肩の線）が回った分（度）。目もそれに付いて回る（体と一緒に回る）
   let coverHead = 0;                    // 壁裏隠れの首の向きの元（覗く向きへ 62 度。覗く向きが変わるとなめらかに振り向く）
   const turn = { target: null, keyHeld: false };   // 体が向かっている向き（PC の Z・C で回すとき）。keyHeld：Z・C を押している
   const qHead = new pc.Quat(), qPitch = new pc.Quat(), qEye = new pc.Quat();
@@ -135,7 +135,7 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
     // 近づけるときはすぐに（岩の外が一瞬でも見えないように）、離すときはなめらかに
     thirdDist = d < thirdDist ? d : thirdDist + (d - thirdDist) * 0.12;
     // 首の向いている方を、後ろから見る（体の座標で首の分だけ回す）。
-    // 暗殺などの動きで体（肩の線）が回った分（twist）は足さない：三人称は体を後ろから見るので、カメラまで横や後ろを向くと壁ばかり映る
+    // 致命攻撃などの動きで体（肩の線）が回った分（twist）は足さない：三人称は体を後ろから見るので、カメラまで横や後ろを向くと壁ばかり映る
     // （2026-11-17。利用者の指摘：タンスやベッドから暗殺する時の視点がおかしい。三人称はちゃんと三人称に）
     const [ex, ey, ez] = localAt(thirdDist);
     eye.setLocalPosition(ex, ey, ez);
@@ -447,7 +447,7 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
     },
     get inCover() { return !!cover; },
     /**
-     * 試合の計算が体を動かす間（暗殺の動きなど）：体の位置と向きを、戦う人の記録に合わせる（首の向きはそのまま）
+     * 試合の計算が体を動かす間（致命攻撃の動きなど）：体の位置と向きを、戦う人の記録に合わせる（首の向きはそのまま）
      */
     follow(x, y, z, faceYaw) {
       pos.x = x; pos.z = z; pos.y = y; fall.falling = false;

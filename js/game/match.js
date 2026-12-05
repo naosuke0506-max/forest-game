@@ -1,6 +1,6 @@
 // 試合の流れ：フェーズ・残り時間・延長・歩ける範囲・ポイント・脱落・終了。
 // PlayCanvas に依存しない「計算だけ」の部分（後でオンライン化するとき、サーバーにそのまま移せるように）
-import { phaseAt, POINTS, REWARD_PICK_TIME, PHASE_FREEZE, PHASE_TICKS, CHARACTERS, COMBAT, LOADOUTS, WEAPONS, SHIELDS, ULTIMATE, ULTIMATES, ELEMENT_KINDS, ELEMENT_STEPS } from './data.js';
+import { phaseAt, POINTS, PHASE_HEAL, REWARD_PICK_TIME, PHASE_FREEZE, PHASE_TICKS, CHARACTERS, COMBAT, LOADOUTS, WEAPONS, SHIELDS, ULTIMATE, ULTIMATES, ELEMENT_KINDS, ELEMENT_STEPS } from './data.js';
 import { initStance, resetStance } from './stance.js';
 import { learnMiracle, canMiracle, MIRACLE_IDS } from './miracles.js';
 
@@ -218,11 +218,13 @@ export function createMatch({ fighters, rng, phaseDuration = null }) {
     },
   };
 
-  /** フェーズを生き残った人に点数と報酬を */
+  /** フェーズを生き残った人に点数と報酬を。体力も上限の PHASE_HEAL（5 割）だけ戻す（2026-12-05。利用者の指示） */
   function endPhase() {
     const pts = POINTS.phaseSurvive[m.phase] ?? POINTS.phaseSurvive.at(-1);
     for (const f of m.alive) {
       m.addPoints(f, pts, `${phaseAt(m.phase).name}を生き残った`);
+      const heal = Math.min(f.stats.maxHp - f.stats.hp, f.stats.maxHp * PHASE_HEAL);
+      if (heal > 0) { f.stats.hp += heal; emit('phaseHeal', { fighter: f, amount: heal }); }
       if (f.pendingReward) m.chooseReward(f, 0); // 前の報酬を選び終えていなければ自動で
       f.pendingReward = { phase: m.phase, options: pickRewards(m.phase, f), timeLeft: REWARD_PICK_TIME };
     }

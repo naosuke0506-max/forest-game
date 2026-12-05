@@ -1,8 +1,9 @@
 // 教練（チュートリアル。利用者の指示 2026-11-13）：大廳の「教練」から選ぶ。試合と同じ森と村で、決まった相手（動きの決まった傀儡）を置き、
 // 手順を 1 つずつこなす。手順は画面の左に出て、できた物に印が付く（ui/tutor-panel.js）。全部できたら達成。
-//   共通：基本（動く・見回す・疾驅・攻擊・迴避）、暗殺・簞笥（タンスに隠れた敵を見つけて倒す）、暗殺・寢臺（ベッドの下に隠れた敵を見つけて倒す）、
-//         暗殺・潛伏（タンスかベッドに隠れて待ち、部屋に入ってきた敵を暗殺）、暗殺・壁潛（壁に背を付けて待ち、通りかかった敵を暗殺）。
-//         寢臺・潛伏は利用者の指示（2026-11-14）。暗殺・迴避（タンスから飛び出してくる敵の暗殺を、回避でかわす）も利用者の指示（2026-11-14「暗殺避け」）
+//   共通：基本（動く・見回す・疾驅・攻擊・迴避）、致命（楯を崩して致命の一撃）、背刺（見回りの敵の背後から）、
+//         搜索・簞笥（タンスに隠れた敵を引きずり出して致命の一撃）、搜索・寢臺（ベッドの下から）、
+//         背刺・潛伏（タンスかベッドに隠れて待ち、部屋に入ってきた敵が背中を見せたら飛び出して背刺）、背刺・壁潛（壁に背を付けて待ち、通り過ぎた敵を背刺）。
+//         2026-12-05 利用者の指示で暗殺を無くし、暗殺の教練（暗殺・簞笥・寢臺・潛伏・壁潛・迴避）を、致命攻撃と背刺の教練に作り替えた
 //   必殺（大廳で選んでいる人物の必殺技。2026-11-25）。人物ごと：楯劍騎士（防禦）・祓魔僧（奇跡・奇跡・攻）。
 //   前の專用技能の教練（反擊・奧義・強靱・剛力・鷹目・神怒）は、技能を無くしたので消した（利用者の指示 2026-11-25「今ある技は残しません」）
 // 教練では時間で刻が進まず、自分は倒れない（体力が 3 割を切ると戻る）。計算だけ（PlayCanvas に依存しない）
@@ -21,7 +22,6 @@ const fwd = (yaw) => [-Math.sin(yaw * DEG), -Math.cos(yaw * DEG)];
  *   role：dummy（立っているだけ。倒れない）・guard（楯を構えて立つ。倒れない）・attacker（近づいて攻撃してくる。弱い）・
  *         patrol（f.patrol の点を順に行き来する。こちらに気づかない。f.patrolGate があれば、それが true になるまで待つ。
  *         f.patrolWait 秒、端で立ち止まる）・hidden（タンス・ベッドに隠れている）・
- *         ambusher（タンスに隠れて待ち、こちらが近づくと飛び出して暗殺してくる。かわされた後は attacker と同じ）
  *   retry(ctx)：自分が「やられた」とき（教練では倒れない）に、置き直してやり直す（無ければ、やり直さずそのまま続く）
  */
 /** 一階建ての家の、一階のタンスとベッドの隠れ場所（家ごと）。道順（外 → 扉の内 → 部屋の奥）が 3 点ある家 */
@@ -58,28 +58,66 @@ export const LESSONS = {
       { text: '迴避ボタン（PC はスペース）で避ける', done: (S) => S.dodges >= 1 },
     ],
   },
+  // 致命攻撃（2026-12-05。利用者の指示）：楯を構えた案山子を攻め続け、スタミナが尽きて楯が崩れたら（ガードブレイク）、無防備な間に致命の一撃
+  fatal: {
+    name: '致命', char: null, desc: '楯を構えた敵を攻め続けて楯を崩し（スタミナが尽きると崩れる）、無防備な間に致命の一撃を入れる',
+    bots: [{ char: 'shield', role: 'guard' }],
+    setup({ me, bots }) { place(bots[0], me, 2.2, 0); },
+    steps: [
+      { text: '楯を構えた案山子に攻擊ボタン（PC は J）で攻め続け、楯を崩す（受けるたびに案山子のスタミナが減り、尽きると楯が弾かれる）', done: (S) => S.guardBreaks >= 1 },
+      { text: '崩れて無防備な間に、攻擊ボタン（「致命」に変わる）で致命の一撃を入れる', done: (S) => S.fatals >= 1 },
+    ],
+  },
+  // 背刺（2026-12-05。利用者の指示）：見回りの敵の背後に回って、攻擊ボタンで背刺（相手がどんな状態でも取れる。致命の一撃より弱い）
+  backstab: {
+    name: '背刺', char: null, desc: '見回りの敵の背後に回り、背刺を入れる（相手がどんな状態でも取れる。致命の一撃よりは弱い）',
+    bots: [{ char: 'blunt', role: 'patrol' }],
+    setup({ me, bots, isFree, spawn }) {
+      // 開けた所で、敵はこちらに背を向けて、まっすぐ遠ざかっては戻る（向き直る端では立ち止まる）
+      const f = bots[0];
+      const clear = (ax, az, bx, bz) => {
+        const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5);
+        for (let i = 0; i <= n; i++) if (isFree && !isFree(ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n, 0.7)) return false;
+        return true;
+      };
+      for (let k = 0; k < 12; k++) {
+        const yaw = me.yaw + k * 30, [fx, fz] = fwd(yaw);
+        const a = { x: me.x + fx * 4, z: me.z + fz * 4 }, b = { x: me.x + fx * 16, z: me.z + fz * 16 };
+        if (!clear(me.x, me.z, b.x, b.z) && k < 11) continue;
+        spawn?.(me.x, me.z, yaw);
+        f.x = a.x; f.z = a.z; f.yaw = yaw;   // こちらに背を向ける
+        f.patrol = [a, b];
+        f.patrolWait = 2;
+        break;
+      }
+    },
+    steps: [
+      { text: '見回りの敵の背後に、そっと近づく（後ろから近づくと、攻擊ボタンが「背刺」に変わる）', done: (S) => S.backReady },
+      { text: '攻擊ボタン（PC は J）で背刺を入れる', done: (S) => S.backstabs >= 1 },
+    ],
+  },
   search: {
-    name: '暗殺・簞笥', char: null, desc: 'タンスに隠れている敵を見つけ出し、倒す',
+    name: '搜索・簞笥', char: null, desc: 'タンスに隠れている敵を見つけ出して引きずり出し、致命の一撃を入れる',
     bots: [{ char: 'archer', role: 'hidden' }],
     setup: setupSearch('wardrobe'),
     steps: [
       { text: '目の前の家に入る。どこかのタンスに敵が隠れている（家の外からは探せない）', done: (S) => S.inside },
-      { text: 'タンスの前で搜索ボタン（PC は F）を押して、中を探す', done: (S) => S.searched >= 1 },
-      { text: '見つけた敵を倒す', done: (S) => S.kills >= 1 },
+      { text: 'タンスの前で搜索ボタン（PC は F）を押して、中を探す。見つけると引きずり出して、床に倒す', done: (S) => S.searched >= 1 },
+      { text: '床に倒れて無防備な敵に、攻擊ボタン（「致命」に変わる）で致命の一撃', done: (S) => S.fatals >= 1 },
     ],
   },
   searchBed: {
-    name: '暗殺・寢臺', char: null, desc: 'ベッドの下に隠れている敵を見つけ出し、倒す',
+    name: '搜索・寢臺', char: null, desc: 'ベッドの下に隠れている敵を見つけ出して引きずり出し、致命の一撃を入れる',
     bots: [{ char: 'polearm', role: 'hidden' }],
     setup: setupSearch('bed'),
     steps: [
       { text: '目の前の家に入る。ベッドの下に敵が隠れている（よく見ると、掛け布の陰に体が見える）', done: (S) => S.inside },
-      { text: 'ベッドの前で搜索ボタン（PC は F）を押して、下を探す', done: (S) => S.searched >= 1 },
-      { text: '見つけた敵を倒す', done: (S) => S.kills >= 1 },
+      { text: 'ベッドの前で搜索ボタン（PC は F）を押して、下を探す。見つけると引きずり出して、床に倒す', done: (S) => S.searched >= 1 },
+      { text: '床に倒れて無防備な敵に、攻擊ボタン（「致命」に変わる）で致命の一撃', done: (S) => S.fatals >= 1 },
     ],
   },
   ambush: {
-    name: '暗殺・潛伏', char: null, desc: 'タンスかベッドに隠れて待ち、部屋に入ってきた敵を暗殺する',
+    name: '背刺・潛伏', char: null, desc: 'タンスかベッドに隠れて待ち、部屋に入ってきた敵が背中を見せたら、飛び出して背刺',
     bots: [{ char: 'blunt', role: 'patrol' }],
     setup({ me, bots, hides, isFree, spawn }) {
       // タンスとベッドが一階にある一階建ての家。扉の外に立ち、敵は扉の前の通りで待つ。自分が隠れたら、敵が部屋の奥まで入ってきて戻る
@@ -103,31 +141,20 @@ export const LESSONS = {
     steps: [
       { text: '目の前の家に入る', done: (S) => S.inside },
       { text: 'タンスかベッドの前で潛伏ボタン（PC は E）を押して隠れる。隠れると、外の敵が家に入ってくる', done: (S) => S.hid },
-      { text: '敵が近くに来たら、暗殺ボタン（PC は R）で飛び出す', done: (S) => S.assassinTries >= 1 },
-      { text: '暗殺を決める（後ろからは体力の 6 割、前・横からは 2 割 5 分を削る）', done: (S) => S.assassinKills >= 1 },
-    ],
-  },
-  evade: {
-    name: '暗殺・迴避', char: null, desc: 'タンスから飛び出してくる敵の暗殺を、迴避でかわす',
-    bots: [{ char: 'shield', role: 'ambusher', loadout: { main: 'armingsword' } }],
-    setup: setupSearch('wardrobe'),
-    retry: setupSearch('wardrobe'),   // かわせなかったら、敵はタンスに戻り、自分は扉の外からやり直す
-    steps: [
-      { text: '目の前の家に入る。タンスに敵が隠れていて、近づくと飛び出してくる', done: (S) => S.inside },
-      { text: '「暗殺！」と出たら、すぐ迴避ボタン（PC はスペース）で避ける。遅れても、やり直せる（猶予は本番 0.45 秒、教練は 0.7 秒）', done: (S) => S.evaded >= 1 },
-      { text: '暗殺をしくじった敵は、少しの間ひるむ。その間に倒す', done: (S) => S.kills >= 1 },
+      { text: '敵がすぐ前で背中を見せたら（攻擊ボタンが「背刺」に変わる）、攻擊ボタン（PC は J）で飛び出して背刺', done: (S) => S.backstabs >= 1 },
     ],
   },
   cover: {
-    name: '暗殺・壁潛', char: null, desc: '壁に背を付けて待ち、通りかかった敵を暗殺する',
+    name: '背刺・壁潛', char: null, desc: '壁に背を付けて待ち、通り過ぎた敵を背刺する',
     bots: [{ char: 'blunt', role: 'patrol' }],
     setup({ me, bots, coverSegs, isFree, spawn }) {
-      // 壁を選ぶ：家の外の壁のうち、見回りの道（壁から 2 m 外を、壁に沿って 2L m）に木・ほかの家の壁・樽などが無い、なるべく長い壁。
+      // 壁を選ぶ：家の外の壁のうち、見回りの道（壁から 1.4 m 外を、壁に沿って 2L m）に木・ほかの家の壁・樽などが無い、なるべく長い壁。
+      // （前は 2 m 外。背刺は 1.9 m までしか届かないので、通り過ぎた敵に届くように近くを通らせる。2026-12-05）
       // 家と家の間の狭い路地の壁を選ぶと、見回りの敵が向かいの家にぶつかって通れない（2026-11-13 の確かめで分かった）
       const plan = (s) => {
         const len = Math.hypot(s.bx - s.ax, s.bz - s.az), tx = (s.bx - s.ax) / len, tz = (s.bz - s.az) / len;
         const mx = (s.ax + s.bx) / 2, mz = (s.az + s.bz) / 2, L = Math.min(6, len / 2 + 2);
-        const a = { x: mx - tx * L + s.nx * 2, z: mz - tz * L + s.nz * 2 }, b = { x: mx + tx * L + s.nx * 2, z: mz + tz * L + s.nz * 2 };
+        const a = { x: mx - tx * L + s.nx * 1.4, z: mz - tz * L + s.nz * 1.4 }, b = { x: mx + tx * L + s.nx * 1.4, z: mz + tz * L + s.nz * 1.4 };
         let ok = true;
         const n = Math.ceil((2 * L) / 0.5);
         for (let i = 0; i <= n && ok && isFree; i++) ok = isFree(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n, 0.55);
@@ -142,8 +169,7 @@ export const LESSONS = {
     },
     steps: [
       { text: '壁の近くで壁潛ボタン（PC は E）を押して、壁に背を付ける', done: (S) => S.covered },
-      { text: '敵が近くを通ったら、暗殺ボタン（PC は R）で飛び出す', done: (S) => S.assassinTries >= 1 },
-      { text: '暗殺を決める（後ろからは体力の 6 割、前・横からは 2 割 5 分を削る）', done: (S) => S.assassinKills >= 1 },
+      { text: '敵が前を通り過ぎて背中を見せたら（攻擊ボタンが「背刺」に変わる）、攻擊ボタン（PC は J）で飛び出して背刺', done: (S) => S.backstabs >= 1 },
     ],
   },
   // 必殺技（利用者の指示 2026-11-25）：試合では 1 回だけだが、教練では何度でも使える（me.ultFree）。1 回目は、どの英雄も仮の属性の衝撃波
@@ -230,7 +256,7 @@ export const LESSONS = {
   },
 };
 /** 大廳に並べる順 */
-export const LESSON_ORDER = ['basic', 'search', 'searchBed', 'ambush', 'cover', 'evade', 'ult', 'control', 'shield', 'miracle', 'miracleStrike'];
+export const LESSON_ORDER = ['basic', 'fatal', 'backstab', 'search', 'searchBed', 'ambush', 'cover', 'ult', 'control', 'shield', 'miracle', 'miracleStrike'];
 
 /** 相手を、自分の向きから右へ ang 度の向きに d m、さらに右へ side m ずらして置き、こちらを向かせる */
 function place(f, me, d, ang = 0, side = 0) {
@@ -249,9 +275,6 @@ function place(f, me, d, ang = 0, side = 0) {
 export function createTutorBot(f, role, me) {
   const input = { forward: 0, strafe: 0, run: false, yaw: f.yaw, pitch: 0 };
   let tap = false, cd = 1.2, leg = 1, dir = 1, wait = 0, stuck = 0, started = false;
-  // 待ち伏せ（ambusher）：こちらが暗殺できる近さに来てから少し待って、飛び出す。避ける猶予は本番より少し長い
-  let leap = false, lurk = 0, sprung = false;
-  if (role === 'ambusher') { f.graceTime = 0.7; f.stats.attack *= 0.35; }
   // 倒れない案山子（dummy・guard）。攻めてくる相手は弱くする（教練で自分が倒れないように）
   if (role === 'dummy' || role === 'guard') { f.stats.maxHp = f.stats.hp = 5000; }
   if (role === 'attacker') f.stats.attack *= 0.35;
@@ -259,15 +282,7 @@ export function createTutorBot(f, role, me) {
     fighter: f,
     alert() {}, knowSpot() {}, forget() {},
     update(dt, world) {
-      if (role === 'ambusher' && f.alive && f.hidden) {
-        // タンスの中で待つ：こちらが近くに来たら、0.6 秒待って飛び出す（やり直しで戻ってきたときも同じ）
-        sprung = false;
-        lurk = world.assassinTarget?.(f)?.target === me ? lurk + dt : 0;
-        if (lurk > 0.6) { leap = true; lurk = 0; }
-        return 0;
-      }
-      if (!f.alive || f.hidden || f.helpless > 0 || (f.action && ['assassinate', 'assassinated', 'dragged', 'hideIn', 'hideOut'].includes(f.action.kind))) { if (f.action?.kind === 'assassinate') sprung = true; return 0; }
-      if (role === 'ambusher' && (!sprung || f.stun > 0)) return 0;   // 飛び出す前・しくじってひるんでいる間は動かない
+      if (!f.alive || f.hidden || f.helpless > 0 || (f.action && ['critical', 'critted', 'downed', 'getup', 'dragged', 'hideIn', 'hideOut'].includes(f.action.kind))) return 0;
       cd -= dt;
       input.forward = 0; input.strafe = 0; input.run = false;
       let want = f.yaw;
@@ -285,7 +300,7 @@ export function createTutorBot(f, role, me) {
         }
       } else if (me.alive) {
         want = yawTo(f, me.x, me.z);
-        if (role === 'attacker' || role === 'ambusher') {
+        if (role === 'attacker') {
           const d = Math.hypot(me.x - f.x, me.z - f.z);
           if (d > 1.9) input.forward = 0.8;
           else if (cd <= 0 && !f.action) { tap = true; cd = 1.3 + Math.random() * 0.6; }
@@ -305,9 +320,9 @@ export function createTutorBot(f, role, me) {
       return mag;
     },
     get combatInput() {
-      const attack = tap, assassinate = leap;
-      tap = false; leap = false;
-      return { attack, assassinate, left: role === 'guard', dodge: false, moveX: 0, moveY: 0 };
+      const attack = tap;
+      tap = false;
+      return { attack, left: role === 'guard', dodge: false, moveX: 0, moveY: 0 };
     },
   };
 }
@@ -319,8 +334,8 @@ export function createTutorBot(f, role, me) {
  */
 export function createTutorState(lesson, { me, combat, cover, match }) {
   const S = { moved: 0, turned: 0, sprinted: false, hits: 0, dodges: 0, inside: false, searched: 0, kills: 0, covered: false, hid: false,
-    assassinTries: 0, assassinKills: 0, guarded: 0, ult: false, ultHits: 0, shieldHits: 0, controls: 0, holyMarks: 0,
-    evaded: 0, miracles: {}, ignited: 0, strikeHits: { pillar: 0, fireball: 0, thunder: 0 } };
+    fatals: 0, backstabs: 0, guardBreaks: 0, backReady: false, guarded: 0, ult: false, ultHits: 0, shieldHits: 0, controls: 0, holyMarks: 0,
+    miracles: {}, ignited: 0, strikeHits: { pillar: 0, fireball: 0, thunder: 0 } };
   const ultHit = new Set();
   let lastX = me.x, lastZ = me.z, lastYaw = me.yaw;
   combat.on('hit', ({ attacker, target, amount, guarded, kind }) => {
@@ -339,11 +354,13 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
   combat.on('ignite', ({ by }) => { if (by === me) S.ignited++; });                            // 淨炎で相手を燃やした
   combat.on('dodge', ({ fighter }) => { if (fighter === me) S.dodges++; });
   combat.on('searchStart', ({ fighter }) => { if (fighter === me) S.searched++; });
-  combat.on('assassinate', ({ attacker }) => { if (attacker === me) S.assassinTries++; });
-  combat.on('assassinFail', ({ target }) => { if (target === me) S.evaded++; });   // 自分への暗殺を、回避でかわした
+  combat.on('guardBreak', ({ by }) => { if (by === me) S.guardBreaks++; });   // 相手の楯を崩した（ガードブレイク）
   cover.on('enter', ({ fighter }) => { if (fighter === me) S.covered = true; });
   match.on('eliminated', ({ victim, killer }) => { if (killer === me && victim !== me) S.kills++; });
-  combat.on('hit', ({ attacker, kind }) => { if (attacker === me && kind === 'assassinate') S.assassinKills++; });   // 暗殺を決めた（2026-11-18 から、暗殺は体力の一部を削る。倒しきったときも同じ知らせ）
+  // 致命の一撃・背刺を決めた（倒しきったときは 'lethal' だけが来る）
+  const crit = (kind) => { if (kind === 'fatal') S.fatals++; else if (kind === 'backstab') S.backstabs++; };
+  combat.on('hit', ({ attacker, kind, wound }) => { if (attacker === me && wound) crit(kind); });
+  combat.on('lethal', ({ attacker, how }) => { if (attacker === me) crit(how); });
   let step = 0;
   return {
     S,
@@ -357,6 +374,7 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
       if (me.sprinting) S.sprinted = true;
       if (insideHouse && insideHouse(me.x, me.z)) S.inside = true;
       if (me.hidden) S.hid = true;
+      if (!S.backReady && combat.criticalTarget?.(me)?.type === 'back') S.backReady = true;   // 背後を取った（攻擊ボタンが「背刺」）
       // 教練では自分は倒れない：体力が 3 割を切ったら戻す
       if (me.alive && me.stats.hp < me.stats.maxHp * 0.3) me.stats.hp = me.stats.maxHp;
       let moved = false;

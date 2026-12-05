@@ -284,7 +284,7 @@ body.in-hall #glare, body.in-hall #dazzle { display: none; }   /* 森の太陽�
 .menu-btn small, .pick-name small { margin-left: 8px; font-size: 12px; letter-spacing: .05em; text-indent: 0; color: var(--dim); }
 /* 教練（チュートリアル）の手順の札：左の真ん中（ミニマップの下）。今の手順は金、できた手順は印と薄い字 */
 /* 画面の真ん中の知らせ（上から 27%）と重ならないよう、42% より下に置く。札は触っても素通り（下の移動スティックを邪魔しない）。歸のボタンだけ押せる */
-.tutor { position: absolute; left: calc(12px + var(--safe-l)); top: max(calc(var(--mm) + 64px + var(--safe-t)), 42%); width: min(300px, 36vw);
+.tutor { position: absolute; left: calc(12px + var(--safe-l)); top: max(calc(var(--mm) + 150px + var(--safe-t)), 42%); width: min(300px, 36vw);
   padding: 10px 14px 12px; background: var(--panel-bg); border: 1px solid var(--edge); border-radius: 6px; pointer-events: none; }
 .tutor .tu-name { margin: 0 0 6px; font-family: var(--serif); color: var(--gold-hi); font-size: 16px; letter-spacing: .12em; }
 .tutor .tu-steps { margin: 0; padding-left: 1.4em; font-size: 13px; line-height: 1.45; color: var(--dim); }
@@ -654,12 +654,13 @@ small.sub { display: block; margin: 4px 0 0; font-size: 12px; font-weight: 400; 
 
 
 /* ===== 戦闘の表示 ===== */
-/* 下の真ん中：体力の板（人物の紋章・名前・体力・スタミナ。2026-11-16 に作り直した）
+/* 左上（地図の下）：体力の板（人物の紋章・名前・体力・スタミナ。2026-11-16 に作り直した）
+   2026-12-05 利用者の指示「HPバーなどは下ではなく上に」：前は下の真ん中（移動スティックと右下のボタンの間で、親指に隠れた）
    体力の棒：受けた分は淡い金の棒（.trail）が遅れて減る。25% ごとに刻み。3 割を切ると脈打つ（.low） */
 .vitals {
-  position: absolute; left: 50%; transform: translateX(-50%);
-  bottom: calc(12px + var(--safe-b));
-  width: min(400px, 40vw);
+  position: absolute; left: calc(12px + var(--safe-l));
+  top: calc(var(--mm) + 26px + var(--safe-t));
+  width: min(340px, 36vw);
   display: flex; align-items: center; gap: 12px;
   padding: 6px 14px 7px 7px;
   background: linear-gradient(180deg, rgba(30, 25, 18, .92), rgba(10, 8, 6, .9));
@@ -669,10 +670,12 @@ small.sub { display: block; margin: 4px 0 0; font-size: 12px; font-weight: 400; 
   box-sizing: border-box;
 }
 .vitals[hidden] { display: none; }
-/* 効き目の残り（体力の板の上。祓魔僧の奇跡・燃えている）：小さな札を横に並べる */
-.buffs { position: absolute; left: calc(50% - min(200px, 20vw) + 10px); bottom: calc(76px + var(--safe-b)); display: flex; flex-wrap: wrap-reverse; gap: 6px; pointer-events: none;
-  max-width: calc(min(400px, 40vw) - 150px); }   /* 体力の板の左の端から右へ並べ、多いときは上の段へ（右下のボタンに掛からないように） */
+/* 効き目の残り（体力の板の下。祓魔僧の奇跡・燃えている・状態異常の溜まり）：小さな札を横に並べ、多いときは下の段へ */
+.buffs { position: absolute; left: calc(14px + var(--safe-l)); top: calc(var(--mm) + 84px + var(--safe-t)); display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none;
+  max-width: min(340px, 36vw); }
 .buffs[hidden] { display: none; }
+/* 潜っている間は、体力の板に息の棒が足されて背が伸びる分だけ、札を下げる */
+.vitals:has(#br-bar:not([hidden])) ~ .buffs { top: calc(var(--mm) + 96px + var(--safe-t)); }
 .buffs .bf { display: flex; align-items: center; gap: 5px; padding: 3px 9px 3px 6px; border-radius: 12px; border: 1px solid rgba(217, 180, 95, .55);
   background: linear-gradient(180deg, rgba(36, 30, 20, .9), rgba(12, 10, 7, .88)); color: #f6e7bf; font: 600 12px/1 var(--serif); letter-spacing: .06em;
   box-shadow: 0 3px 8px rgba(0, 0, 0, .45); }
@@ -741,12 +744,12 @@ small.sub { display: block; margin: 4px 0 0; font-size: 12px; font-weight: 400; 
 
 /* 右下：操作ボタン（2026-11-16 に作り直した。利用者の指示：攻撃ボタンや UI を本格的に作り上げる）
    作り：金の輪（刻み目つき。::before）＋色ガラスの面（背景）＋大きな絵（.ab-icon）＋下に名前の札（.ab-label）。
-   色は役目で決める：攻め＝紅、守り＝青、動き＝翠、技能＝紫、道具＝銅・鉄、暗殺＝深紅。
+   色は役目で決める：攻め＝紅、守り＝青、動き＝翠、技能＝紫、道具＝銅・鉄、致命・背刺（攻擊ボタンが変わる）＝深紅。
    状態：.cool と --cd（0〜1）＝待ち時間（時計回りに暗い影が減る。::after）、.on＝効き目の間（金に脈打つ）、
          .charging と --charge（0〜1）＝溜め（内側の輪が満ちる）、.down＝押している、.ab-num＝真ん中の秒
    並び：攻擊ボタンの真ん中（右から 92・下から 124）から、親指の届く弧の上に置く。輪と札の分（半径 + 9〜11 px）を空けて、重ならないように決めた
      内の弧（約 127 px）：左手（-14 度）・技能（42 度）・迴避（97 度）
-     外の弧（約 235 px）：屈身（-2 度）・楯擊（20 度）・潛伏（46 度）・暗殺（72 度）・疾驅（98 度）
+     外の弧（約 235 px）：屈身（-2 度）・楯擊（20 度）・潛伏（46 度）・（72 度は前の暗殺の所。2026-12-05 から空き）・疾驅（98 度）
      その外：角燈（屈身の左）・搜索（潛伏の左上）・扉（潛伏の上）
      下の段（屈身・角燈）は、体力の板（下から 72 px まで）に掛からない高さに置く */
 .act-btn {
@@ -823,6 +826,8 @@ small.sub { display: block; margin: 4px 0 0; font-size: 12px; font-weight: 400; 
   --c1: #e56a52; --c2: #9c2a1e; --c3: #3a0c08;
   --halo: 0 0 0 16.5px rgba(9, 7, 5, .4), 0 0 0 18px rgba(217, 180, 95, .62), 0 0 0 19px rgba(9, 7, 5, .5); }   /* 外にもう 1 本の細い金の輪（影で描く。outline は古い iPadOS で丸くならない） */
 .act-btn.attack .ab-icon { width: 56%; height: 56%; }
+/* 致命・背刺を入れられる間（2026-12-05。js/match-session.js の refreshAttack が .crit を付ける）：深紅で脈打って目立つ（前の暗殺ボタンの色） */
+.act-btn.attack.crit { --c1: #c2323c; --c2: #600c16; --c3: #1e0406; animation: btnPulse 1.1s ease-in-out infinite; }
 /* 左手（強攻撃・持替＝銅。楯の防禦＝青） */
 .act-btn.left { right: calc(171px + var(--safe-r)); bottom: calc(49px + var(--safe-b)); width: 88px; height: 88px; --ring: 6px; --lb: 15px;
   --c1: #d2a45c; --c2: #80541e; --c3: #2c1a08; }
@@ -871,9 +876,6 @@ small.sub { display: block; margin: 4px 0 0; font-size: 12px; font-weight: 400; 
 /* 潛伏・壁潛・出る・離壁：隠れ場所・壁の近くで出る。目に留まるよう、ゆっくり脈打つ */
 .act-btn.use { right: calc(217px + var(--safe-r)); bottom: calc(255px + var(--safe-b)); width: 76px; height: 76px;
   --c1: #b49c66; --c2: #524224; --c3: #1a140a; animation: btnPulse 1.6s ease-in-out infinite; }
-/* 暗殺：暗殺できる相手が近くにいるときだけ出る（攻擊ボタンの左上）。深紅で、脈打って目立つ */
-.act-btn.assassinate { right: calc(121px + var(--safe-r)); bottom: calc(303px + var(--safe-b)); width: 88px; height: 88px; --ring: 6px; --lb: 14px;
-  --c1: #c2323c; --c2: #600c16; --c3: #1e0406; animation: btnPulse 1.1s ease-in-out infinite; }
 .act-btn.shield { right: calc(279px + var(--safe-r)); bottom: calc(170px + var(--safe-b)); width: 68px; height: 68px; --lb: 12px;
   --c1: #7ba2e0; --c2: #2f5098; --c3: #101c3c; }
 .act-btn.search { right: calc(310px + var(--safe-r)); bottom: calc(301px + var(--safe-b)); width: 70px; height: 70px; --lb: 12px;
@@ -983,9 +985,19 @@ canvas.heat { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 12;
 
 /* 敵の頭上：名前と体力・与えたダメージの数字 */
 .tags { position: absolute; inset: 0; pointer-events: none; }
-.tag { position: absolute; transform: translate(-50%, -100%); text-align: center; font: 600 12px var(--serif); letter-spacing: .05em; text-shadow: 0 1px 2px #000, 0 0 4px #000; white-space: nowrap; }
-.tag .tbar { width: 66px; height: 5px; margin: 3px auto 0; background: rgba(0, 0, 0, .65); border: 1px solid rgba(217, 180, 95, .4); border-radius: 1px; overflow: hidden; }
-.tag .tbar i { display: block; height: 100%; background: linear-gradient(180deg, #e8735e, #a3261a); }
+/* 敵の頭上の体力の棒（2026-12-05。捕捉した相手・体力を減らした相手だけ。js/ui/hud.js の updateTags）。
+   黒鉄の枠に紅の棒。減った分は淡い金の棒が遅れて減る。捕捉している相手は金の縁と小さな菱形 */
+.tag { position: absolute; left: 0; top: 0; text-align: center; font: 600 13px var(--serif); letter-spacing: .06em; color: #f6ead0;
+  text-shadow: 0 1px 2px #000, 0 0 5px #000; white-space: nowrap; will-change: transform; }
+.tag .tname { margin-bottom: 3px; }
+.tag .tbar { position: relative; width: 92px; height: 8px; margin: 0 auto; background: rgba(8, 6, 4, .8);
+  box-shadow: 0 0 0 1px #0b0906, 0 0 0 2px rgba(217, 180, 95, .55), 0 2px 5px rgba(0, 0, 0, .6); border-radius: 1px; overflow: hidden; }
+.tag .tbar i { position: absolute; left: 0; top: 0; bottom: 0; }
+.tag .tbar .tr { background: rgba(243, 220, 154, .75); transition: width .5s ease-out .35s; }
+.tag .tbar .tf { background: linear-gradient(180deg, #f08a70, #c0362a 55%, #7a1610); }
+.tag.locked .tname { color: var(--gold-hi); }
+.tag.locked .tbar { box-shadow: 0 0 0 1px #0b0906, 0 0 0 2.5px var(--gold-hi), 0 0 8px rgba(243, 220, 154, .55); }
+.tag.locked .tname::before { content: '◆ '; font-size: 10px; color: var(--gold-hi); }
 .dmg { position: absolute; transform: translate(-50%, -50%); font: 700 22px var(--serif); color: #ffe7a6; text-shadow: 0 0 3px #000, 0 2px 3px #000; animation: dmgUp .8s ease-out forwards; }
 .dmg.guarded { color: #a9cbff; font-size: 16px; }
 @keyframes dmgUp { from { opacity: 1; margin-top: 0; transform: translate(-50%, -50%) scale(1.25); } 30% { transform: translate(-50%, -50%) scale(1); } to { opacity: 0; margin-top: -42px; transform: translate(-50%, -50%) scale(1); } }
