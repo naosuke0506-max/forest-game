@@ -11,7 +11,7 @@ import { createWater } from './world/water.js';
 import { createVillage } from './world/castle.js';
 import { createFloors } from './world/floors.js';
 import { createZones } from './world/zones.js';
-import { loadGroundCover, createGroundCover } from './world/ground-cover.js';
+import { loadGroundCover, createGroundCover, tallGrassAt } from './world/ground-cover.js';
 import { createSunGlare, createSkyOcclusion } from './render/sun-glare.js';
 import { createSkyLights } from './render/sky-lights.js';
 import { createAirParticles } from './render/air-particles.js';
@@ -203,7 +203,7 @@ async function boot() {
       leafCells.get(k).push({ x: p.x, z: p.z, r });
     }
   }
-  player.grassAt = grassAt;   // 大草原の背の高い草の高さ（m。無ければ 0）。致命攻撃のカメラが草に埋もれないように
+  player.grassAt = tallGrassAt(zones);   // 背の高い草の穂先の高さ（m。まばらなら 0。world/ground-cover.js）。致命攻撃のカメラが草に埋もれないように
   player.leafy = (x0, z0, x1, z1) => {
     const dx = x1 - x0, dz = z1 - z0, L2 = dx * dx + dz * dz || 1;
     for (let i = Math.floor((Math.min(x0, x1) - 1) / LEAF); i <= Math.floor((Math.max(x0, x1) + 1) / LEAF); i++) {
