@@ -252,7 +252,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
 
   // ---- 属性（炎・雷）と状態異常（火炎・雷痺）。利用者の指示 2026-11-18（data.js の ELEMENTS） ----
   const EF = ELEMENTS.fire, ET = ELEMENTS.thunder, EW = ELEMENTS.water, EE = ELEMENTS.earth, EWi = ELEMENTS.wind, EH = ELEMENTS.holy;
-  const AIL_KEYS = ['fire', 'thunder', 'water', 'earth', 'wind', 'holy', 'bleed'];   // bleed：出血（耕屍の鍬。属性ではない）
+  const AIL_KEYS = ['fire', 'thunder', 'water', 'earth', 'wind', 'holy', 'bleed', 'curse'];   // bleed：出血（耕屍の鍬）・curse：呪い（誦屍の呪詛）。どちらも属性ではない
   /** t が楯を前（fromX, fromZ の方）へ構えているか */
   const guardsFront = (t, fromX, fromZ) => t.guarding && !!t.shield && t.stamina > 0 && angleTo(t.yaw, fromX - t.x, fromZ - t.z) <= COMBAT.guardArc / 2;
   /**
@@ -307,6 +307,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   /** 状態異常を溜める（0〜100%）。100% で発動する */
   function afflict(t, el, amount, by) {
     if (!t.alive || !(amount > 0) || t.invuln > 0 || !ELEMENTS[el]) return;   // 必殺技の間・蘇ったばかりは溜まらない
+    if (el === 'curse' && (t.creature || t.enchant === 'holy')) return;   // 呪い：英雄だけに溜まる。光の纏の間は溜まらない（updateAilments が消す）
     const st = ailOf(t);
     // 発動している間は溜めない
     if ((el === 'fire' && t.blaze) || (el === 'thunder' && t.paralyzed > 0) || (el === 'water' && t.wet > 0) || (el === 'earth' && t.heavy > 0)
@@ -326,6 +327,22 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     else if (el === 'wind') startBroken(t, by);
     else if (el === 'holy') startDazzle(t, by);
     else if (el === 'bleed') bleedBurst(t, by);
+    else if (el === 'curse') curseDeath(t, by);
+  }
+  /**
+   * 呪い（誦屍の呪詛。2026-12-05。利用者の指示「呪いは100%に達すると即死する状態異常」「100%に達したら、体から闇の輝石が突き出てきて即死するように」）：
+   * 体から闇の輝石が突き出て（'cursed' の知らせ。render/curse-fx.js）、即死する（蘇生の加護があれば蘇る。教練の自分は倒れない）
+   */
+  function curseDeath(t, by) {
+    emit('cursed', { fighter: t, by, x: t.x, y: yOf(t), z: t.z, yaw: t.yaw });
+    lethal(t, by && by !== t ? by : null, 'curse');
+  }
+  /** 呪いを消す（治癒の奇跡・光の纏）。消したら true */
+  function cleanseCurse(t, how) {
+    if (!(t.ail?.curse > 0)) return false;
+    t.ail.curse = 0;
+    emit('curseCleansed', { fighter: t, how });
+    return true;
   }
   /**
    * 出血（耕屍の鍬。2026-12-05。利用者の指示）：100% で体力の上限の ELEMENTS.bleed.burst の割合の傷（楯・鎧・防禦力では減らない）。
@@ -422,6 +439,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   /** 毎フレーム：溜まりが減る・燃える・火炎・雷痺・地面の火 */
   function updateAilments(f, dt) {
     const st = f.ail;
+    if (st && st.curse > 0 && f.enchant === 'holy') cleanseCurse(f, 'holy');   // 光の纏：呪いが消える
     if (st) {
       for (const el of AIL_KEYS) {
         const E = ELEMENTS[el];
@@ -677,6 +695,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       f.burn = null;
       if (f.blaze) endBlaze(f, 'heal');   // 治癒は火炎も消す（溜まった炎も消える）
       if (f.ail) f.ail.fire = 0;
+      cleanseCurse(f, 'heal');   // 治癒は呪いも消す（2026-12-05）
       emit('miracle', { fighter: f, id, amount: f.stats.hp - before });
     } else if (id === 'revive') {
       f.blessing = M.life;
@@ -1023,15 +1042,17 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     interruptTech(t);
   }
   /** 二撃目：後ろへ M.blow m 吹き飛ばされ、仰向けに倒れる（blown の動き）。倒れきったら起き上がる（update の lying） */
-  function blowDown(f, t, M) {
+  function blowDown(f, t, M) { blowFrom(t, f.x, f.z, M.blow, f); }
+  /** (fromX, fromZ) から離れる向きへ dist m 吹き飛ばされ、仰向けに倒れる（耕屍の二撃目・誦屍の呪詛の衝撃波） */
+  function blowFrom(t, fromX, fromZ, dist, by) {
     if (firm(t) || t.heavy > 0) return;   // 水の衣・岩の鎧・不動（重い間）は吹き飛ばされない
     stopFor(t);
-    startReact(t, 'blown', f.x, f.z);
-    t.react.push = M.blow;
+    startReact(t, 'blown', fromX, fromZ);
+    t.react.push = dist;
     t.lying = REACT.blown.lie;
     t.lieRise = 'supine';
     t.stun = Math.max(t.stun, REACT.blown.stun);
-    emit('blown', { fighter: t, by: f });
+    emit('blown', { fighter: t, by });
   }
   /**
    * 強擊：地面に叩きつけられ、うつ伏せに突っ伏す（slam_v の動き。2026-12-05。利用者の指示「叩きつけ状態」）。
@@ -1118,17 +1139,20 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (step > 0) shove(f, fx * step, fz * step);
     }
   }
-  /** 耕屍の技（key：c1・c2・heavy・hook）。c2 は一撃目の途中なら次の段として覚え、当たった後の link 秒で移る。始めた・覚えたら true */
+  /**
+   * クリーチャーの技（key：c1・c2・c3・heavy・hook・summon・curse。CREATURES の moves）。今の段の次（move.next）は、途中なら次の段として覚え、
+   * 当たった後の link 秒で移る。始めた・覚えたら true
+   */
   function creatureMove(f, key, lunge = null) {
     if (!f.alive || f.stun > 0 || f.helpless > 0 || f.pinned > 0 || f.paralyzed > 0 || f.lying > 0) return false;
     const a = f.action;
-    if (key === 'c2' && a?.kind === 'claw' && a.key === 'c1') {
-      if (a.hit && a.t >= (a.move.link ?? 0)) return startClaw(f, 'c2');
-      a.next = 'c2';
+    if (a?.kind === 'claw' && a.move.next && key === a.move.next) {
+      if (a.hit && a.t >= (a.move.link ?? 0)) return startClaw(f, key);
+      a.next = key;
       return true;
     }
     if (a) return false;
-    if (key === 'c1' && (f._clawCombo ?? -1) >= clock) key = 'c2';   // 一撃目が終わってすぐに押した：二撃目
+    if (key === 'c1' && (f._clawCombo ?? -1) >= clock && f._clawNext) key = f._clawNext;   // 前の段が終わってすぐに押した：次の段
     return startClaw(f, key, lunge);
   }
   /**
@@ -1139,18 +1163,78 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   function creatureControl(f, input, k) {
     f.guarding = false;
     f.sprinting = false;
+    const T = CREATURES[f.creature], P = T.play || {};
     const padHeavy = !!input.heavy && !f._padHeavy;
     f._padHeavy = !!input.heavy;
-    if (k.ultPressed) { creatureMove(f, 'hook'); return; }
+    // 長押し：強攻撃（耕屍）か讀經（誦屍）
+    const hold = () => (T.moves?.heavy ? creatureMove(f, 'heavy') : T.chant ? creatureChantStart(f, T.chant) : false);
+    if (k.ultPressed && P.ult) { creatureMove(f, P.ult); return; }     // 必殺ボタン：拘束攻撃（耕屍）・呪詛（誦屍）
+    if (k.ctrlPressed && P.ctrl) { creatureMove(f, P.ctrl); return; }  // 操ボタン：召喚（誦屍）
     if (k.pressed && (!f.action || (f.action.kind === 'claw' && f.action.hit)) && tryCritical(f)) return;
-    if (padHeavy && !f.action) { creatureMove(f, 'heavy'); return; }
+    if (padHeavy && !f.action) { hold(); return; }
     if (k.pressed) f._press = { at: clock, used: false };
     const p = f._press;
-    if (k.held && p && !p.used && clock - p.at >= TECH.hold && !f.action) { p.used = true; creatureMove(f, 'heavy'); }
+    if (k.held && p && !p.used && clock - p.at >= TECH.hold && !f.action) { p.used = true; hold(); }
     if (k.released) {
-      if (p && !p.used) { const a = f.action; creatureMove(f, a?.kind === 'claw' && a.key === 'c1' ? 'c2' : 'c1'); }
+      if (p && !p.used) { const a = f.action; creatureMove(f, a?.kind === 'claw' && a.move.next ? a.move.next : 'c1'); }
       f._press = null;
     }
+  }
+  /** 誦屍の讀經を始める（AI と操作の両方）。始めたら true */
+  function creatureChantStart(f, chant) {
+    if (!f.alive || f.action || f.stun > 0 || f.helpless > 0 || f.pinned > 0 || f.paralyzed > 0 || f.lying > 0) return false;
+    f.action = { kind: 'chant', t: 0, time: chant.time, at: chant.at, clip: chant.clip };
+    f.guarding = false;
+    emit('chant', { fighter: f });
+    return true;
+  }
+
+  // ---- 誦屍の呪詛（2026-12-05。利用者の指示）：前へ闇の衝撃波。付いてくる屍に当たると、その屍からも衝撃波（連鎖） ----
+  //   waves：{ cast（1 回の呪詛。owner・hit＝当たった人・chained＝衝撃波を出した屍）, x, y, z, yaw, half（度。180 はまわり全部）, range, speed, r（今の半径）, from（出した体） }
+  const waves = [];
+  function curseWave(f) {
+    const C = CREATURES[f.creature]?.curse;
+    if (!C) return;
+    addWave({ owner: f, hit: new Set(), chained: new Set() }, f.x, yOf(f), f.z, f.yaw, C.half, C.range, C.speed, f);
+  }
+  function addWave(cast, x, y, z, yaw, half, range, speed, from) {
+    waves.push({ cast, x, y, z, yaw, half, range, speed, r: 0, from });
+    emit('curseWave', { fighter: cast.owner, from, x, y, z, yaw, half, range, speed, chain: from !== cast.owner });
+  }
+  /** 衝撃波を広げ、前のふちが届いた人に当てる。広がりきったら true */
+  function stepWave(w, dt) {
+    w.r = Math.min(w.range, w.r + w.speed * dt);
+    const owner = w.cast.owner, C = CREATURES[owner.creature]?.curse;
+    for (const t of fighters) {
+      if (!t.alive || t === owner || t === w.from || t.hidden || t.dormant) continue;
+      const dx = t.x - w.x, dz = t.z - w.z, d = Math.hypot(dx, dz);
+      if (d > w.r + COMBAT.bodyRadius) continue;
+      if (w.half < 180 && d > 0.6 && angleTo(w.yaw, dx, dz) > w.half) continue;
+      if (Math.abs(yOf(t) - w.y) > 2) continue;
+      if (t.creature) {
+        // 付いてくる屍（主がこの誦屍）：その屍からも衝撃波が出る（1 回の呪詛で 1 体 1 度）。ほかのクリーチャーには効かない（クリーチャー同士は争わない）
+        if (t.master === owner.id && C?.chain && !w.cast.chained.has(t)) {
+          w.cast.chained.add(t);
+          addWave(w.cast, t.x, yOf(t), t.z, t.yaw, 180, C.chain.range, C.chain.speed, t);
+        }
+        continue;
+      }
+      if (w.cast.hit.has(t)) continue;
+      if (sight?.blocked && sight.blocked([w.x, w.y + 1.0, w.z], [t.x, yOf(t) + 1.0, t.z])) continue;   // 家の壁などの向こうへは届かない
+      w.cast.hit.add(t);
+      curseHit(t, w, C);
+    }
+    return w.r >= w.range;
+  }
+  /** 衝撃波が人に当たった：闇の傷（楯でも半分通る）・吹き飛ばす・呪いを溜める（楯で受けたら半分。回避で避ける） */
+  function curseHit(t, w, C) {
+    const owner = w.cast.owner;
+    damage(t, C.damage, owner, { fromX: w.x, fromZ: w.z, kind: 'curse', power: 'h', physical: false });
+    const r = lastHit;
+    if (!r || r.broke) return;   // 避けた（回避・無敵）
+    if (t.alive && !r.guarded && !r.steady && !(t.lying > 0)) blowFrom(t, w.x, w.z, C.push, owner);
+    if (t.alive) afflict(t, 'curse', ELEMENTS.curse.wave * (r.guarded ? 0.5 : 1), owner);
+    emit('curseHit', { fighter: t, by: owner, guarded: r.guarded });
   }
 
   /** 近接の当たり判定：間合いと角度に入っている、ほかの全員に当たる */
@@ -1309,6 +1393,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     /** マルチ（2026-12-03）：全部の知らせを受ける（親が子へ送る。net/net-host.js）。replay：子の側で、親から届いた知らせを流す（net/net-guest.js） */
     tap(fn) { taps.push(fn); },
     replay(type, data) { (listeners[type] || []).forEach((fn) => fn(data)); },
+    /** ほかの部品の知らせを、戦いの知らせとして出す（子へも届く。game/creatures.js の召喚・崩れる。2026-12-05） */
+    notify: emit,
     // 属性の当たり・状態異常を溜める・吹き飛ばす（計算の試験と、③-2 の操の技から使う）
     afflict, elementHit, knock, criticalWound, guardBreak, armorOf,
 
@@ -1364,7 +1450,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (f.stun > 0) { f.guarding = false; if (f.action?.kind === 'draw') f.action = null; return; }
       if (f.lying > 0) { f.guarding = false; return; }   // 吹き飛ばされて倒れている（耕屍の二撃目）
       // クリーチャーを操作している（2026-12-05。教練。③ で 1 號藥）：鍬の技だけ（creatureControl）
-      if (f.creature) { creatureControl(f, input, { pressed, released, held: attackIn, ultPressed }); return; }
+      if (f.creature) { creatureControl(f, input, { pressed, released, held: attackIn, ultPressed, ctrlPressed }); return; }
       // 必殺技（利用者の指示 2026-11-25）：1 つの試合で 1 回（延長戰でもう 1 回）。攻撃・溜め・弓を引いている途中からでも出せる。
       // 隠れている間・ひるんでいる間・回避の間・致命攻撃などの間は出せない（game/ultimate.js の canUlt）。出せなければ 'ultDenied' を知らせる
       if (ultPressed) {
@@ -1560,7 +1646,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         }
         // エネルギー（クリーチャーの必殺技のゲージ。2026-12-05）：時間で溜まる（data.js の CREATURES の energy）
         const EN = f.creature && CREATURES[f.creature]?.energy;
-        if (EN && !(f.energy >= EN.max)) f.energy = Math.min(EN.max, (f.energy || 0) + dt / EN.refill);
+        if (EN && !(f.energy >= EN.max)) f.energy = Math.min(EN.max, (f.energy || 0) + dt / (EN.refill * (f.energyFast || 1)));   // energyFast：教練では早く溜まる
         // 燃えている（淨炎）：少しずつ傷が増える。水に入ると消える
         if (f.burn) {
           if (f.swimming) { f.burn = null; emit('extinguish', { fighter: f }); }
@@ -1620,9 +1706,14 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
                 shove(f, -Math.sin(rad) * step, -Math.cos(rad) * step);
               }
             }
-            if (!a.hit && a.t >= M.windup) { a.hit = true; meleeHit(f, M); }
+            if (!a.hit && a.t >= M.windup) {
+              a.hit = true;
+              if (M.summon) emit('summonCall', { fighter: f });   // 誦屍の召喚：屍を呼ぶのは game/creatures.js（director.summon）
+              else if (M.curse) curseWave(f);                       // 誦屍の呪詛：闇の衝撃波
+              else meleeHit(f, M);
+            }
             if (a.next && a.hit && a.t >= (M.link ?? T)) startClaw(f, a.next);
-            else if (a.t >= T) { if (a.key === 'c1') f._clawCombo = clock + CLAW_COMBO; f.action = null; }
+            else if (a.t >= T) { if (M.next) { f._clawCombo = clock + CLAW_COMBO; f._clawNext = M.next; } f.action = null; }
           } else if (a.kind === 'chant') {
             // 誦屍の讀經：at 秒から読み終わるまで、まわりの仲間を狂信にする（game/creatures.js が毎フレーム見る）。time 秒で終わる
             if (a.t >= a.time) { f.action = null; emit('chantEnd', { fighter: f }); }
@@ -1704,6 +1795,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       for (let i = spells.length - 1; i >= 0; i--) if (!stepSpell(spells[i], dt)) spells.splice(i, 1);
       for (let i = strikes.length - 1; i >= 0; i--) if (!stepStrike(strikes[i], dt)) strikes.splice(i, 1);
       updateFires(dt);   // 地面の火（草・木）
+      for (let i = waves.length - 1; i >= 0; i--) if (stepWave(waves[i], dt)) waves.splice(i, 1);   // 誦屍の呪詛の衝撃波
       // 光壁：時間が来たら消える（張った人が倒れても消える）
       for (const w of [...walls]) {
         w.left -= dt;
@@ -1726,12 +1818,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     /** 入れられる相手がいれば、致命攻撃・背刺を始める（クリーチャーの考えが使う）。始めたら true */
     tryCritical: (f) => tryCritical(f),
     /** 誦屍の讀經を始める（chant は data.js の CREATURES.preacher.chant）。始めたら true */
-    creatureChant(f, chant) {
-      if (!f.alive || f.action || f.stun > 0 || f.helpless > 0 || f.pinned > 0 || f.paralyzed > 0) return false;
-      f.action = { kind: 'chant', t: 0, time: chant.time, at: chant.at, clip: chant.clip };
-      emit('chant', { fighter: f });
-      return true;
-    },
+    creatureChant: (f, chant) => creatureChantStart(f, chant),
+    /** 誦屍の呪詛の衝撃波（広がっている間。見た目・試験用） */
+    waves,
     /** 武器の情報（見た目や bot が使う） */
     weaponOf: (f) => WEAPONS[f.weapon],
     /** 隠れる（家具の前で隠れる動きをしてから。誰かが入っていれば、覗いて見つけて引きずり出す）。始めたら true */

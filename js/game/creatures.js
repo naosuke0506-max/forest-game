@@ -13,11 +13,11 @@ import { initStance } from './stance.js';
 /** クリーチャーの番号の始め（英雄は 0〜） */
 export const CREATURE_ID0 = 100;
 
-/** クリーチャー 1 体の記録（眠っている＝出ていない状態） */
-export function createCreature(id, type) {
+/** クリーチャー 1 体の記録（眠っている＝出ていない状態）。slot：'summon' は誦屍が呼ぶ屍の入れ物（森には出さない） */
+export function createCreature(id, type, slot = null) {
   const T = CREATURES[type];
   const c = {
-    id, creature: type, backstab: !!T.backstab,   // 背刺を取れるか（耕屍・誦屍。game/critical.js。2026-12-05 まで入れ忘れていた）
+    id, creature: type, slot, backstab: !!T.backstab,   // 背刺を取れるか（耕屍・誦屍。game/critical.js。2026-12-05 まで入れ忘れていた）
     name: T.name, char: null, isPlayer: false, human: false, color: '#8a8070',
     x: 0, z: 0, y: null, yaw: 0, pitch: 0,
     alive: false,
@@ -37,6 +37,8 @@ export function createCreature(id, type) {
     energy: T.energy?.max ?? 0,   // エネルギー（耕屍の拘束攻撃。時間で溜まる。2026-12-05）
     lying: 0,                // 吹き飛ばされて倒れている残りの秒（耕屍の二撃目を受けた。game/combat.js）
     tilling: false,          // 畑を耕している（見た目は耕す動き。game/creature-ai.js）
+    master: null,            // 付いていく誦屍の番号（呼ばれた屍。2026-12-05）
+    bornAt: 0,               // 呼ばれた時刻（多すぎると古いものから崩れる）
   };
   initStance(c);
   return c;
@@ -44,24 +46,42 @@ export function createCreature(id, type) {
 
 /**
  * 入れ物を作り、試合に入れる（親と子で同じ番号・同じ並びになる）
+ * @param {object} match
+ * @param {object} [o]
+ * @param {boolean} [o.waves] 森に出るクリーチャーの入れ物を作るか（教練では作らない）
+ * @param {number} [o.summoners] 誦屍を操作する人の数（教練・③ の 1 號藥）。呼ぶ屍の入れ物を、その分も作る
  * @returns {object[]} 入れ物（match.creatures）
  */
-export function addCreaturePool(match) {
+export function addCreaturePool(match, { waves = true, summoners = 0 } = {}) {
   let id = CREATURE_ID0;
-  for (const type of CREATURE_TYPES) {
-    const most = Math.max(...CREATURE_WAVES.map((w) => w[type] || 0));
-    for (let i = 0; i < most; i++) {
-      const c = createCreature(id++, type);
-      match.creatures.push(c);
-      match.bodies.push(c);
+  if (waves) {
+    for (const type of CREATURE_TYPES) {
+      const most = Math.max(...CREATURE_WAVES.map((w) => w[type] || 0));
+      for (let i = 0; i < most; i++) {
+        const c = createCreature(id++, type);
+        match.creatures.push(c);
+        match.bodies.push(c);
+      }
     }
+  }
+  // 呼ぶ屍の入れ物（2026-12-05。誦屍の召喚）：呼べる誦屍 1 体につき、付いてくる数＋SUMMON_SPARE（崩れた体が消えるまでの分）。種類は呼ぶ時に決める
+  const S = CREATURES.preacher.summon;
+  const n = ((waves ? Math.max(...CREATURE_WAVES.map((w) => w.preacher || 0)) : 0) + summoners) * (S.max + SUMMON_SPARE);
+  for (let i = 0; i < n; i++) {
+    const c = createCreature(id++, S.kinds[0], 'summon');
+    match.creatures.push(c);
+    match.bodies.push(c);
   }
   return match.creatures;
 }
+/** 呼ぶ屍の入れ物の、付いてくる数より多めに作る分 */
+const SUMMON_SPARE = 2;
+/** 呼ばれた屍が地面から這い出る秒（伏せから起き上がる動き prone_up） */
+export const SUMMON_RISE = 1.6;
 
 /** 入れ物を空けて、新しい 1 体として出す（前の命の覚え・状態異常などを全部消す。入れ物そのものは同じ） */
 function wake(c, p) {
-  const fresh = createCreature(c.id, c.creature);
+  const fresh = createCreature(c.id, p.type || c.creature, c.slot);
   for (const k of Object.keys(c)) if (!(k in fresh)) delete c[k];
   Object.assign(c, fresh);
   c.alive = true; c.dormant = false;
@@ -106,8 +126,9 @@ export function fromRect(h, u, v) {
  * @param {Function} o.heightAt 地面の高さ
  * @param {Function} [o.groundAt] 床の高さ（無ければ地面）
  * @param {object} [o.sight] 視線をさえぎる物（game/sight.js）
+ * @param {object} [o.combat] 戦いの計算（誦屍の召喚の知らせ 'summonCall' を聞いて屍を呼ぶ）
  */
-export function createCreatureDirector({ match, rng, plan = null, obstacles, zones = null, insideHouse = null, heightAt, groundAt = null, sight = null }) {
+export function createCreatureDirector({ match, rng, plan = null, obstacles, zones = null, insideHouse = null, heightAt, groundAt = null, sight = null, combat = null }) {
   const pool = match.creatures;
   const listeners = {};
   const emit = (type, data) => (listeners[type] || []).forEach((fn) => fn(data));
@@ -180,10 +201,68 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
     emit('spawn', { creature: c });
   }
 
+  /** 崩れる（呼ばれた屍が多すぎる・主が倒れた）：倒れて、すぐに地面へ沈んで消える */
+  function crumble(c, why) {
+    if (!c.alive) return;
+    c.alive = false;
+    c.stats.hp = 0;
+    c.action = null;
+    c.downT = Math.max(0, R.corpse - R.sink);   // 倒れた体はすぐに沈む
+    emit('crumble', { creature: c, why });
+    combat?.notify?.('crumble', { creature: c, why });   // 見た目・音（子へも届く）
+  }
+
+  /**
+   * 誦屍の召喚（2026-12-05。利用者の指示「1ゲージを消費してランダムに農民を召喚する（永遠に追従する）」「耕屍以外にも斧屍も召喚できる」）：
+   * 耕屍か斧屍を 1 体、誦屍の前の地面から這い出させる。付いてくるのは summon.max 体まで（多いと古いものから崩れる）。呼んだ屍を返す（呼べなければ null）
+   */
+  function summon(f) {
+    const S = CREATURES[f.creature]?.summon;
+    if (!S || !f.alive) return null;
+    const mine = pool.filter((c) => c.alive && c.master === f.id).sort((a, b) => a.bornAt - b.bornAt);
+    while (mine.length >= S.max) crumble(mine.shift(), 'many');
+    const slot = pool.find((c) => c.slot === 'summon' && c.dormant);
+    if (!slot) return null;
+    const type = pick(S.kinds);
+    // 前（見ている向き）の S.dist m。ふさがっていれば少しずつ横へずらす。どこもだめなら足もと
+    const fy = f.yaw * Math.PI / 180;
+    let spot = null;
+    for (const da of [0, 35, -35, 70, -70, 110, -110, 180]) {
+      const a = fy + da * Math.PI / 180, x = f.x - Math.sin(a) * S.dist, z = f.z - Math.cos(a) * S.dist;
+      if (Math.hypot(x, z) > match.areaRadius - 2 || !obstacles.isFree(x, z, 0.6, true)) continue;
+      if (zones?.wet && zones.wet(x, z) > 0.05) continue;
+      spot = { x, z };
+      break;
+    }
+    spot ||= { x: f.x, z: f.z };
+    const y = groundAt ? groundAt(spot.x, spot.z, f.y ?? null) : heightAt(spot.x, spot.z);
+    wake(slot, { ...spot, y, yaw: f.yaw, type });
+    slot.home = null;
+    slot.master = f.id;
+    slot.bornAt = clock;
+    slot.mood = 'follow';
+    slot.action = { kind: 'getup', t: 0, rise: 'prone', time: SUMMON_RISE, summoned: true };   // 地面から這い出る（伏せから起き上がる動き）
+    slot.snapPose = true;
+    emit('spawn', { creature: slot });
+    emit('summoned', { creature: slot, by: f });
+    combat?.notify?.('summoned', { creature: slot, by: f, x: slot.x, y: slot.y, z: slot.z });   // 地面が割れる見た目・音（子へも届く）
+    return slot;
+  }
+
+  // 誦屍の召喚の動きが呼ぶ時刻に来た（game/combat.js）：呼ぶ。入れ物が空いていなければ、使った氣力を返す
+  combat?.on('summonCall', ({ fighter }) => {
+    if (summon(fighter)) return;
+    const M = CREATURES[fighter.creature]?.moves?.summon, E = CREATURES[fighter.creature]?.energy;
+    if (M && E) fighter.energy = Math.min(E.max, (fighter.energy || 0) + M.energy);
+    emit('summonFail', { fighter });
+    combat?.notify?.('summonFail', { fighter });
+  });
+
   return {
     pool,
     on(type, fn) { (listeners[type] ||= []).push(fn); },
     get clock() { return clock; },
+    summon,
     /** 毎フレーム（親か、一人の試合）。時間が止まっている間は呼ばない */
     update(dt) {
       clock += dt;
@@ -193,26 +272,37 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
         c.downT += dt;
         if (c.downT >= R.corpse) { c.dormant = true; c.readyAt = clock + R.respawn; emit('gone', { creature: c }); }
       }
-      // 狂信（誦屍の讀經）：読んでいる間（at 秒から）、まわりの仲間に配る。残りは少しずつ減る
-      for (const c of pool) if (c.alive && c.zeal > 0) c.zeal = Math.max(0, c.zeal - dt);
-      for (const p of pool) {
+      // 呼ばれた屍：主（誦屍）が倒れた・消えたら崩れる
+      for (const c of pool) {
+        if (!c.alive || c.master == null) continue;
+        const m = match.bodies.find((b) => b.id === c.master);
+        if (!m || !m.alive) crumble(c, 'master');
+      }
+      // 狂信（誦屍の讀經）：読んでいる間（at 秒から）、まわりの仲間と読んでいる本人に配る。残りは少しずつ減る。
+      //   誦屍を操作している人（教練。③ の 1 號藥）も読める（match.bodies の中のクリーチャー全部）
+      const kin = match.bodies.filter((b) => b.creature && b.alive);
+      for (const c of kin) if (c.zeal > 0) c.zeal = Math.max(0, c.zeal - dt);
+      for (const p of kin) {
         const a = p.action;
-        if (!p.alive || a?.kind !== 'chant' || a.t < a.at) continue;
+        if (a?.kind !== 'chant' || a.t < a.at) continue;
         const C = CREATURES[p.creature].chant;
-        for (const c of pool) {
-          if (c === p || !c.alive || Math.hypot(c.x - p.x, c.z - p.z) > C.radius) continue;
+        for (const c of kin) {
+          if (Math.hypot(c.x - p.x, c.z - p.z) > C.radius) continue;
           if (!(c.zeal > 0)) emit('zeal', { creature: c, by: p });
-          c.zeal = Math.max(c.zeal, C.zeal);
+          c.zeal = Math.max(c.zeal || 0, C.zeal);
         }
       }
-      for (const c of pool) if (c.alive) c.stats.attack = c.zeal > 0 ? R.zealAttack : 1;
+      for (const c of kin) {
+        if (c.slot !== undefined) c.stats.attack = c.zeal > 0 ? R.zealAttack : 1;   // 入れ物のクリーチャー
+        else c.stats.attack = (c._attack0 ??= c.stats.attack) * (c.zeal > 0 ? R.zealAttack : 1);   // 魔物を操作している人（英雄の記録。もとの強さに掛ける）
+      }
       // 出す：刻ごとの数に足りない種類を、gap 秒に 1 組ずつ
       if (match.state !== 'running') return;
       if ((gapT -= dt) > 0) return;
       gapT = R.gap;
       const wave = CREATURE_WAVES[Math.min(match.phase, CREATURE_WAVES.length - 1)];
       for (const type of CREATURE_TYPES) {
-        const mine = pool.filter((c) => c.creature === type);
+        const mine = pool.filter((c) => c.creature === type && !c.slot);   // 呼ぶ屍の入れ物は数えない
         const need = (wave[type] || 0) - mine.filter((c) => !c.dormant).length;
         if (need <= 0) continue;
         const ready = mine.filter((c) => c.dormant && c.readyAt <= clock);

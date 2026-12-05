@@ -274,9 +274,30 @@ export const LESSONS = {
       { text: '鍬を当て続けて、相手の出血を 100% にする（体力の上限の 4 分の 1 を奪い、血の跡が残る）', done: (S) => S.bleeds >= 1 },
     ],
   },
+  // 誦屍を操作する（2026-12-05。利用者の指示）：大廳の教練で「魔物」→ 誦屍。案山子は 3 人：すぐ前（連擊）・少し先の左右（呪詛の衝撃波）。
+  //   教練では氣力が 5 倍の速さで溜まる（energyFast。呪詛を何度も試せるように。試合では 1 つに 15 秒）
+  preacher: {
+    name: '誦屍', creature: 'preacher', desc: '誦屍を操作する。本の連擊・讀經・屍の召喚・闇の呪詛（連鎖・呪いで即死）を覚える（誦屍は遅く、走れない）',
+    bots: [{ char: 'sword', role: 'dummy' }, { char: 'blunt', role: 'dummy' }, { char: 'shield', role: 'dummy' }],
+    setup({ me, bots }) {
+      me.energyFast = 0.2;
+      place(bots[0], me, 2.1, 0);
+      place(bots[1], me, 6.5, -14);   // 左の先
+      place(bots[2], me, 7.0, 16);    // 右の先
+    },
+    steps: [
+      { text: '移動スティック（PC は W A S D）で 3 m 歩く（走れない）', done: (S) => S.moved >= 3 },
+      { text: '前の案山子に、攻擊ボタンを続けて 3 回押す（PC は J）。3 回目で押し返す', done: (S) => S.pushes >= 1 },
+      { text: '攻擊ボタンを長押しして讀經（PC は J を長押し）。自分とまわりの屍が狂信になる', done: (S) => S.zealous },
+      { text: '召喚ボタン（PC は B）で屍を呼ぶ（氣力 1 つ）。ずっと付いてくる', done: (S) => S.summons >= 1 },
+      { text: '氣力が 2 つ満ちたら、先の案山子を向いて呪詛ボタン（PC は G）。闇の衝撃波で呪いを溜める', done: (S) => S.curseHits >= 1 },
+      { text: '付いてくる屍を衝撃波に入れると、屍からも衝撃波が出る（連鎖）', done: (S) => S.chains >= 1 },
+      { text: '呪いを 100% にする（体から闇の輝石が突き出て、即死する）', done: (S) => S.cursedKills >= 1 },
+    ],
+  },
 };
 /** 大廳に並べる順（creature の教練は、大廳で「魔物」を選んだ時だけ出る） */
-export const LESSON_ORDER = ['basic', 'fatal', 'backstab', 'search', 'searchBed', 'ambush', 'cover', 'ult', 'control', 'shield', 'miracle', 'miracleStrike', 'farmer'];
+export const LESSON_ORDER = ['basic', 'fatal', 'backstab', 'search', 'searchBed', 'ambush', 'cover', 'ult', 'control', 'shield', 'miracle', 'miracleStrike', 'farmer', 'preacher'];
 
 /** 相手を、自分の向きから右へ ang 度の向きに d m、さらに右へ side m ずらして置き、こちらを向かせる */
 function place(f, me, d, ang = 0, side = 0) {
@@ -356,7 +377,8 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
   const S = { moved: 0, turned: 0, sprinted: false, hits: 0, dodges: 0, inside: false, searched: 0, kills: 0, covered: false, hid: false,
     fatals: 0, backstabs: 0, guardBreaks: 0, backReady: false, guarded: 0, ult: false, ultHits: 0, shieldHits: 0, controls: 0, holyMarks: 0,
     miracles: {}, ignited: 0, strikeHits: { pillar: 0, fireball: 0, thunder: 0 },
-    blown: 0, slammed: 0, hooked: 0, bleeds: 0 };   // 耕屍の教練：吹き飛ばした・叩きつけた・引き倒した・出血させた
+    blown: 0, slammed: 0, hooked: 0, bleeds: 0,     // 耕屍の教練：吹き飛ばした・叩きつけた・引き倒した・出血させた
+    pushes: 0, zealous: false, summons: 0, curseHits: 0, chains: 0, cursedKills: 0 };   // 誦屍の教練：押し返した・狂信になった・呼んだ・呪詛が当たった・連鎖させた・呪い殺した
   const ultHit = new Set();
   let lastX = me.x, lastZ = me.z, lastYaw = me.yaw;
   combat.on('hit', ({ attacker, target, amount, guarded, kind }) => {
@@ -380,6 +402,11 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
   combat.on('slammed', ({ by }) => { if (by === me) S.slammed++; });          // 強擊で地面に叩きつけた
   combat.on('hookedDown', ({ by }) => { if (by === me) S.hooked++; });        // 拘束攻撃で引き倒した
   combat.on('bleed', ({ by }) => { if (by === me) S.bleeds++; });             // 出血させた
+  combat.on('hit', ({ attacker, target }) => { if (attacker === me && target !== me && me.action?.kind === 'claw' && me.action.key === 'c3') S.pushes++; });   // 誦屍の三撃目
+  combat.on('summoned', ({ by }) => { if (by === me) S.summons++; });            // 屍を呼んだ
+  combat.on('curseHit', ({ by }) => { if (by === me) S.curseHits++; });          // 呪詛が当たった
+  combat.on('curseWave', ({ fighter, chain }) => { if (fighter === me && chain) S.chains++; });   // 付いてくる屍から連鎖した
+  combat.on('cursed', ({ by }) => { if (by === me) S.cursedKills++; });          // 呪い殺した
   cover.on('enter', ({ fighter }) => { if (fighter === me) S.covered = true; });
   match.on('eliminated', ({ victim, killer }) => { if (killer === me && victim !== me) S.kills++; });
   // 致命の一撃・背刺を決めた（倒しきったときは 'lethal' だけが来る）
@@ -399,6 +426,7 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
       if (me.sprinting) S.sprinted = true;
       if (insideHouse && insideHouse(me.x, me.z)) S.inside = true;
       if (me.hidden) S.hid = true;
+      if (me.zeal > 0) S.zealous = true;   // 讀經で狂信になった（誦屍）
       if (!S.backReady && combat.criticalTarget?.(me)?.type === 'back') S.backReady = true;   // 背後を取った（攻擊ボタンが「背刺」）
       // 教練では自分は倒れない：体力が 3 割を切ったら戻す
       if (me.alive && me.stats.hp < me.stats.maxHp * 0.3) me.stats.hp = me.stats.maxHp;

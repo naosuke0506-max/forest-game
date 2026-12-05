@@ -258,7 +258,7 @@
     氣力は `CREATURES` の `energy`（時間で溜まる）。英雄の記録を魔物に替えるのは `creatures.js` の `becomeCreature`（`loadout.creature` → `main.js` → `startPracticeMatch`）。
     魔物の画面は `match-session.js` の `beast`（下の氣力の棒 `#energy`・拘束ボタン `showHook`・英雄のボタンを隠す・いつも三人称 `forceThird`・拘束の踏み込みを操作側へ写す `clawLunge`）、血の跡は `js/render/blood.js`（描画命令 1 つ）。
     大廳の教練の「英雄」「魔物」の札は `lobby.js` の `renderSide`（魔物の時は `LESSONS` の `creature` の教練だけ。大廳に魔物の模型を立てるのは `hall.js` の `show`）。
-    AI の耕屍は畑を耕す（`creature-ai.js` の tilling・fm_till）。**操作できる魔物を足すときは** `CREATURES` に `play`・`moves`・`energy`、`creatureControl`、その魔物の教練、`icons.js` の絵を足す。
+    AI の耕屍は畑を耕す（`creature-ai.js` の tilling・fm_till）。**操作できる魔物を足すときは** `CREATURES` に `play`（必殺・操ボタンの技は `play.ult`・`play.ctrl`）・`moves`・`energy`、`creatureControl`、その魔物の教練、`icons.js` の絵、ボタンの色（`match-session.js` の `BEAST_COLORS`）を足す。
     確かめは作業用の場所の `farmertest.mjs`（計算だけ 60 項目）と `farmtut.js`（本物のページで教練「耕屍」を最後まで）。今はクリーチャー同士は当たらず、AI は操作する耕屍を狙わない（③ で決める）
   - **耕屍の直しと致命攻撃のカメラ**（2026-12-05。利用者の指示。2 回に分けた 1 回目。`docs/DESIGN.md` の「耕屍の直しと致命攻撃のカメラ」）：連擊は踏み込む（`CREATURES.farmer.moves` の `steps`＝[始め, 終わり, m]。
     体を運ぶのは `combat.js` の `clawSteps`。前の人の手前 1.1 m で止まる。動きの足は同じ速さで後ろへ流す＝`farmer_moves.py` の `plant`）。強擊は叩きつけ（英雄の slam_v → うつ伏せから起きる。`REACT.slam_v`・`slamDown`・
@@ -266,6 +266,12 @@
     致命攻撃・背刺のカメラは `js/render/crit-show.js`（自分が入れる・受ける時。2 人を横から・黒い帯・字・一撃の閃光。置き場所は壁・岩のほか、手前の茂み・若木＝`main.js` の `player.leafy` と背の高い草＝`player.grassAt` も避ける）。その間は入れる人も受ける人も無敵（`combat.js` の `critGuard`。
     入れている本人の一撃だけ通す＝`criticalWound`・`lethal`）。英雄の動きを足したら 6 人とも作り直し、前の模型と `animdiff.mjs` で比べる（作業用の場所の `before_slam/`）。
     耕屍の動きの姿は `clipsheet.py` に `TOOL=鍬の GLB`・`STEPS=` を付けて撮る。② 誦屍・鎖童を操作できるようにして教練を足すのは、利用者が技の案を見て足してから
+  - **誦屍を操作できる**（2026-12-05。利用者の指示。技の一覧は Claude の案を利用者が「この案で」。`docs/DESIGN.md` の「誦屍」）：連擊 3 段（`moves` の c1 → c2 → c3。段のつながりは `next`）・讀經（長押し）・
+    召喚（操ボタン・氣力 1）・呪詛（必殺ボタン・氣力 2）・致命。魔物の必殺・操ボタンが出す技は `CREATURES` の `play.ult`・`play.ctrl`（耕屍は ult＝hook）。
+    呼んだ屍は `c.master`（主の番号）・`mood: 'follow'` で付いてくる（`creature-ai.js` の follow。3 体まで・主が倒れると崩れる＝`creatures.js` の `crumble`）。召喚の入れ物は `addCreaturePool` の `summoners`（`slot: 'summon'`。種類は呼んだ時に決め、`syncCreatures` が見た目を作り直す）。
+    呪い（`ELEMENTS.curse`。英雄だけ・100% で `curseDeath` → 即死）と衝撃波（`combat.js` の `waves`・`curseWave`・連鎖）。見た目は `js/render/curse-fx.js`（本のページは `view.tool(socket)`、闇の輝石は `view.mount(骨, 物)`）。
+    **試合の計算の外（`creatures.js` など）で起きた出来事を子へ届けるときは `combat.notify(名前, 中身)`**。教練で氣力を速く溜めるのは `f.energyFast`。
+    確かめは作業用の場所の `preachertest.mjs`（計算だけ 45 項目）と `prtut.js`（本物のページで教練「誦屍」を最後まで）。動きは `tools/characters/preacher_moves.py`
 - **歩きの動き**（2026-11-16。`js/render/character-view.js`）：脚の動きは進む向きで選ぶ（`legs`：歩き・走り・後ろ歩き・横歩き strafe_r/l）。
   斜めは腰から下をひねる（`twistLegs`）。楯を構える・弓を引く・横歩きの間は、上半身の層（背骨から上だけを上書き。`setUpper`）で、
   上半身と脚を別々に動かす。全身の動きを足すときは、歩きながらする物かどうかを考えて、上半身の層に入れるかを決める。

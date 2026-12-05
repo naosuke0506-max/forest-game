@@ -295,6 +295,61 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
       noiseHit(d, { t: 0.18, dur: 0.35, type: 'bandpass', freq: 520, freqEnd: 300, q: 4, attack: 0.04, gain: 0.18 });            // したたる
       voice(f, 'v_hurt', 1, { t: 0.04 });
     },
+    /**
+     * 誦屍の技（2026-12-05）。curseCharge：呪詛の溜め（頁がだんだん速く捲れる紙の音・低くうなる闇・ささやき）。dur は放つまでの秒。
+     * curseWave：闇の衝撃波（低い響き・風・濁った金属の残響。連鎖の波は小さく）。curseHit：呪いを受けた（鈍い闇の音）。
+     * cursed：呪死（闇の輝石が突き出る：ガラスが割れて伸びる高い音・低い響き）。summoned：地面が割れ、屍が這い出る（土の音・うめき）。crumble：屍が崩れる（崩れる土）
+     */
+    curseCharge(f, dur = 1.35) {
+      const d = at(f, 1, { ref: 4, max: 45 });
+      if (!d) return;
+      let t = 0, i = 0;
+      while (t < dur) {   // 頁を捲る音：初めはぱらぱら、放つ前は 1 秒に 30 枚
+        const k = t / dur;
+        noiseHit(d, { t, dur: 0.035, type: 'highpass', freq: 2800 * jitter(0.2), q: 0.7, attack: 0.002, gain: 0.05 + 0.06 * k });
+        t += 0.09 - 0.06 * k + R() * 0.01; i++;
+      }
+      toneHit(d, { dur: dur + 0.2, f0: 48, f1: 86, type: 'sawtooth', attack: dur * 0.6, gain: 0.07 });   // 低くうなる闇
+      noiseHit(d, { dur: dur + 0.1, type: 'bandpass', freq: 700, freqEnd: 1400, q: 6, attack: dur * 0.7, gain: 0.16 });   // ささやき（息のような細い音）
+      voice(f, 'v_effort', 0.55, { t: dur - 0.1 });
+    },
+    curseWave(f, chain = false) {
+      const d = at(f, chain ? 0.7 : 1.1, { ref: 5, max: 60 });
+      if (!d) return;
+      toneHit(d, { dur: 1.0, f0: chain ? 120 : 92, f1: 36, type: 'sine', attack: 0.01, gain: 0.55 });
+      noiseHit(d, { dur: 0.9, type: 'lowpass', freq: 1400, freqEnd: 180, q: 0.8, attack: 0.01, gain: 0.55 });
+      noiseHit(d, { t: 0.05, dur: 0.6, type: 'bandpass', freq: 420, freqEnd: 900, q: 3, attack: 0.08, gain: 0.2 });
+      metal(d, { base: chain ? 240 : 170, ratios: [1, 1.41, 2.13, 2.9], dur: 1.3, gain: 0.08, decay: 0.7 });
+    },
+    curseHit(f) {
+      const d = at(f, 1);
+      if (!d) return;
+      noiseHit(d, { dur: 0.4, type: 'bandpass', freq: 520, freqEnd: 240, q: 2.5, attack: 0.01, gain: 0.35 });
+      toneHit(d, { dur: 0.5, f0: 150, f1: 60, type: 'triangle', gain: 0.22 });
+    },
+    cursed(f) {
+      const d = at(f, 1.2, { ref: 5, max: 60 });
+      if (!d) return;
+      metal(d, { base: 1350 * jitter(0.05), ratios: [1, 1.48, 2.21, 3.07, 4.4], dur: 1.6, gain: 0.22, decay: 0.8 });   // 輝石が伸びる
+      noiseHit(d, { dur: 0.25, type: 'highpass', freq: 3800, q: 0.6, attack: 0.002, gain: 0.35 });                       // 割れる
+      noiseHit(d, { t: 0.06, dur: 0.18, type: 'highpass', freq: 5200, q: 0.6, attack: 0.002, gain: 0.2 });
+      toneHit(d, { dur: 1.1, f0: 70, f1: 30, type: 'sine', gain: 0.5 });
+      playSample(d, 'hit_flesh', { rate: 0.55, gain: 0.8 });
+    },
+    summoned(c) {
+      const d = at(c, 1, { ref: 4, max: 40 });
+      if (!d) return;
+      noiseHit(d, { dur: 0.9, type: 'lowpass', freq: 600, freqEnd: 120, q: 1, attack: 0.02, gain: 0.5 });   // 地面が割れる
+      playSample(d, 'body_fall', { t: 0.05, rate: 0.6, gain: 0.7 });
+      toneHit(d, { dur: 0.8, f0: 66, f1: 40, type: 'sine', gain: 0.35 });
+      voice(c, 'v_hurt', 0.7, { t: 0.7 });   // 這い出る屍のうめき
+    },
+    crumble(c) {
+      const d = at(c, 0.8, { ref: 3, max: 30 });
+      if (!d) return;
+      noiseHit(d, { dur: 1.1, type: 'lowpass', freq: 900, freqEnd: 200, q: 0.7, attack: 0.05, gain: 0.35 });
+      playSample(d, 'body_fall', { t: 0.1, rate: 1.25, gain: 0.45 });
+    },
     hookedDown(f) {
       const d = at(f, 1);
       if (!d) return;
@@ -910,6 +965,13 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
   combat.on('blown', ({ fighter }) => sfx.blown(fighter));
   combat.on('slammed', ({ fighter }) => sfx.slammed(fighter));
   combat.on('energyShort', ({ fighter }) => { if (fighter === me) sfx.energyShort(fighter); });
+  // 誦屍の技（2026-12-05）：呪詛の溜め・衝撃波・呪い・呪死・召喚・崩れる
+  combat.on('clawMove', ({ fighter, key }) => { if (key === 'curse') sfx.curseCharge(fighter, CREATURES[fighter.creature]?.moves?.curse?.windup ?? 1.35); });
+  combat.on('curseWave', ({ from, fighter, chain }) => sfx.curseWave(from || fighter, chain));
+  combat.on('curseHit', ({ fighter }) => sfx.curseHit(fighter));
+  combat.on('cursed', ({ fighter }) => sfx.cursed(fighter));
+  combat.on('summoned', ({ creature }) => sfx.summoned(creature));
+  combat.on('crumble', ({ creature }) => sfx.crumble(creature));
   combat.on('shieldSkill', ({ fighter }) => sfx.shieldSwing(fighter));
   combat.on('shieldStrike', ({ fighter, skill, hits }) => { if (hits) sfx.shieldHit(fighter, !!skill.push); });
   combat.on('fire', ({ fighter }) => sfx.bowRelease(fighter));

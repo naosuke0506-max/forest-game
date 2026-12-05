@@ -77,6 +77,36 @@
    "duration": 1.4667,
    "loop": false,
    "speed": 0
+  },
+  "pr_c1": {
+   "duration": 0.8,
+   "loop": false,
+   "speed": 0
+  },
+  "pr_c2": {
+   "duration": 0.8667,
+   "loop": false,
+   "speed": 0
+  },
+  "pr_c3": {
+   "duration": 1.1,
+   "loop": false,
+   "speed": 0
+  },
+  "pr_summon": {
+   "duration": 1.8,
+   "loop": false,
+   "speed": 0
+  },
+  "pr_curse": {
+   "duration": 2.4,
+   "loop": false,
+   "speed": 0
+  },
+  "pr_crit": {
+   "duration": 1.8,
+   "loop": false,
+   "speed": 0
   }
  }
 }

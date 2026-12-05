@@ -675,6 +675,7 @@ small.sub { display: block; margin: 4px 0 0; font-size: 12px; font-weight: 400; 
   max-width: min(340px, 36vw); }
 .buffs[hidden] { display: none; }
 .buffs .bf.gauge.bleed i { background: #d0283a; }
+.buffs .bf.gauge.curse i { background: #7a3cc8; }   /* 呪い（誦屍の呪詛。100% で即死） */
 .buffs .bf.bleed { border-color: rgba(220, 50, 60, .75); color: #ffd6d6; }
 /* 魔物の氣力（2026-12-05）：下の真ん中。黒鉄の板に古い金の縁。溜まる間は暗い赤紫、満ちると明るく脈打つ（技を出せる） */
 .energy { position: absolute; left: 50%; bottom: calc(16px + var(--safe-b, 0px)); transform: translateX(-50%); pointer-events: none;

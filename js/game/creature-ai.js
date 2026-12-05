@@ -6,7 +6,9 @@
 //     耕屍：ふだんは畑を耕している（畑に出た耕屍。立ち止まると耕す動き）。見つけるとノロノロ（走れない）寄って、
 //       一撃目 → 二撃目、楯を構えた相手には強攻撃（楯で受けるとスタミナを大きく削られる）。エネルギーが溜まっていれば、
 //       少し離れた所から拘束攻撃で踏み込む。無防備な相手が正面にいれば、致命攻撃（2026-12-05。利用者の指示「共通」の 2 回目）
-//     誦屍：近寄らず、相手から keep の間合いを保って讀經（まわりの仲間が狂信になる）。近づかれると本で打って押し返し、下がる
+//     誦屍：近寄らず、相手から keep の間合いを保って讀經（まわりの仲間が狂信になる）。近づかれると本で 3 回打って押し返し、下がる。
+//       氣力で屍を呼び（召喚）、氣力が満ちて相手が前の間合いにいれば呪詛（2026-12-05。利用者の指示で誦屍に氣力 2 つ）
+//     呼ばれた屍（耕屍・斧屍。c.master＝主の誦屍の番号）：主のまわりを付いて歩き（遅れると速く歩く）、主から leash m の内の英雄を狙う
 //     鎖童：小さく静かに寄り（ただし鎖の音は遠くまで聞こえる）、from の間合いから跳びかかって、鎖の重りを振り回す（まわり全部に当たる）
 //   考えるのは 1 秒に CREATURE_RULES.mindHz 回。英雄の誰からも doze m より遠いと、考えるのを間引き、立ち止まる
 import { CREATURES, CREATURE_RULES as R } from './data.js';
@@ -44,14 +46,23 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
     });
   }
 
+  /** 呼ばれた屍の主（誦屍）。主がいなければ null */
+  function masterOf(c) {
+    if (c.master == null) return null;
+    for (const b of match.bodies) if (b.id === c.master) return b.alive ? b : null;
+    return null;
+  }
+
   /** 目と耳 */
-  function perceive(c, m, T) {
+  function perceive(c, m, T, master = null) {
     let best = null, bd = Infinity, near = Infinity;
+    const leash = master ? CREATURES[master.creature].summon.leash : Infinity;
     for (const h of match.fighters) {
       if (!h.alive || h.creature) continue;   // クリーチャーになった英雄（教練の耕屍・③ の 1 號藥）は、仲間として狙わない
       const d = Math.hypot(h.x - c.x, h.z - c.z);
       near = Math.min(near, d);
       if (h.hidden || d > T.sight || d >= bd) continue;
+      if (master && Math.hypot(h.x - master.x, h.z - master.z) > leash) continue;   // 呼ばれた屍：主から遠い英雄は狙わない
       if (senses ? senses.canSee(c, h) : true) { bd = d; best = h; }
     }
     m.far = near > R.doze;
@@ -65,7 +76,7 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       return;
     }
     m.seen = false;
-    if (!senses) return;
+    if (!senses || master) return;   // 呼ばれた屍は、音の方へは行かない（主に付いていく）
     for (const n of senses.hear(c, match.fighters)) {
       if (n.f.creature || !n.f.alive) continue;
       // 聞こえた：その所へ行く（追っている相手を見失った後なら、新しい音の方へ）
@@ -80,7 +91,9 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
 
   /** 考える（1 秒に mindHz 回） */
   function decide(c, m, T, dt) {
-    perceive(c, m, T);
+    const master = masterOf(c);
+    perceive(c, m, T, master);
+    if (master) m.far = false;   // 呼ばれた屍は、いつも考える（主のそばにいる）
     const t = m.target;
     if (t && (!t.alive || t.hidden)) { m.target = null; m.seen = false; m.trackT = 0; }   // 倒れた・隠れた：最後に分かった所を探して諦める
     if (c.mood === 'chase' && !m.seen) {
@@ -92,6 +105,12 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       if (m.give <= 0 || !m.last) { c.mood = 'return'; m.target = null; }
     }
     if (c.mood === 'return' && c.home && Math.hypot(c.home.x - c.x, c.home.z - c.z) < 2) { c.mood = 'idle'; m.goal = null; m.pause = between(1, 4); }
+    // 呼ばれた屍：諦めたら主のところへ。追っている相手が主から離れすぎたら諦める
+    if (master) {
+      const S = CREATURES[master.creature].summon;
+      if (c.mood === 'chase' && m.target && Math.hypot(m.target.x - master.x, m.target.z - master.z) > S.leash + 4) { m.target = null; m.seen = false; c.mood = 'follow'; }
+      if (c.mood === 'return' || c.mood === 'idle') c.mood = 'follow';
+    }
     c.prey = c.mood === 'chase' ? m.target : null;
   }
 
@@ -108,9 +127,21 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
   function fight(c, m, T, t, d, facing) {
     const A = T.attack;
     if (c.creature === 'preacher') {
-      if (d < A.reach + 0.3) {   // 近づかれた：本で打って押し返す（もうすぐ打てるなら、下がらずに構える）
-        if (m.cool <= 0 && facing < 40) { if (combat.creatureAttack(c, A)) m.cool = A.cool + A.windup + A.recovery; return true; }
+      const AI = T.ai, M = T.moves, en = c.energy || 0;
+      if (m.cool <= 0 && facing < 30 && t.helpless > 0 && d < 2.6 && combat.tryCritical(c)) { m.cool = AI.cool; return true; }
+      // 呪詛：氣力が満ちていて、相手が前の間合いにいる
+      const [c0, c1] = AI.curseFrom;
+      if (m.cool <= 0 && m.seen && en >= M.curse.energy - 1e-6 && d >= c0 && d <= c1 && facing < 15) {
+        if (combat.creatureMove(c, 'curse')) { m.cool = AI.cool + M.curse.time; return true; }
+      }
+      if (d < M.c1.reach + 0.3) {   // 近づかれた：本で 3 回打って押し返す（もうすぐ打てるなら、下がらずに構える）
+        if (m.cool <= 0 && facing < 40) { if (combat.creatureMove(c, 'c1')) { m.combo = true; m.cool = AI.cool + M.c1.time + M.c2.time + M.c3.time; } return true; }
         if (m.cool < 0.8) return true;
+      }
+      // 召喚（近づかれていない時）：付いてくる屍がいない（氣力 1 つ）か、氣力が満ちていて相手が遠い
+      const followers = match.creatures.filter((x) => x.alive && x.master === c.id).length;
+      if (m.cool <= 0 && m.seen && d >= M.c1.reach + 0.3 && d < AI.summonAt && followers < T.summon.max && en >= M.summon.energy - 1e-6 && (followers === 0 || (en >= M.curse.energy - 1e-6 && d > c1))) {
+        if (combat.creatureMove(c, 'summon')) { m.cool = AI.cool + M.summon.time; return true; }
       }
       if (d < T.keep[0]) { m.input.yaw = yawTo(c, t.x, t.z); m.input.forward = -0.8; return false; }   // 下がる（相手の方を向いたまま、後ろへ）
       if (d > T.keep[1] || !m.seen) return null;   // 遠い・見えない：寄る
@@ -156,6 +187,29 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
     return null;
   }
 
+  /**
+   * 呼ばれた屍が主に付いていく：主の後ろ（何体目かで左右へずらす）の follow m あたりへ歩く。遠いと catchUp 倍まで速く歩き、
+   * warp m より離れた（梯子・天坑などで置いていかれた）ら、主の後ろへ移る。着いたら主と同じ向きで待つ。返り値：歩く速さの倍率
+   */
+  function follow(c, m, master, dt) {
+    const S = CREATURES[master.creature].summon;
+    const mine = match.creatures.filter((x) => x.alive && x.master === master.id).sort((a, b) => a.bornAt - b.bornAt);
+    const i = Math.max(0, mine.indexOf(c)), side = i === 0 ? 0 : (i % 2 ? 1 : -1) * Math.ceil(i / 2);
+    const back = (S.follow[0] + S.follow[1]) / 2, a = (master.yaw + 180 + side * 40) * DEG;
+    const gx = master.x - Math.sin(a) * back, gz = master.z - Math.cos(a) * back;
+    const dm = Math.hypot(master.x - c.x, master.z - c.z);
+    if (dm > S.warp) {   // 置いていかれた：主の後ろへ移る
+      c.x = gx; c.z = gz; c.y = master.y; c.yaw = master.yaw;
+      if (world.obstacles) world.obstacles.resolve?.(c, 0.4);
+      return 0;
+    }
+    const dg = Math.hypot(gx - c.x, gz - c.z);
+    if (dg < 0.7 && dm >= S.follow[0] * 0.8) { m.input.yaw = master.yaw; return 0; }   // 着いた：主と同じ向きで待つ
+    if (dm < S.follow[0] * 0.8 && dg < 1.5) { m.input.yaw = yawTo(c, master.x, master.z); return 0; }   // 主に近すぎる：止まる
+    steer(c, m, gx, gz);
+    return Math.min(S.catchUp, Math.max(0.7, dg / 2.5));   // 遠いほど速く歩く
+  }
+
   /** 1 体分、毎フレーム */
   function step(c, dt) {
     const T = CREATURES[c.creature], m = mindOf(c);
@@ -168,16 +222,21 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
     const busy = !!c.action || c.stun > 0 || c.pinned > 0 || c.helpless > 0 || c.paralyzed > 0 || c.lying > 0;
     c.tilling = false;
     if (SCRIPTED.has(c.action?.kind)) return 0;
-    // 耕屍の一撃目が当たる時刻を過ぎた：まだ相手が近ければ、二撃目を続ける（当たって相手がひるんでいれば、つながる）
-    if (m.combo && c.action?.kind === 'claw' && c.action.key === 'c1' && c.action.hit) {
-      m.combo = false;
-      const t = m.target;
-      if (t && t.alive && Math.hypot(t.x - c.x, t.z - c.z) < T.moves.c2.reach + 0.6 + stepIn(T.moves.c2)) combat.creatureMove(c, 'c2');
+    // 連擊の段が当たる時刻を過ぎた：まだ相手が近ければ、次の段を続ける（当たって相手がひるんでいれば、つながる。耕屍・斧屍は 2 段、誦屍は 3 段）
+    const ca = c.action;
+    if (m.combo && ca?.kind === 'claw' && ca.hit && ca !== m.comboOn) {
+      m.comboOn = ca;
+      const nk = ca.move.next, N = nk && T.moves?.[nk], t = m.target;
+      if (N && t && t.alive && Math.hypot(t.x - c.x, t.z - c.z) < N.reach + 0.6 + stepIn(N)) combat.creatureMove(c, nk);
+      else m.combo = false;
     }
+    if (m.combo && !ca) m.combo = false;
     m.input.forward = 0; m.input.strafe = 0;
     m.input.yaw = c.yaw;
     let pace = 0.55;   // 歩く速さの倍率（うろつく）
-    if (!busy && !(m.far && c.mood === 'idle')) {
+    const master = c.master != null ? masterOf(c) : null;
+    if (!busy && master && c.mood !== 'chase') pace = follow(c, m, master, dt);   // 呼ばれた屍：主に付いていく
+    else if (!busy && !(m.far && c.mood === 'idle')) {
       const t = m.target;
       if (c.mood === 'chase' && t) {
         const d = Math.hypot(t.x - c.x, t.z - c.z);
@@ -210,7 +269,7 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
         }
       }
     }
-    if (c.mood !== 'chase') pace *= T.amble ?? 1;   // 鎖童は、追っていない間の歩きが遅い（模型の足の運び）
+    if (c.mood !== 'chase' && !master) pace *= T.amble ?? 1;   // 鎖童は、追っていない間の歩きが遅い（模型の足の運び）
     c.stats.speed = T.speed * pace * (c.zeal > 0 ? R.zealSpeed : 1);
     // 水：深い所へは入らない（岸で止まる）
     if (m.input.forward && world.water) {
@@ -240,19 +299,32 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
     return c.moving;
   }
 
+  /** 攻められた：攻めた英雄に気づいて追う */
+  function alert(c, by) {
+    if (!c.alive || !by || by.creature || !by.alive) return;
+    const m = mindOf(c);
+    m.target = by; m.trackT = TRACK; m.give = CREATURES[c.creature].give;
+    m.last = { x: by.x, z: by.z };
+    c.mood = 'chase'; c.prey = by;
+  }
+  // 呼ばれた屍は主を守る：主（誦屍）が打った相手・主を打った相手を狙う（主から leash m の内だけ）
+  combat?.on?.('hit', ({ attacker, target }) => {
+    if (!attacker || !target) return;
+    for (const c of match.creatures) {
+      if (!c.alive || c.master == null) continue;
+      const foe = c.master === target.id ? attacker : c.master === attacker.id ? target : null;
+      if (!foe || foe.creature) continue;
+      const S = CREATURES[masterOf(c)?.creature]?.summon;
+      if (S && Math.hypot(foe.x - c.x, foe.z - c.z) <= S.leash) alert(c, foe);
+    }
+  });
+
   return {
     /** 毎フレーム（親か、一人の試合）：出ているクリーチャー全部。返り値なし（脚の動きは c.moving） */
     update(dt) {
       for (const c of match.creatures) { if (c.alive) step(c, dt); else c.moving = 0; }
     },
-    /** 攻められた：攻めた英雄に気づいて追う */
-    alert(c, by) {
-      if (!c.alive || !by || by.creature || !by.alive) return;
-      const m = mindOf(c);
-      m.target = by; m.trackT = TRACK; m.give = CREATURES[c.creature].give;
-      m.last = { x: by.x, z: by.z };
-      c.mood = 'chase'; c.prey = by;
-    },
+    alert,
     /** 計算の試験用 */
     mindOf,
   };

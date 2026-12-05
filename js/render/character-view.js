@@ -115,7 +115,8 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   }
   showWeapon(fighter.weapon);
   // クリーチャーの道具（武器ではない。持ち替えない）：手の点に付ける。向きは武器と同じ決まり（模型の -Z が点の +Y へ起きる rot [90, 0, 0]）
-  for (const t of tools) attach(t.socket, t.model, t.rot || [0, 0, 0]);
+  const toolHolders = {};   // 道具の入れ物（socket の名前 → 入れ物。誦屍の本の頁と闇は render/curse-fx.js が付ける）
+  for (const t of tools) toolHolders[t.socket] = attach(t.socket, t.model, t.rot || [0, 0, 0]);
   // 鎖童の鎖と鉄球：根（地面の所）に付け、骨を世界の所へ動かす（ball-chain.js）
   const chainView = chain ? createBallChain(root, body, chain, size, fighter) : null;
   if (fighter.shield) attach('socket_L', createShieldModel(), [0, 0, 0]);
@@ -664,6 +665,21 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     setCharred() { charred = true; },
     /** 片付ける（大廳の人物を替えるとき） */
     destroy() { talisman?.destroy(); root.destroy(); },
+    /** 手に持つ道具の入れ物（socket の名前。中は m の単位で、道具の向き）。無ければ null（誦屍の本。render/curse-fx.js） */
+    tool(socket) { return toolHolders[socket] || null; },
+    /**
+     * 骨・点（name）に物を付ける（模型の縮尺を打ち消す入れ物に入れて付ける。呪いで突き出る闇の輝石。render/curse-fx.js）。
+     * 付けた入れ物を返す（その骨が無ければ null）。体を片付けると一緒に消える
+     */
+    mount(name, ent) {
+      const n = body.findByName(name);
+      if (!n) return null;
+      const h = new pc.Entity();
+      h.setLocalScale(1 / meta.scale, 1 / meta.scale, 1 / meta.scale);
+      h.addChild(ent);
+      n.addChild(h);
+      return h;
+    },
     /**
      * 祓魔僧の奇跡の見た目（render/miracle-fx.js）に使う世界の位置。模型が映っていないときは null
      *   talismanPos：護符の真ん中、weaponHead：右手の武器の頭（持ち手から reach m 先。鎚矛の頭は 0.5 m）
