@@ -865,6 +865,20 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (m !== f.weapon) { f.weapon = m; emit('switch', { fighter: f, weapon: f.weapon }); }
     },
   });
+  /** 攻撃の当たりがもう全部出た（戻りの途中）。ここからなら、攻擊ボタンで致命攻撃・背刺へ移れる */
+  const struck = (a) => a.kind === 'attack' && a.hit && (!a.tech || a.n >= a.tech.hits.length);
+  /**
+   * 入れられる相手がいれば、致命攻撃・背刺を始める（攻擊ボタンを押した時・離した時・先に押しておいた次の段へ移る時）。
+   * 始めたら true（その押下で通常攻撃は出さない）
+   */
+  function tryCritical(f) {
+    const c = critical.find(f);
+    if (!c) return false;
+    interruptTech(f);
+    f._press = { at: clock, follow: false, used: true };
+    critical.start(f, c.target, c.type);
+    return true;
+  }
   /**
    * 倒れた姿から起き上がる（getup）。rise：'prone'（うつ伏せ。prone_up）・'supine'（仰向け。supine_up）。
    * 引きずり出されて床に仰向けだった（spot がある）ときは、体の位置と向きを、床に倒れている体の所（HIDE_ACTS の lie）へ移す
@@ -1189,11 +1203,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         const spot = hiding.nearest(f);
         if (spot && acts.startSearch(f, spot)) return;   // 開けて覗く動きの後で中が見える（game/hide-acts.js）
       }
-      // 致命攻撃・背刺（game/critical.js。2026-12-05）：無防備な相手（崩し・雷痺・引きずり出された）か、背中を見せた相手が近くにいれば、攻擊ボタンで
-      if (pressed && (!f.action || f.action.kind === 'draw')) {
-        const c = critical.find(f);
-        if (c) { f._press = { at: clock, follow: false, used: true }; critical.start(f, c.target, c.type); return; }
-      }
+      // 致命攻撃・背刺（game/critical.js。2026-12-05）：無防備な相手（崩し・雷痺・引きずり出された）か、背中を見せた相手が近くにいれば、攻擊ボタンで。
+      // 崩しは自分の攻撃が当たって起きるので、攻撃の当たった後（戻りの途中）に押しても、戻りを取りやめて入れる
+      if (pressed && (!f.action || f.action.kind === 'draw' || struck(f.action)) && tryCritical(f)) return;
 
       // 奇跡を唱える（祓魔僧）：何もしていないときだけ。唱える動きの間は動けず、効き目が出る前に攻撃を受けてひるむと途切れる
       if (castWant) {
@@ -1294,7 +1306,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         // 技のある武器（片手劍・長劍）：短く押す＝通常攻撃、長押し＝溜め（game/techniques.js）。左手の強攻撃は今までどおり
         const set = techSetOf(f.weapon);
         if (set && !(heavy && !f.action)) {
-          controlTech(f, set, input, clock, { pressed, released, held: attackIn, instant, spend: spendStamina, scale: SA, emit });
+          controlTech(f, set, input, clock, { pressed, released, held: attackIn, instant, spend: spendStamina, scale: SA, emit, crit: tryCritical });
         } else if ((pressed || heavy) && !f.action && f.stamina >= cost * 0.5) {
           f.action = { kind: 'attack', t: 0, hit: false, heavy };
           spendStamina(f, cost);
@@ -1378,7 +1390,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
               const rad = (f.yaw * Math.PI) / 180;
               shove(f, -Math.sin(rad) * step, -Math.cos(rad) * step);
             }
-            updateTech(f, a, clock, { strike: meleeHit, spend: spendStamina, emit });
+            updateTech(f, a, clock, { strike: meleeHit, spend: spendStamina, emit, crit: tryCritical });
           } else if (a.kind === 'attack') {
             const st = attackStats(f.weapon, a.heavy);
             if (!a.hit && a.t >= st.windup) { a.hit = true; meleeHit(f, st); }

@@ -74,6 +74,8 @@ export function controlTech(f, set, input, now, ctx) {
   if (a?.kind === 'charge') start(f, set.charge, 'charge', 0, ctx, Math.min(1, a.t / set.charge.full), true);
   else if (a?.kind === 'charge2') { if (!start(f, set.charge2, 'charge2', 0, ctx)) f.action = null; }
   else if (p && !p.used) {
+    // 攻撃の途中で押して、離した時には動きが終わっていた：入れられる相手がいれば致命攻撃・背刺（ctx.crit。combat.js の tryCritical）
+    if (!a && ctx.crit?.(f)) return;
     if (!a) {
       const step = (f._comboUntil ?? -1) >= now ? (f._comboStep + 1) % set.combo.length : 0;
       start(f, set.combo[step], 'combo', step, ctx);
@@ -103,6 +105,8 @@ export function updateTech(f, a, now, ctx) {
   if (!set || T.single) { if (a.t >= T.time) { finish(); f._queued = false; } return; }   // 1 回だけの技（疾驅攻撃）：次の段へつながない
   // 先に押しておいた次の段へ（溜攻撃の後は通常攻撃の 1 段目）
   if (f._queued && a.hit && a.t >= T.chain) {
+    // 次の段の代わりに、崩れた相手・背中を見せた相手がいれば致命攻撃・背刺（連撃で楯を崩した時に、続けて押していても入る）
+    if (a.n >= T.hits.length && ctx.crit?.(f)) return;
     const step = a.name === 'combo' ? (a.step + 1) % set.combo.length : 0;
     if (!start(f, set.combo[step], 'combo', step, ctx)) { f.action = null; f._queued = false; }
     return;

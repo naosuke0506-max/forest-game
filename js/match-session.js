@@ -736,7 +736,26 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     v.setHeadHidden?.(body && third && player.thirdDistance < 0.7);   // 三人称のカメラが壁に押されて頭のすぐ後ろまで寄った：兜を隠す
     v.setFpLeftHidden?.(body && !third && SCRIPTED.has(me.action?.kind));   // 一人称の致命攻撃などの間：左腕と楯で前が見えなくならないように
     viewModel.setVisible(!gone && !third && !fpBody && me.alive);
-    player.setEyeOffset(body && !third ? v.eyeOffset : null);
+    player.setEyeOffset(body && !third ? clearEye(v.eyeOffset) : null);
+  }
+  /**
+   * 一人称の致命攻撃・背刺の間（する側・される側）：目が相手の体（鎧・マント）の中に入らないよう、相手の体の軸から
+   * CRIT_EYE_CLEAR m より近ければ、目を体の後ろの向きへ下げる（2026-12-05。背刺は 0.64 m まで寄るので、大きな鎧の背中に目が埋まっていた）
+   */
+  const CRIT_EYE_CLEAR = 0.62, CRIT_EYE_BACK = 0.5, eyeKept = { x: 0, y: 0, z: 0 };
+  function clearEye(off) {
+    const a = me.action, t = a?.kind === 'critical' ? a.target : a?.kind === 'critted' ? a.by : null;
+    if (!off || !t?.alive) return off;
+    // 体の向きの座標（前は -Z）→ 世界
+    const r = (me.yaw * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
+    const dx = me.x + c * off.x + s * off.z - t.x, dz = me.z - s * off.x + c * off.z - t.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 >= CRIT_EYE_CLEAR * CRIT_EYE_CLEAR) return off;
+    // 後ろの向き (s, c) へ k m 下げると、相手の軸からちょうど CRIT_EYE_CLEAR m（下げすぎないよう CRIT_EYE_BACK m まで）
+    const b = dx * s + dz * c;
+    const k = Math.min(CRIT_EYE_BACK, -b + Math.sqrt(Math.max(0, b * b - d2 + CRIT_EYE_CLEAR * CRIT_EYE_CLEAR)));
+    eyeKept.x = off.x; eyeKept.y = off.y; eyeKept.z = off.z + k;
+    return eyeKept;
   }
 
   // 戦闘の知らせ：自分が与えたダメージの数字、自分が受けたときの赤い縁
