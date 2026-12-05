@@ -1,24 +1,20 @@
 // タンス・ベッドに隠れる・出る・探す動きの流れ（計算だけ。PlayCanvas に依存しない。game/combat.js から使う）
 //   どれも、家具の前の「出る所」に家具の方を向いて立ち（動きはこの所と向きで作ってある）、動きを最後までしてから
 //   隠れる（hideIn）・出る（hideOut）・開ける（search）。動いている間は見えていて、攻撃を受ければ取りやめになる
-//   探して見つけたら、そのまま引きずり出して止めを刺す（drag。される側は dragged）。自動で、避けられない
+//   探して見つけたら、そのまま引きずり出して床に倒す（drag。される側は dragged）。自動で、避けられない。
+//   倒された人は床に仰向けで無防備（downed・helpless。HIDE_ACTS の downTime 秒）。止めは致命攻撃（game/critical.js）で入れる
+//   （2026-12-05 利用者の指示：暗殺を無くし、引きずり出した相手は無防備にする。前は引きずり出してそのまま一撃で倒した）
 // 数値は game/data.js の HIDE_ACTS。隠れ場所そのもの（入っている人・出る所）は game/hiding.js
 import { HIDE_ACTS } from './data.js';
 import { resetStance } from './stance.js';
 
-const DEG = Math.PI / 180;
-const fwdOf = (yaw) => [-Math.sin(yaw * DEG), -Math.cos(yaw * DEG)];
-const rightOf = (yaw) => [Math.cos(yaw * DEG), -Math.sin(yaw * DEG)];
-const PLAIN_SWING = 0.5;   // 片手劍を持たない人：止めの時刻のこれだけ前から強い一撃を振る
 
 /**
  * @param {object} o
  * @param {object} o.hiding 隠れ場所（game/hiding.js）
- * @param {(f: object, dx: number, dz: number) => void} o.move 動かす（木や壁を避ける）
- * @param {(t: object, f: object, how: string) => void} o.lethal 一撃で倒す
  * @param {(type: string, data: object) => void} o.emit
  */
-export function createHideActs({ hiding, move, lethal, emit }) {
+export function createHideActs({ hiding, emit }) {
   const actsOf = (spot) => HIDE_ACTS[spot.kind] || HIDE_ACTS.wardrobe;
   /** 家具の前の出る所に、家具の方を向いて立つ（動きの元の所と向き） */
   function standAt(f, spot) {
@@ -29,7 +25,7 @@ export function createHideActs({ hiding, move, lethal, emit }) {
   }
 
   return {
-    /** 隠れ始める。誰かが入っていれば、探すのと同じ（覗いて見つけ、引きずり出して止め） */
+    /** 隠れ始める。誰かが入っていれば、探すのと同じ（覗いて見つけ、引きずり出して床に倒す） */
     startHide(f, spot) {
       if (!f.alive || f.hidden || !spot || f.action) return false;
       if (spot.occupant && spot.occupant !== f) return this.startSearch(f, spot);
@@ -61,7 +57,7 @@ export function createHideActs({ hiding, move, lethal, emit }) {
     update(f, a) {
       if (a.kind === 'hideIn') {
         if (a.t < a.time) return false;
-        // 入る間に、ほかの誰かが先に入った：覗いて見つけたのと同じ（引きずり出して止め）
+        // 入る間に、ほかの誰かが先に入った：覗いて見つけたのと同じ（引きずり出して床に倒す）
         if (a.spot.occupant && a.spot.occupant !== f) {
           const A = actsOf(a.spot);
           f.action = { kind: 'search', t: A.revealAt, spot: a.spot, clip: A.searchClip, time: A.searchTime, revealAt: A.revealAt, revealed: false };
@@ -83,12 +79,13 @@ export function createHideActs({ hiding, move, lethal, emit }) {
           a.revealed = true;
           const v = hiding.reveal(f, a.spot)?.found;
           if (v) {
-            // 見つけた：そのまま引きずり出して止め（される側は、家具の中から同じ所と向きの動き）
+            // 見つけた：そのまま引きずり出して床に倒す（される側は、家具の中から同じ所と向きの動き）。
+            // 引きずり出す動き（drag_wd・drag_bed）は片手劍・雙劍の人だけ持っている。ほかの人は覗いた姿のまま、される側だけが出てくる
             const D = actsOf(a.spot).drag;
             standAt(v, a.spot);
-            v.action = { kind: 'dragged', t: 0, clip: D.victim, by: f };
+            v.action = { kind: 'dragged', t: 0, clip: D.victim, by: f, spot: a.spot };
             v.stun = 0;
-            f.action = { kind: 'drag', t: 0, spot: a.spot, victim: v, move: f.weapon === 'armingsword' ? D : null, drag: D, hit: false };
+            f.action = { kind: 'drag', t: 0, spot: a.spot, victim: v, move: f.weapon === 'armingsword' || f.weapon === 'dualsword' ? D : null, drag: D };
             emit('dragStart', { attacker: f, target: v });
             return false;
           }
@@ -97,32 +94,22 @@ export function createHideActs({ hiding, move, lethal, emit }) {
         return false;
       }
       if (a.kind === 'drag') {
-        const D = a.drag, v = a.victim;
-        if (!a.hit && a.t >= D.kill) {
-          a.hit = true;
-          if (v.alive) lethal(v, f, 'assassinate');
-        }
-        if (a.t >= (a.move ? D.time : D.kill + 0.4)) {
-          // 動き終わりの体の位置と向き（相手を床へ倒して、横に立っている）
-          if (a.move) {
-            const e = D.end, [fx, fz] = fwdOf(f.yaw), [rx, rz] = rightOf(f.yaw);
-            move(f, rx * e.r + fx * e.f, rz * e.r + fz * e.f);
-            f.yaw -= e.yaw;
-            f.snapPose = true;
-          }
-          f.action = null;
-          return true;
-        }
+        // 引きずり出す：床に倒した所（D.down）で終わる。そこからは動ける（止めは致命攻撃。剣を突き下ろす続きの動きは game/critical.js）
+        if (a.t >= a.drag.down) { f.action = null; return true; }
         return false;
       }
       if (a.kind === 'dragged') {
-        // 引きずり出されている：止めを刺されるまで（引きずり出した人が倒れたら放される）
-        if (!a.by.alive) f.action = null;
+        // 引きずり出されている：床に倒れたら、仰向けで無防備（引きずり出した人が途中で倒れたら、その場で放される）
+        const D = actsOf(a.spot).drag;
+        if (a.t >= D.down || !a.by.alive) {
+          const by = a.by;
+          f.action = { kind: 'downed', t: 0, spot: a.spot, clip: D.victim, hold: D.hold, by, byAt: { x: by.x, z: by.z, yaw: by.yaw } };
+          f.helpless = Math.max(f.helpless || 0, D.downTime);
+          emit('downed', { fighter: f, by });
+        }
         return false;
       }
       return false;
     },
-    /** 片手劍を持たない人が、引きずり出して強い一撃を振り始める時刻 */
-    plainSwingAt: (a) => a.drag.kill - PLAIN_SWING,
   };
 }

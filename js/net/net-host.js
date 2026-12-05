@@ -1,7 +1,7 @@
 // マルチの親（試合を計算する iPad）の通信（2026-12-03。マルチプレイの土台）。利用者が選んだ形：親の iPad が試合を計算し、
 // ほかの人（子）は操作を送って、結果を受け取る。
 //   ・子の歩く・走る・泳ぐ・落ちるは、子の iPad が自分で計算して位置を送ってくる（手元ですぐ動けるように）。親はその位置を写す。
-//     回避・必殺技・押されて下がる・暗殺される間など、試合の計算が体を動かす間は、親の計算の位置を使う（子がそれに合わせる）
+//     回避・必殺技・押されて下がる・致命攻撃をされる間など、試合の計算が体を動かす間は、親の計算の位置を使う（子がそれに合わせる）
 //   ・攻擊・防禦・回避・必殺・操・奇跡・姿勢・扉は、子のボタンを親が受けて、自分の人と同じ計算（game/combat.js の control）に通す
 //   ・親は 1 秒に 20 回、試合の様子（時計・戦う人の記録の変わった所・矢や火など・出来事）を子へ送る（net/wire.js の形）
 import { createEncoder, fighterDelta } from './wire.js';
@@ -12,7 +12,7 @@ export const SNAP_RATE = 20;      // 親が様子を送る回数（1 秒に）
 export const FULL_EVERY = 10;     // 全部を送り直す間（秒。途中で何か抜けても、ここで揃う）
 export const QUIET = 5;           // これだけ何も届かない子は「通信が切れた」（秒）
 /** 子のボタン（送る順。net/net-guest.js と同じ並び） */
-export const BTN = ['attack', 'left', 'dodge', 'search', 'assassinate', 'shield', 'ult', 'swap', 'control', 'heavy', 'padGuard', 'padCast', 'padSwitch', 'swapBack', 'door', 'context'];
+export const BTN = ['attack', 'left', 'dodge', 'search', 'shield', 'ult', 'swap', 'control', 'heavy', 'padGuard', 'padCast', 'padSwitch', 'swapBack', 'door', 'context'];
 /** 送らない記録（試合の間に変わらない物と、それぞれの iPad で見え方が違う物） */
 export const NO_SYNC = new Set(['id', 'name', 'char', 'color', 'isPlayer', 'human', 'remote', 'peer', 'bot']);
 /** 子の箱の中身（位置の並び）：x, y, z, yaw, pitch, headYaw, moving, flags, waterDepth, waterSurface */

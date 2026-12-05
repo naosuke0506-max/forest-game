@@ -157,26 +157,37 @@ export function createHud(match, me, { label = null, trial = null } = {}) {
       if (crest && crestOf !== f.weapon) { crestOf = f.weapon; crest.innerHTML = weaponIconOf(f.weapon); }
       if (hurtTimer > 0) { hurtTimer -= 1 / 60; if (hurtTimer <= 0) hurtEl.style.opacity = 0; }
     },
-    /** ほかの人の頭上に、名前と体力（近くて画面に入っている人だけ） */
-    updateTags(camera, fighters, heightAt) {
+    /**
+     * 敵の頭上の体力の棒（2026-12-05。利用者の指示：捕捉した相手・体力を減らした相手の頭上に出す）。
+     * shown：出す相手 → { locked（捕捉している） }。ほかの人の札は隠す。体力の減った分は淡い棒が遅れて減る（css の .tag .tr）
+     */
+    updateTags(camera, shown, heightAt) {
       const cam = camera.getPosition();
-      for (const f of fighters) {
+      const vis = (el, on) => { if (el._on !== on) { el._on = on; el.style.display = on ? '' : 'none'; } };
+      for (const [f, el] of tagEls) if (!shown.has(f)) vis(el, false);
+      for (const [f, o] of shown) {
         if (f === me) continue;
         let el = tagEls.get(f);
         if (!el) {
           el = document.createElement('div');
           el.className = 'tag';
-          el.innerHTML = `<div>${esc(f.name)}</div><div class="tbar"><i></i></div>`;
+          el.innerHTML = `<div class="tname">${esc(f.name)}</div><div class="tbar"><i class="tr"></i><i class="tf"></i></div>`;
           tagsLayer.appendChild(el);
           tagEls.set(f, el);
+          el._hp = -1; el._locked = null; el._on = true;
         }
         const d = Math.hypot(f.x - cam.x, f.z - cam.z);
-        const p = f.alive && !f.hidden && d < 35 ? toScreen(camera, f.x, (f.y ?? heightAt(f.x, f.z)) + 2.1, f.z, screenPos) : null;
-        if (!p) { el.style.display = 'none'; continue; }
-        el.style.display = '';
-        el.style.left = `${p.x}px`;
-        el.style.top = `${p.y}px`;
-        el.lastChild.firstChild.style.width = `${(100 * f.stats.hp) / f.stats.maxHp}%`;
+        const p = f.alive && !f.hidden && d < 40 ? toScreen(camera, f.x, (f.y ?? heightAt(f.x, f.z)) + 2.15 * (f.size || 1), f.z, screenPos) : null;
+        if (!p) { vis(el, false); continue; }
+        vis(el, true);
+        el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`;
+        const hp = Math.max(0, Math.round((1000 * f.stats.hp) / f.stats.maxHp) / 10);
+        if (hp !== el._hp) {
+          el._hp = hp;
+          el.lastChild.lastChild.style.width = `${hp}%`;
+          el.lastChild.firstChild.style.width = `${hp}%`;   // 淡い棒：css で遅れて減る
+        }
+        if (o.locked !== el._locked) { el._locked = o.locked; el.classList.toggle('locked', !!o.locked); }
       }
     },
     /** 与えたダメージの数字 */

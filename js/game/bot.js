@@ -3,14 +3,13 @@
 //   ・近接キャラ：一番近い相手に詰めて、間合いに入ったら攻撃。相手の振りかぶりが見えたら、ときどき防御
 //   ・弓兵：近すぎると下がり、中距離で横に動きながら、引いて射る（矢が落ちる分だけ上を狙う）
 //   ・隠れる：体力が少ないとき、近くの家のベッドやタンスへ逃げ込む（扉 →（階段）→ 隠れ場所の道順で歩く）。
-//     隠れている間に相手がすぐそばを通れば、飛び出して暗殺する。しばらくしたら出る
+//     隠れている間に相手がすぐそばを通って背中を見せれば、飛び出して背刺。しばらくしたら出る
 //   ・探す：誰かが隠れるところを見たら、その場所へ行って探す。見つけたら致命の一撃
-//   ・暗殺されそうになったら、ときどき回避する
 //   ・目と耳（game/senses.js）：前の 120 度で、体の半分以上が直接見える相手にだけ気づく。音が聞こえても気づく。
 //     見失ったら（聞こえただけのときも）、最後に分かった所へ行って見回し、見つからなければ元の行動に戻る。
 //     近づくときはしゃがんで忍び寄る（足音が小さい）。相手が見えたら立って戦う
 //   ・壁裏隠れ（game/cover.js）：見えない相手の足音が近づいてくると、ときどき近くの家の壁に背を付けて待ち伏せし、
-//     近くに来た相手を暗殺する。しばらくしても来なければ、または見えている相手が離れていれば、壁から離れる
+//     通り過ぎて背中を見せた相手を背刺する。しばらくしても来なければ、または見えている相手が離れていれば、壁から離れる
 // 後で、逃走・アイテムの使用を足す
 import { moveFighter } from './movement.js';
 import { canRun, setStance } from './stance.js';
@@ -23,7 +22,7 @@ import { breathLevel, HEAR_REACH } from './hiding.js';
 
 const DEG = Math.PI / 180;
 /** 試合の計算が体の位置と向きを決める行動（その間、bot は体を動かさない・向きを変えない） */
-const SCRIPTED_ACTS = new Set(['assassinate', 'assassinated', 'hideIn', 'hideOut', 'search', 'drag', 'dragged', 'ult', 'control']);
+const SCRIPTED_ACTS = new Set(['critical', 'critted', 'downed', 'getup', 'hideIn', 'hideOut', 'search', 'drag', 'dragged', 'ult', 'control']);
 const wrap = (a) => ((a + 540) % 360) - 180;
 const yawTo = (f, x, z) => Math.atan2(-(x - f.x), -(z - f.z)) / DEG;
 
@@ -45,7 +44,6 @@ export function createBot(fighter, rng, fighters) {
     hideTimer: 0,        // 隠れている残りの時間
     hideCooldown: 0,     // 次に隠れようとするまで
     knownSpot: null,     // 誰かが隠れるのを見た場所
-    seenAssassin: null,  // 回避するか決めた暗殺
     known: new Map(),    // 気づいた相手 → { x, y, z, age（分かってからの秒）, seen（今見えているか）, track（居場所が分かる残りの秒）, tracked }
     rivals: new Map(),   // ほかの bot → { fight（戦うか）, until（いつまでそう決めておくか） }。bot 同士の戦いを減らす（data.js の BOT_RIVALRY）
     clock: 0,
@@ -57,7 +55,7 @@ export function createBot(fighter, rng, fighters) {
     // 技のある武器（game/techniques.js）：tap＝次のフレームに 1 回だけ短く押す、hold＝残りこの秒だけ押し続ける（溜め）、
     // wantC2＝溜攻撃 1 の後に溜攻撃 2 も出す、chained＝この攻撃の次の段をもう押した
     tap: false, hold: 0, wantC2: false, chained: false,
-    assassin: false,     // 次のフレームに 1 回だけ暗殺ボタンを押す
+    critTap: false,      // 次のフレームに 1 回だけ攻擊ボタンを押す（隠れ場所・壁裏から背刺。game/critical.js）
     ultTap: false,       // 次のフレームに 1 回だけ必殺ボタンを押す
     miracleTap: null,    // 次のフレームに唱える奇跡の名前（祓魔僧）
     input: { forward: 0, strafe: 0, run: false, yaw: fighter.yaw, pitch: 0, attack: false, guard: false, left: false, dodge: false, dodgeX: 0, dodgeY: 0, search: false },
@@ -126,25 +124,8 @@ export function createBot(fighter, rng, fighters) {
     if (!r || r.until < b.clock) { r = { fight: rng.next() < BOT_RIVALRY.fight, until: b.clock + BOT_RIVALRY.fightFor }; b.rivals.set(t, r); }
     return r.fight;
   }
-  /** 暗殺されそう：回避する（毎フレーム見る。猶予は短い）。前・横からの暗殺は 40%、その相手をもう見つけていれば必ず避ける（利用者の指示 2026-11-10）。
-   *  後ろからは、隠れ場所・壁裏から飛び出されたときだけ、ときどき避けられる（game/assassin.js の grace） */
-  function dodgeAssassin() {
-    const assassin = fighters.find((t) => t.action?.kind === 'assassinate' && t.action.target === f && t.action.phase === 'approach');
-    if (!assassin || b.seenAssassin === assassin.action) return;
-    if (f._dodgeHeld) { b.input.dodge = false; return; }   // 回避ボタンを押したままなら、1 フレーム離してから押し直す
-    b.seenAssassin = assassin.action;
-    if (!assassin.action.grace) return;   // 避ける猶予のない暗殺（今は無い。暗殺は隠れ場所・壁裏からだけで、いつも猶予がある）
-    const k = b.known.get(assassin);
-    const chance = assassin.action.back ? 0.35 : (k && (k.seen || k.tracked) ? 1 : 0.4);
-    if (rng.next() < chance && f.stamina > 8) {
-      if (['charge', 'charge2'].includes(f.action?.kind)) f.action = null;   // 溜めている途中なら、溜めをやめて避ける
-      b.input.dodge = true; b.input.attack = false; b.hold = 0;
-      b.input.dodgeX = (rng.next() < 0.5 ? -1 : 1); b.input.dodgeY = -0.4;
-    }
-  }
-
-  /** 暗殺できる相手（戦わないと決めた bot は狙わない） */
-  const assassinable = (world) => { const c = world.assassinTarget?.(f); return c && wantsFight(c.target) ? c : null; };
+  /** 致命攻撃・背刺を入れられる相手（戦わないと決めた bot は狙わない。game/critical.js） */
+  const critable = (world) => { const c = world.criticalTarget?.(f); return c && wantsFight(c.target) ? c : null; };
 
   /** 狙う相手：今見えている人のうち、近い人。体力の少ない相手は少し狙いやすい */
   function pickTarget() {
@@ -315,23 +296,23 @@ export function createBot(fighter, rng, fighters) {
   /** 考えて入力を決める（0.15〜0.3 秒ごと） */
   function think(world) {
     b.input.search = false;
-    // 隠れている：相手がすぐ前を通れば飛び出して暗殺。時間が来たら出る
+    // 隠れている：相手がすぐ前を通って背中を見せれば、飛び出して背刺（攻擊ボタン）。時間が来たら出る
     if (f.hidden) {
       b.hideTimer -= 0.25;
       b.input.forward = 0; b.input.strafe = 0; b.input.left = false; b.input.dodge = false;
       const s = f.hidden;
       const near = fighters.some((t) => t !== f && t.alive && !t.hidden && Math.hypot(t.x - s.outX, t.z - s.outZ) < 2.6 && Math.abs((t.y ?? 0) - s.y) < 1.2);
-      if (near && assassinable(world) && rng.next() < 0.7) b.assassin = true;   // 飛び出して暗殺（暗殺ボタン）
+      if (near && critable(world) && rng.next() < 0.7) b.critTap = true;   // 飛び出して背刺
       if (!near && b.hideTimer <= 0) { world.hideOut?.(f); b.route = { pts: [...s.route].reverse(), i: 0, why: 'leave' }; b.hideCooldown = 20; }
       return;
     }
-    // 壁に隠れている：近くに来た相手を暗殺（近くに来たらいつでも）。時間が来たら、または見えている相手が離れていれば壁から離れる
+    // 壁に隠れている：近くに来た相手が背中を見せれば背刺。時間が来たら、または見えている相手が離れていれば壁から離れる
     if (f.cover) {
       b.coverTimer -= 0.25;
       b.input.forward = 0; b.input.strafe = 0; b.input.left = false; b.input.dodge = false; b.input.guard = false;
       perceive(world, b.lastThink || 0.2);
       const near = fighters.some((t) => t !== f && t.alive && !t.hidden && Math.hypot(t.x - f.x, t.z - f.z) < 3.0 && Math.abs((t.y ?? 0) - (f.y ?? 0)) < 1.2);
-      if (near && assassinable(world) && rng.next() < 0.75) b.assassin = true;   // 壁裏から暗殺（暗殺ボタン）
+      if (near && critable(world) && rng.next() < 0.75) b.critTap = true;   // 壁裏から背刺
       const seen = pickTarget();
       if (!near && (b.coverTimer <= 0 || (seen && Math.hypot(seen.x - f.x, seen.z - f.z) > 7 && rng.next() < 0.15))) world.cover?.exit(f);
       return;
@@ -558,11 +539,10 @@ export function createBot(fighter, rng, fighters) {
       b.strafeTimer -= dt;
       if (b.strafeTimer <= 0) { b.strafeTimer = 1 + rng.next() * 2; b.strafeDir = rng.next() < 0.5 ? -1 : 1; }
       if (b.thinkTimer <= 0) { b.lastThink = b.thinkTimer = 0.15 + rng.next() * 0.15; think(world); }
-      dodgeAssassin();   // 考えた後に見る（考えるときに回避ボタンを離すことがあるため）
       rollOutFire();     // 火炎：回避を続けて転がり、火を消す
 
       // 隠れている・壁に隠れている・無防備なときは動かない
-      if (f.hidden || f.cover || f.helpless > 0 || SCRIPTED_ACTS.has(f.action?.kind)) return 0;   // 暗殺・隠れる・出る・探す・引きずり出す間は、試合の計算が体を動かす
+      if (f.hidden || f.cover || f.helpless > 0 || SCRIPTED_ACTS.has(f.action?.kind)) return 0;   // 致命攻撃・隠れる・出る・探す・引きずり出す間は、試合の計算が体を動かす
       // 相手がいれば、毎フレーム相手の方を向く（弓は矢が落ちる分だけ上を狙う）。道順を歩いている間は道の方
       const t = b.target;
       if (t && t.alive && !b.route) {
@@ -602,11 +582,10 @@ export function createBot(fighter, rng, fighters) {
     get combatInput() {
       const i = b.input;
       // 技のある武器は、短く押す（1 フレームだけ）と長押しを分ける（押したままだと溜めになるため）
-      // （隠れ場所・壁裏からの暗殺は、今までどおり押した瞬間だけを見る）
-      const attack = techSetOf(f.weapon) && !f.hidden && !f.cover ? (b.tap || b.hold > 0) : i.attack;
+      // 隠れ場所・壁裏からの背刺は、1 フレームだけ押す（critTap）
+      const attack = b.critTap || (techSetOf(f.weapon) && !f.hidden && !f.cover ? (b.tap || b.hold > 0) : i.attack);
       b.tap = false;
-      const assassinate = b.assassin;
-      b.assassin = false;
+      b.critTap = false;
       // 左手ボタン：盾持ちは防御（楯押は 1 フレームだけ押す）、ほかは強攻撃・持ち替え
       const leftTap = b.leftTap;
       b.leftTap = false;
@@ -616,7 +595,7 @@ export function createBot(fighter, rng, fighters) {
       b.miracleTap = null;
       const control = b.ctrlTap;
       b.ctrlTap = false;
-      return { attack, assassinate, ult, miracle, control, left: f.left === 'guard' ? i.guard || leftTap : i.left, dodge: i.dodge, moveX: i.dodgeX, moveY: i.dodgeY, search: i.search };
+      return { attack, ult, miracle, control, left: f.left === 'guard' ? i.guard || leftTap : i.left, dodge: i.dodge, moveX: i.dodgeX, moveY: i.dodgeY, search: i.search };
     },
   };
 }

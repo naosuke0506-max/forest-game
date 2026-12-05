@@ -12,7 +12,7 @@ export const elementOf = (f) => ELEMENT_KINDS[ultOf(f)?.element] || null;
 export const ultLeft = (f) => (f?.ultFree ? Infinity : f?.ultLeft ?? 0);
 
 // 必殺技を出すと取りやめになる動き（攻撃・溜め・弓を引く・放った後・楯の技・疾驅攻撃の後の隙）。
-// もしもの時の技なので、振っている途中からでも出せる。回避・ひるみ・暗殺などの間は出せない
+// もしもの時の技なので、振っている途中からでも出せる。回避・ひるみ・致命攻撃などの間は出せない
 const CANCELABLE = new Set(['attack', 'charge', 'charge2', 'draw', 'release', 'recover', 'shield']);
 
 /** 今出せるか */

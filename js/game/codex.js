@@ -23,9 +23,9 @@ export const CLIP_NAMES = {
   hit_l_f: '輕被彈・前', hit_l_b: '輕被彈・後', hit_l_l: '輕被彈・左', hit_l_r: '輕被彈・右',
   hit_h_f: '重被彈・前', hit_h_b: '重被彈・後', hit_h_l: '重被彈・左', hit_h_r: '重被彈・右',
   stagger_f: '蹌踉・前', stagger_b: '蹌踉・後', stagger_l: '蹌踉・左', stagger_r: '蹌踉・右', hit: '被彈', stagger: '蹌踉', death: '斃',
-  as_back: '背刺', as_slide: '滑斬', as_back_v: '被背刺', as_slide_v: '被滑斬',
-  hide_wd_in: '入簞笥', hide_wd_out: '出簞笥', search_wd: '搜簞笥', drag_wd: '簞笥誅殺', drag_wd_v: '被曳出・簞笥',
-  hide_bed_in: '潛牀下', hide_bed_out: '出牀下', search_bed: '搜牀下', drag_bed: '牀下誅殺', drag_bed_v: '被曳出・牀下',
+  as_back: '背刺', as_slide: '滑斬', as_back_v: '被背刺', as_slide_v: '被滑斬', crit_v: '被致命', guard_break: '崩', supine_up: '仰起',
+  hide_wd_in: '入簞笥', hide_wd_out: '出簞笥', search_wd: '搜簞笥', drag_wd: '曳出・簞笥', drag_wd_v: '被曳出・簞笥',
+  hide_bed_in: '潛牀下', hide_bed_out: '出牀下', search_bed: '搜牀下', drag_bed: '曳出・牀下', drag_bed_v: '被曳出・牀下',
   turn_r: '右轉', turn_l: '左轉',
   crouch: '屈身', crouch_walk: '屈行', prone_down: '伏', prone: '伏臥', crawl: '匍匐', prone_up: '起身',
   cover_l: '壁潛・左覗', cover_r: '壁潛・右覗', cover_walk_l: '壁際・左行', cover_walk_r: '壁際・右行',
@@ -60,7 +60,9 @@ export const CLIP_DESC = {
   dg_cut1: '右上から左下に向かって振り下ろす', dg_cut2: '左下から右上に向かって薙ぎ払う', dg_cut3: '突き刺す',
   dg_c1_in: '亂斬の溜めに入る', dg_c1_hold: '身を沈めて溜める', dg_c1_out: '踏み込みながら、続けて 3 回斬り裂く',
   dg_c2_hold: '短劍を振りかぶって溜める', dg_c2: '続けて 2 回斬り裂く',
-  dg_as_back: '後ろから相手の背中を刺す', as_blunt_v: '鈍器の暗殺をされる側（肩を打たれて跪き、頭を打たれて倒れる）',
+  dg_as_back: '後ろから相手の背中を刺す', as_blunt_v: '鈍器の背刺をされる側（肩を打たれて跪き、頭を打たれて倒れる）',
+  crit_v: '前から致命の一撃を受ける側（深手を受けてのけぞり、膝が崩れて仰向けに倒れる）', guard_break: '楯を大きく弾かれ、のけぞって無防備になる',
+  supine_up: '床に仰向けに倒れた姿から、上体を起こして立ち上がる',
   ls_ult: '頭上へ振りかぶり、真上から振り下ろして切っ先を地面にめり込ませ、引き抜いて砂煙ごと斬り上げる（前の奧義の動き。今は長劍の必殺技の仮の動き）',
   dw_cut1: '右の剣を右上から左下へ斬り下ろす', dw_cut2: '左の剣を左から右へ水平に薙ぐ', dw_cut3: '頭上で交差させた 2 本を、前で十字を描くように斬り下ろす',
   dw_c1_in: '開斬の溜めに入る', dw_c1_hold: '胸の前で 2 本を交差させて溜める', dw_c1_out: '交差させた 2 本を、左右へ大きく開いて斬り払う',
@@ -98,10 +100,10 @@ export const CLIP_GROUPS = [
   ['楯之技', ['sb_bash', 'sb_push', 'sb_parry', 'sb_charge']],
   ['必殺', ['cl_ult']],
   ['防禦・迴避', ['guard', 'guard_l', 'guard_h', 'roll', 'step']],
-  ['被彈', ['hit_l_f', 'hit_l_b', 'hit_l_l', 'hit_l_r', 'hit_h_f', 'hit_h_b', 'hit_h_l', 'hit_h_r', 'stagger_f', 'stagger_b', 'stagger_l', 'stagger_r', 'hit', 'stagger', 'death']],
-  ['暗殺', ['as_back', 'as_slide', 'as_back_v', 'as_slide_v', 'as_blunt_v']],
+  ['被彈', ['hit_l_f', 'hit_l_b', 'hit_l_l', 'hit_l_r', 'hit_h_f', 'hit_h_b', 'hit_h_l', 'hit_h_r', 'stagger_f', 'stagger_b', 'stagger_l', 'stagger_r', 'hit', 'stagger', 'guard_break', 'death']],
+  ['致命・背刺', ['as_back', 'as_slide', 'as_back_v', 'as_slide_v', 'as_blunt_v', 'crit_v']],
   ['隱伏', ['hide_wd_in', 'hide_wd_out', 'search_wd', 'drag_wd', 'drag_wd_v', 'hide_bed_in', 'hide_bed_out', 'search_bed', 'drag_bed', 'drag_bed_v']],
-  ['姿勢', ['crouch', 'crouch_walk', 'prone_down', 'prone', 'crawl', 'prone_up']],
+  ['姿勢', ['crouch', 'crouch_walk', 'prone_down', 'prone', 'crawl', 'prone_up', 'supine_up']],
   ['壁潛', ['cover_l', 'cover_r', 'cover_walk_l', 'cover_walk_r']],
 ];
 
@@ -114,7 +116,7 @@ export const WEAPON_KIND = {
 /**
  * 技（武器・楯ごと）。圖鑑には、出し方（how）・効果（effect）・威力だけを出す（利用者の指示）。
  *   威力は数値（game/data.js）から求める：ref = { w: 武器, t: 'combo'・'charge'・'charge2'・'plain'（技の無い武器のふつうの攻撃）・'heavy'（左手の強い一撃）, i: 段 }、
- *   { shield: 楯の技 }、{ lethal: true }（一撃で倒す）。done：ゲームで使える
+ *   { shield: 楯の技 }、{ crit: 'back'・'fatal', w: 武器 }（背刺・致命の一撃。武器の強さ × CRITICAL の倍率）。done：ゲームで使える
  */
 export const WEAPON_ARTS = {
   armingsword: [
@@ -122,8 +124,8 @@ export const WEAPON_ARTS = {
     { name: '逆袈裟', how: '踏込突の後に攻擊ボタン', effect: '通常攻撃 2 段目。前を広く払う。軽い被弾', ref: { w: 'armingsword', t: 'combo', i: 1 }, done: true },
     { name: '袈裟斬', how: '攻擊ボタンを長押しして離す', effect: '溜攻撃 1。長く溜めるほど強い（1 秒で最大）。重い被弾', ref: { w: 'armingsword', t: 'charge' }, done: true },
     { name: '旋風斬', how: '袈裟斬のすぐ後に、もう一度長押しして離す', effect: '溜攻撃 2。周りをぐるりと斬り、もう一度前を斬る（2 回当たる。2 回目は重い被弾）', ref: { w: 'armingsword', t: 'charge2' }, done: true },
-    { name: '背刺', how: '壁裏隠れ・タンス・ベッドから、相手の背中側へ暗殺ボタン', effect: '暗殺（飛び出す間に回避されると失敗）', ref: { lethal: true }, done: true },
-    { name: '滑斬', how: '壁裏隠れ・タンス・ベッドから、相手の前・横へ暗殺ボタン', effect: '暗殺（飛び出す間に回避されると失敗）', ref: { lethal: true }, done: true },
+    { name: '背刺', how: '相手の背後で攻擊ボタン（攻擊ボタンが「背刺」に変わる）', effect: '背刺。背中から刺し貫く。相手がどんな状態でも取れる（楯・回避では防げない）', ref: { crit: 'back', w: 'armingsword' }, done: true },
+    { name: '滑斬', how: '無防備な相手（楯を崩された・雷痺・引きずり出された）の近くで攻擊ボタン（「致命」に変わる）', effect: '致命の一撃。すれ違いざまに斬り抜ける（床に倒れた相手には、剣を突き下ろす）', ref: { crit: 'fatal', w: 'armingsword' }, done: true },
   ],
   dualsword: [
     { name: '右袈裟', how: '攻擊ボタン', effect: '通常攻撃 1 段目。右の剣で斬り下ろす。軽い被弾', ref: { w: 'dualsword', t: 'combo', i: 0 }, done: true },
@@ -131,8 +133,8 @@ export const WEAPON_ARTS = {
     { name: '十字斬', how: '左薙の後に攻擊ボタン', effect: '通常攻撃 3 段目。2 本で十字に斬り下ろす。重い被弾', ref: { w: 'dualsword', t: 'combo', i: 2 }, done: true },
     { name: '開斬', how: '攻擊ボタンを長押しして離す', effect: '溜攻撃 1。交差させた 2 本を左右へ開いて広く斬る。長く溜めるほど強い（1 秒で最大）。重い被弾', ref: { w: 'dualsword', t: 'charge' }, done: true },
     { name: '雙旋', how: '開斬のすぐ後に、もう一度長押しして離す', effect: '溜攻撃 2。2 本を広げて一回転し、周りを斬る（2 回当たる。2 回目は重い被弾）', ref: { w: 'dualsword', t: 'charge2' }, done: true },
-    { name: '背刺', how: '壁裏隠れ・タンス・ベッドから、相手の背中側へ暗殺ボタン', effect: '暗殺。2 本を背中へ突き刺す', ref: { lethal: true }, done: true },
-    { name: '滑斬', how: '壁裏隠れ・タンス・ベッドから、相手の前・横へ暗殺ボタン', effect: '暗殺', ref: { lethal: true }, done: true },
+    { name: '背刺', how: '相手の背後で攻擊ボタン（攻擊ボタンが「背刺」に変わる）', effect: '背刺。2 本を背中へ突き刺す。相手がどんな状態でも取れる', ref: { crit: 'back', w: 'dualsword' }, done: true },
+    { name: '滑斬', how: '無防備な相手（楯を崩された・雷痺・引きずり出された）の近くで攻擊ボタン（「致命」に変わる）', effect: '致命の一撃。すれ違いざまに斬り抜ける', ref: { crit: 'fatal', w: 'dualsword' }, done: true },
   ],
   longsword: [
     { name: '唐竹', how: '攻擊ボタン', effect: '通常攻撃 1 段目。真上から細く斬り下ろす。軽い被弾', ref: { w: 'longsword', t: 'combo', i: 0 }, done: true },
@@ -146,7 +148,8 @@ export const WEAPON_ARTS = {
     { name: '打上', how: '返打の後に攻擊ボタン', effect: '通常攻撃 3 段目。腰で溜めて、下からかち上げる。重い被弾', ref: { w: 'mace', t: 'combo', i: 2 }, done: true },
     { name: '昇擊', how: '攻擊ボタンを長押しして離す', effect: '溜攻撃 1。腰で溜めて、強くかち上げる。長く溜めるほど強い（1 秒で最大）。重い被弾', ref: { w: 'mace', t: 'charge' }, done: true },
     { name: '地碎', how: '昇擊のすぐ後に、もう一度長押しして離す', effect: '溜攻撃 2。肩の高さで溜め、一歩進んで地面を叩く。重い被弾', ref: { w: 'mace', t: 'charge2' }, done: true },
-    { name: '碎顱', how: '壁裏隠れ・タンス・ベッドから、相手の背中側へ暗殺ボタン', effect: '暗殺。肩を打って跪かせ、頭を打つ（飛び出す間に回避されると失敗）', ref: { lethal: true }, done: true },
+    { name: '碎顱', how: '相手の背後で攻擊ボタン（攻擊ボタンが「背刺」に変わる）', effect: '背刺。肩を打って跪かせ、頭を打つ。相手がどんな状態でも取れる', ref: { crit: 'back', w: 'mace' }, done: true },
+    { name: '致命', how: '無防備な相手（楯を崩された・雷痺・引きずり出された）の近くで攻擊ボタン（「致命」に変わる）', effect: '致命の一撃。地碎の動きで叩き潰す', ref: { crit: 'fatal', w: 'mace' }, done: true },
   ],
   warhammer: [
     { name: '薙擊', how: '攻擊ボタン', effect: '通常攻撃 1 段目。肘を曲げて構え、右から左へ振り回す。防禦の上からも響く。軽い被弾', ref: { w: 'warhammer', t: 'combo', i: 0 }, done: true },
@@ -154,18 +157,22 @@ export const WEAPON_ARTS = {
     { name: '天墜', how: '返擊の後に攻擊ボタン', effect: '通常攻撃 3 段目。頭上で溜めて跳び、地面を叩き潰す。重い被弾', ref: { w: 'warhammer', t: 'combo', i: 2 }, done: true },
     { name: '袈裟返', how: '攻擊ボタンを長押しして離す', effect: '溜攻撃 1。右上から振り下ろし、返しで振り上げる（2 回当たる）。長く溜めるほど強い（1.2 秒で最大）。重い被弾', ref: { w: 'warhammer', t: 'charge' }, done: true },
     { name: '旋擊', how: '袈裟返のすぐ後に、もう一度長押しして離す', effect: '溜攻撃 2。左回りに回って、かち上げる。重い被弾', ref: { w: 'warhammer', t: 'charge2' }, done: true },
-    { name: '碎顱', how: '壁裏隠れ・タンス・ベッドから、相手の背中側へ暗殺ボタン', effect: '暗殺。肩を打って跪かせ、頭を打つ（飛び出す間に回避されると失敗）', ref: { lethal: true }, done: true },
+    { name: '碎顱', how: '相手の背後で攻擊ボタン（攻擊ボタンが「背刺」に変わる）', effect: '背刺。肩を打って跪かせ、頭を打つ。相手がどんな状態でも取れる', ref: { crit: 'back', w: 'warhammer' }, done: true },
+    { name: '致命', how: '無防備な相手（楯を崩された・雷痺・引きずり出された）の近くで攻擊ボタン（「致命」に変わる）', effect: '致命の一撃。天墜の動きで叩き潰す', ref: { crit: 'fatal', w: 'warhammer' }, done: true },
   ],
   lucerne: [
     { name: '打落', how: '攻擊ボタン', effect: '通常攻撃 1 段目。踏み込んで、頭上から相手の頭へ振り下ろす。軽い被弾', ref: { w: 'lucerne', t: 'combo', i: 0 }, done: true },
     { name: '撥上', how: '打落の後に攻擊ボタン', effect: '通常攻撃 2 段目。返しで下からかち上げる。軽い被弾', ref: { w: 'lucerne', t: 'combo', i: 1 }, done: true },
     { name: '大薙', how: '攻擊ボタンを長押しして離す', effect: '溜攻撃 1。右から左へ大きく薙ぎ払う。長く溜めるほど強い（1.1 秒で最大）。重い被弾', ref: { w: 'lucerne', t: 'charge' }, done: true },
     { name: '車輪', how: '大薙のすぐ後に、もう一度長押しして離す', effect: '溜攻撃 2。右回りに回って周りを薙ぐ（2 回当たる。2 回目は重い被弾）', ref: { w: 'lucerne', t: 'charge2' }, done: true },
-    { name: '碎顱', how: '壁裏隠れ・タンス・ベッドから、相手の背中側へ暗殺ボタン', effect: '暗殺。肩を打って跪かせ、頭を打つ（飛び出す間に回避されると失敗）', ref: { lethal: true }, done: true },
+    { name: '碎顱', how: '相手の背後で攻擊ボタン（攻擊ボタンが「背刺」に変わる）', effect: '背刺。肩を打って跪かせ、頭を打つ。相手がどんな状態でも取れる', ref: { crit: 'back', w: 'lucerne' }, done: true },
+    { name: '致命', how: '無防備な相手（楯を崩された・雷痺・引きずり出された）の近くで攻擊ボタン（「致命」に変わる）', effect: '致命の一撃。打落の動きで頭を打ち落とす', ref: { crit: 'fatal', w: 'lucerne' }, done: true },
   ],
   spear: [
     { name: '連突', how: '攻擊ボタン', effect: '通常攻撃。間合いが一番長い', ref: { w: 'spear', t: 'plain' }, done: true },
     { name: '薙拂', how: '左手ボタン', effect: '強い一撃。前を広く薙ぎ払う。重い被弾', ref: { w: 'spear', t: 'heavy' }, done: true },
+    { name: '背突', how: '相手の背後で攻擊ボタン（攻擊ボタンが「背刺」に変わる）', effect: '背刺。背中を深く突く。相手がどんな状態でも取れる', ref: { crit: 'back', w: 'spear' }, done: true },
+    { name: '致命', how: '無防備な相手（楯を崩された・雷痺・引きずり出された）の近くで攻擊ボタン（「致命」に変わる）', effect: '致命の一撃。深く踏み込んで突く', ref: { crit: 'fatal', w: 'spear' }, done: true },
   ],
   dagger: [
     { name: '斜斬', how: '攻擊ボタン（持替で持ったとき）', effect: '通常攻撃 1 段目。右上から左下へ斬る。振りが速く、隙が小さい。軽い被弾', ref: { w: 'dagger', t: 'combo', i: 0 }, done: true },
@@ -173,14 +180,15 @@ export const WEAPON_ARTS = {
     { name: '刺突', how: '斬上の後に攻擊ボタン', effect: '通常攻撃 3 段目。踏み込んで突き刺す。軽い被弾', ref: { w: 'dagger', t: 'combo', i: 2 }, done: true },
     { name: '亂斬', how: '攻擊ボタンを長押しして離す', effect: '溜攻撃 1。続けて 3 回斬り裂く。長く溜めるほど強い（0.8 秒で最大）', ref: { w: 'dagger', t: 'charge' }, done: true },
     { name: '雙斬', how: '亂斬のすぐ後に、もう一度長押しして離す', effect: '溜攻撃 2。続けて 2 回斬り裂く（2 回目は重い被弾）', ref: { w: 'dagger', t: 'charge2' }, done: true },
-    { name: '背刺', how: '壁裏隠れ・タンス・ベッドから、相手の背中側へ暗殺ボタン（短劍を持ったとき）', effect: '暗殺。背中を刺す（飛び出す間に回避されると失敗）', ref: { lethal: true }, done: true },
+    { name: '背刺', how: '相手の背後で攻擊ボタン（攻擊ボタンが「背刺」に変わる）（弓を持っていても、短劍に持ち替えて刺す）', effect: '背刺。背中を刺す。相手がどんな状態でも取れる', ref: { crit: 'back', w: 'dagger' }, done: true },
+    { name: '致命', how: '無防備な相手（楯を崩された・雷痺・引きずり出された）の近くで攻擊ボタン（「致命」に変わる）', effect: '致命の一撃。雙斬の動きで斬り裂く', ref: { crit: 'fatal', w: 'dagger' }, done: true },
   ],
   longbow: [
     { name: '射', how: '攻擊ボタンを長押しで引き、離して放つ', effect: '引くほど強く遠くへ飛ぶ。引き切った矢は重い被弾', ref: { w: 'longbow', t: 'plain' }, done: true },
     { name: '持替', how: '左手ボタン', effect: '短劍に持ち替える', ref: null, done: true },
   ],
   kite: [
-    { name: '防禦', how: '左手ボタンを押している間', effect: '前からの攻撃を楯で受けて傷を減らす（スタミナが減る。切れると崩れる）', ref: null, done: true },
+    { name: '防禦', how: '左手ボタンを押している間', effect: '前からの攻撃を楯で受けて傷を減らす（受けた分だけスタミナが減る。受けきれないと楯を弾かれて崩れ、しばらく無防備＝致命の一撃を受ける）', ref: null, done: true },
     { name: '楯押', how: '左手ボタンを短く押して離す', effect: '押し返してよろめかせる。防禦の上からでも崩れる', ref: { shield: 'push' }, done: true },
     { name: '楯擊', how: '楯擊ボタン（防禦の構えの間に攻擊ボタンでも）', effect: '楯で殴ってひるませる。重い被弾', ref: { shield: 'bash' }, done: true },
   ],
@@ -197,10 +205,11 @@ export const WEAPON_ARTS = {
 /** 全キャラ共通の技と動き */
 export const COMMON_ARTS = [
   { name: '迴避', how: '迴避ボタン', desc: '軽い鎧は前転、重い鎧は跳避。避ける間は攻撃が当たらない。ぎりぎりで避けると「ぴったり回避」', done: true },
-  { name: '暗殺', how: '暗殺ボタン（壁裏隠れ・タンス・ベッドに隠れている間だけ。何もない所ではできない）', desc: '近くに来た相手へ飛び出して、一撃で倒す。飛び出す間に回避されると失敗する', done: true },
+  { name: '致命', how: '無防備な相手（楯を崩された・雷痺・引きずり出された）の近くで攻擊ボタン（「致命」に変わる）', desc: '致命の一撃。武器の強さの 4 倍の傷（楯・回避では防げない）。倒しきれなければ、相手は倒れた姿から起き上がる', done: true },
+  { name: '背刺', how: '相手の背後で攻擊ボタン（「背刺」に変わる。隠れ場所・壁裏からも飛び出して入れられる）', desc: '相手がどんな状態でも取れる（必殺技の間・転がっている間などは除く）。武器の強さの 2.5 倍の傷。背刺を取れないクリーチャーもいる', done: true },
   { name: '屈身・伏', how: '屈身ボタン（押す＝しゃがむ、長押し＝伏せる）', desc: '低くなると見つかりにくく、足音が小さい。遅くなり、走れない', done: true },
-  { name: '潛伏・搜索', how: 'ベッド・タンスの近くで潛伏・搜索ボタン', desc: 'ベッドの下・タンスの中に隠れる。探して見つけたら、引きずり出して止めを刺す', done: true },
-  { name: '壁潛', how: '家の壁の近くで壁潛ボタン', desc: '壁に背を付けて隠れ、角から覗く。近くに来た相手を暗殺できる', done: true },
+  { name: '潛伏・搜索', how: 'ベッド・タンスの近くで潛伏・搜索ボタン', desc: 'ベッドの下・タンスの中に隠れる。探して見つけたら引きずり出し、床に倒れて無防備な相手に致命の一撃を入れる', done: true },
+  { name: '壁潛', how: '家の壁の近くで壁潛ボタン', desc: '壁に背を付けて隠れ、角から覗く。通り過ぎて背中を見せた相手に、飛び出して背刺を入れられる', done: true },
   { name: '疾驅斬', how: '走っているときに攻擊ボタン', desc: '走った勢いのまま斬りつける', done: false },
   { name: '乘越・攀登', how: '柵や梯子の近くで', desc: '低い柵や障害物を乗り越え、見張り櫓の梯子を登る', done: false },
 ];
@@ -223,12 +232,12 @@ export const CREATURE_KINDS = {
 export const CHAR_GUIDE = {
   // 2026-12-01：武器は英雄ごとに専用の 1 つになった（利用者の指示）。推奨は、その武器の使い方と操・必殺技の使いどころ
   shield: {
-    recommend: [['劍「蒼牙」と楯「溟淵」', '受けて返す。技が多く、背刺・滑斬で暗殺もできる'], ['操「水鞭」', '離れた敵を引き寄せて、楯の届く所で戦う']],
+    recommend: [['劍「蒼牙」と楯「溟淵」', '受けて返す。技が多く、背刺・滑斬（致命の一撃）も持つ'], ['操「水鞭」', '離れた敵を引き寄せて、楯の届く所で戦う']],
     tactics: '防禦で受け、楯押で体勢を崩してから技で止めを刺す。逃げる敵は水鞭で引き寄せる。囲まれたら大海嘯で押し返す',
     strong: ['beast', 'dead'],
   },
   sword: {
-    recommend: [['雙劍「霹靂」', '振りが速く、連撃で押し切る。背刺・滑斬で暗殺もできる'], ['操「雷步」', '稲妻になって一気に詰める（その間は無敵）']],
+    recommend: [['雙劍「霹靂」', '振りが速く、連撃で押し切る。背刺・滑斬（致命の一撃）も持つ'], ['操「雷步」', '稲妻になって一気に詰める（その間は無敵）']],
     tactics: '楯が無いので、回避の間合いを覚えて当てる。雷步と回避で間を詰め、相手が構える前に斬る',
     strong: ['swarm', 'dead'],
   },

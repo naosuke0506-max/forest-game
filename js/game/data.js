@@ -273,6 +273,7 @@ export const HEAVY = {
  * 攻撃を受けたときの動き（docs/DESIGN.md「片手劍の技」の被弾・よろめき、「楯の技」の防禦の受け）。動きは模型に入っている（tools/characters/body_moves.py）
  *   hit_l：軽い被弾（ふつうの攻撃）、hit_h：重い被弾（溜攻撃・強攻撃・引き切った矢）、stagger：よろめき（防禦が崩れた・重い被弾でひるんでいる間にまた重い一撃）
  *   guard_l・guard_h：楯で受けた（弱い・強い一撃か鎚矛）。被弾とよろめきは、攻撃された向き（前・後ろ・左・右）で動きが変わる
+ *   guard_break：崩し（楯で受けきれず、楯を大きく弾かれた。無防備の長さは GUARD_BREAK.time。2026-12-05）
  *   stun：何もできない時間（秒。動きの終わりより少し早く動けるようにしてある）
  *   push：押された向きへ下がる距離（m。動きを作ったときに体が動いた距離と同じ）、time：その間（秒。動きの長さ）
  */
@@ -282,6 +283,8 @@ export const REACT = {
   stagger: { stun: 1.1,  push: 0.66, time: 1.4 },
   guard_l: { stun: 0 },
   guard_h: { stun: 0.35 },
+  // 崩し（楯を大きく弾かれた。無防備の長さは GUARD_BREAK.time。2026-12-05）
+  guard_break: { stun: 0, push: 0.35, time: 0.6 },
 };
 
 /**
@@ -292,53 +295,98 @@ export const REACT = {
 export const BODY_TURN = { neckYaw: 70, neckUp: 55, neckDown: 65, headSpeed: 320, turn: { light: 220, medium: 180, heavy: 150 } };
 
 /**
- * 暗殺（docs/DESIGN.md「暗殺」）：攻擊ボタンとは別の「暗殺」ボタン。近く（reach）に暗殺できる相手がいると出る
- *   できるとき：壁裏隠れ・隠れ場所（タンス・ベッド）から飛び出すときだけ（見られていてもよい。利用者の指示 2026-11-10：何もない所ではできない）。
- *              seen は前の決まり（体の 7 割以上見られていなければどこでもできた）の数字で、今は使っていない
- *   grace：避ける猶予（秒）。この間に相手が回避すると失敗する（bot は前・横からなら 40%、その相手をもう見つけていれば必ず、後ろからは 35% 避ける。game/bot.js）
- *   dash：飛びかかる速さ（m/秒）
- *   moves：片手劍の暗殺の動き（onehand_moves.py）。背中側からは背刺、前・横からは滑斬
- *     gap 動き始めの相手との間（m）、kill 止めを刺す時刻（秒）、time 動きの長さ、end 動き終わりの体の位置（右 r・前 f。m）と向き（右回り yaw。度）
- *   片手劍を持たない人は、今までどおり飛びかかって強い一撃（ほかの武器の暗殺の動きは、その武器を作るときに作る）
+ * 致命攻撃と背刺（2026-12-05。利用者の指示：暗殺は無くし、致命攻撃を足す。docs/DESIGN.md「致命攻撃と背刺」。計算は game/critical.js）
+ *   致命攻撃：無防備な相手（helpless：楯を崩された・雷痺・引きずり出された）に、攻擊ボタンで。届くのは reach m まで
+ *   背刺：背刺を取れる相手（英雄・耕屍など。CREATURES の backstab）の背後から、攻擊ボタンで。相手がどんな状態でも取れる（無敵の間は除く）。
+ *         相手の背中側の左右 backArc/2 度の中・backReach m 以内で、自分が相手の方を向いている（左右 face/2 度）とき
+ *   傷（利用者が選んだ「武器の強さで」）：武器の強さ（WEAPONS の damage。弓兵は短劍）× 倍率（致命攻撃 fatal・背刺 back）× 攻める人の攻擊力。
+ *         守る人の防禦力と鎧で減る。楯・回避では防げない。倒しきれなければ、される側は倒れた姿から起き上がる
+ *         （うつ伏せから getup 秒・仰向けから getupSupine 秒。仰向けの腰は、起きて立つ所の supineHip m 後ろ）
+ *   dash：動き始めの所まで寄る速さ（m/秒）。approach：寄る長さの上限（秒）
+ *   moves：攻める側の動きと、される側の動き（前の暗殺の動きを使い回す）。clip 攻める側の動き・speed その速さ・hit 刺す時刻（秒。速さを掛けた後）・
+ *     time 動きの長さ（秒）・gap 動き始めの相手との間（m）・victim される側の動き・vhit される側の動きで刺される時刻（秒。hit に合わせて流し始める）・
+ *     end 動き終わりの体の位置（右 r・前 f。m）と向き（右回り yaw。度）
+ *   byWeapon：武器ごとの動き（back：相手の背中側から・front：前から）。前からの専用の動きが無い武器は、強い技の動き＋される側は crit_v（前から深手を受ける）
  */
-export const ASSASSIN = {
-  reach: 3.0, seen: 0.7, grace: 0.45, dash: 8,
-  // 暗殺の傷（利用者の指示 2026-11-18）：一撃で倒さず、体力の上限のこの割合を削る（残りの体力がそれより少なければ倒れる）。
-  //   後ろから 6 割・前と横から 2 割 5 分。生き残った相手は、倒れた姿から起き上がる（getup 秒）
-  cut: { back: 0.6, front: 0.25 }, getup: 1.3,
-  moves: {
-    back:  { clip: 'as_back',  victim: 'as_back_v',  gap: 0.64, kill: 0.40, time: 2.03, end: { r: 0, f: 0, yaw: 0 } },
-    slide: { clip: 'as_slide', victim: 'as_slide_v', gap: 2.2,  kill: 0.60, time: 2.6,  end: { r: -0.42, f: 3.02, yaw: 150 } },
-    // 鈍器（背後から）：相手の肩に振り下ろし（0.45 秒）、跪いたところへ頭に返しで振り下ろす（1.30 秒で倒す）。される側は全員同じ as_blunt_v
-    mace_back:      { clip: 'mc_as_back', victim: 'as_blunt_v', gap: 0.95, kill: 1.30, time: 2.2, end: { r: 0, f: 0, yaw: 0 } },
-    warhammer_back: { clip: 'wh_as_back', victim: 'as_blunt_v', gap: 1.20, kill: 1.30, time: 2.2, end: { r: 0, f: 0, yaw: 0 } },
-    lucerne_back:   { clip: 'lc_as_back', victim: 'as_blunt_v', gap: 1.85, kill: 1.30, time: 2.2, end: { r: 0, f: 0, yaw: 0 } },
-    // 短劍（背後から）：背中を刺す。片手劍の背刺と同じ並び・時刻（される側は as_back_v）
-    dagger_back:    { clip: 'dg_as_back', victim: 'as_back_v', gap: 0.64, kill: 0.40, time: 2.03, end: { r: 0, f: 0, yaw: 0 } },
-    // 雙劍（背後から）：2 本を同時に背中へ突き刺し、蹴り飛ばして抜く。片手劍の背刺と同じ並び・時刻（される側は as_back_v）
-    dualsword_back: { clip: 'dw_as_back', victim: 'as_back_v', gap: 0.64, kill: 0.40, time: 2.03, end: { r: 0, f: 0, yaw: 0 } },
+export const CRITICAL = {
+  fatal: 4, back: 2.5,
+  reach: 2.4, backReach: 1.9, backArc: 110, face: 120,
+  dash: 8, approach: 0.35, getup: 1.3, getupSupine: 1.45, supineHip: 0.35,
+  // される側の動き：倒れきる時刻（lie 秒。傷を受けて生き残ったら、倒れきってから起き上がる）・倒れた腰が前へ動いた分（fwd m。後ろへは負）・
+  // 起き上がり方（rise：prone うつ伏せ prone_up・supine 仰向け supine_up）。模型から測った（作業用の場所の hipshift.mjs）
+  victims: {
+    as_back_v: { lie: 1.85, fwd: 1.10, rise: 'prone' }, as_slide_v: { lie: 2.30, fwd: 0.40, rise: 'prone' },
+    as_blunt_v: { lie: 1.98, fwd: 0.40, rise: 'prone' }, crit_v: { lie: 1.20, fwd: -0.66, rise: 'supine' },
   },
-  /** 武器ごとの暗殺の動き（back：相手の背中側から・front：前・横から）。無い所は、飛びかかって強い一撃 */
+  moves: {
+    back:  { clip: 'as_back',  victim: 'as_back_v',  gap: 0.64, hit: 0.40, vhit: 0.40, time: 2.03, end: { r: 0, f: 0, yaw: 0 } },
+    slide: { clip: 'as_slide', victim: 'as_slide_v', gap: 2.2,  hit: 0.60, vhit: 0.60, time: 2.6,  end: { r: -0.42, f: 3.02, yaw: 150 } },
+    // 鈍器（背後から）：相手の肩に振り下ろし（0.45 秒）、跪いたところへ頭に返しで振り下ろす（1.30 秒で傷）。される側は全員同じ as_blunt_v
+    mace_back:      { clip: 'mc_as_back', victim: 'as_blunt_v', gap: 0.95, hit: 1.30, vhit: 1.30, time: 2.2, end: { r: 0, f: 0, yaw: 0 } },
+    warhammer_back: { clip: 'wh_as_back', victim: 'as_blunt_v', gap: 1.20, hit: 1.30, vhit: 1.30, time: 2.2, end: { r: 0, f: 0, yaw: 0 } },
+    lucerne_back:   { clip: 'lc_as_back', victim: 'as_blunt_v', gap: 1.85, hit: 1.30, vhit: 1.30, time: 2.2, end: { r: 0, f: 0, yaw: 0 } },
+    // 短劍・雙劍（背後から）：片手劍の背刺と同じ並び・時刻（される側は as_back_v）
+    dagger_back:    { clip: 'dg_as_back', victim: 'as_back_v', gap: 0.64, hit: 0.40, vhit: 0.40, time: 2.03, end: { r: 0, f: 0, yaw: 0 } },
+    dualsword_back: { clip: 'dw_as_back', victim: 'as_back_v', gap: 0.64, hit: 0.40, vhit: 0.40, time: 2.03, end: { r: 0, f: 0, yaw: 0 } },
+    // 槍（背後から）：専用の動きができるまで、突き（a1）をゆっくり。される側は背刺と同じ as_back_v
+    spear_back:     { clip: 'a1', speed: 0.6, victim: 'as_back_v', gap: 1.6, hit: 0.37, vhit: 0.40, time: 1.6, end: { r: 0, f: 0, yaw: 0 } },
+    // 前から（専用の動きが無い武器）：強い技の動き。される側は crit_v（前から深手を受けて、のけぞり、膝が崩れて仰向けに倒れる）
+    mace_front:      { clip: 'mc_c2', victim: 'crit_v', gap: 1.5, hit: 0.32, vhit: 0.0, time: 1.4, end: { r: 0, f: 0, yaw: 0 } },
+    warhammer_front: { clip: 'wh_cut3', victim: 'crit_v', gap: 1.7, hit: 0.92, vhit: 0.0, time: 1.8, end: { r: 0, f: 0, yaw: 0 } },
+    dagger_front:    { clip: 'dg_c2', victim: 'crit_v', gap: 1.1, hit: 0.34, vhit: 0.0, time: 1.2, end: { r: 0, f: 0, yaw: 0 } },
+    spear_front:     { clip: 'a1', speed: 0.6, victim: 'crit_v', gap: 1.7, hit: 0.37, vhit: 0.0, time: 1.3, end: { r: 0, f: 0, yaw: 0 } },
+    lucerne_front:   { clip: 'lc_cut1', victim: 'crit_v', gap: 2.4, hit: 0.38, vhit: 0.0, time: 1.2, end: { r: 0, f: 0, yaw: 0 } },
+  },
   byWeapon: {
     armingsword: { back: 'back', front: 'slide' }, dualsword: { back: 'dualsword_back', front: 'slide' },
-    mace: { back: 'mace_back' }, warhammer: { back: 'warhammer_back' }, lucerne: { back: 'lucerne_back' }, dagger: { back: 'dagger_back' },
+    mace: { back: 'mace_back', front: 'mace_front' }, warhammer: { back: 'warhammer_back', front: 'warhammer_front' },
+    lucerne: { back: 'lucerne_back', front: 'lucerne_front' }, dagger: { back: 'dagger_back', front: 'dagger_front' },
+    spear: { back: 'spear_back', front: 'spear_front' },
   },
 };
 
 /**
+ * 崩し（ガードブレイク。2026-12-05。利用者の指示）：楯で受けた一撃のスタミナが足りなかった（受けきれなかった）ら、傷は受けずに楯を大きく弾かれ、
+ *   time 秒の間、無防備になる（致命攻撃を受ける）。動きは guard_break（楯を持つ英雄。tools/characters/body_moves.py）
+ */
+export const GUARD_BREAK = { time: 2.0 };
+
+/**
+ * 鎧の強さ（ひるむか。2026-12-05。利用者の指示）
+ *   ヘビーアーマー（heavy）：一撃の衝撃が heavy 以上ならふつうにひるむ。それより弱い衝撃は無視して、ひるまない
+ *   スーパーアーマー（super）：どんな衝撃でもひるまない（必殺技の間・水の衣・岩の鎧・クリーチャーの狂信。前の「ひるまない」）
+ *   衝撃：攻撃の impact（書いてあれば）。無ければ、傷の元の大きさ × （重い攻撃なら hImpact。軽ければ 1）
+ *   誰がヘビーアーマーかは、英雄の toughness・クリーチャーの toughness（まだ誰もいない。仕組みだけ）
+ */
+export const ARMOR = { heavy: 30, hImpact: 1.5 };
+
+/**
+ * スタミナの使い方を軽くする（2026-12-05。利用者の指示「全体的に攻撃などで消費するスタミナを減らし」。倍率は Claude の案）：
+ *   attack：攻撃（通常攻撃・溜め・強攻撃・疾驅攻撃・楯の技・弓）、dodge：回避。走る・防禦の構え・楯で受けた分は前のまま
+ */
+export const STAMINA_USE = { attack: 0.6, dodge: 0.8 };
+
+/** 刻が変わるたびに、生きている英雄の体力を、体力の上限のこの割合だけ戻す（2026-12-05。利用者の指示） */
+export const PHASE_HEAL = 0.5;
+
+/**
  * タンス・ベッドに隠れる・出る・探す動き（docs/DESIGN.md「隠れる・探す」。動きは tools/characters/hide_moves.py）。
  * どれも、家具の前の「出る所」に家具の方を向いて立ち、動きを最後までしてから隠れる・出る・開ける（利用者の指示）。
- * 探して見つけたら、そのまま引きずり出して止めを刺す（自動。避けられない）
+ * 探して見つけたら、引きずり出して無防備にする（2026-12-05 から。前は止めを刺した。止めは致命攻撃で刺す）
  *   inClip・inTime：隠れる動きと長さ（秒。終わると隠れる）、outClip・outTime：出る動き（終わると家具に背を向けて立つ）
  *   searchClip・searchTime・revealAt：探す動き・長さ・中が見える時刻（ここで見つかる）
- *   drag：引きずり出して止め（clip 攻める側・victim される側・kill 止めの時刻・time 長さ・end 動き終わりの体の位置（右 r・前 f）と向き（右回り yaw））。
- *         引きずり出す動きは片手劍だけ（ほかの武器は、される側の動きに合わせて強い一撃。動きはその武器を作るときに作る）
+ *   drag：引きずり出す（clip 攻める側・victim される側。2026-12-05 から：down 秒で引きずり出し終わって攻める側は動ける・
+ *         される側は床に仰向けで hold 秒の姿のまま、downTime 秒の間は無防備。止めは致命攻撃で、その時は動きの続き（kill 秒で刺す。time 長さ）を流す。
+ *         end 刺し終わりの攻める側の体の位置（右 r・前 f）と向き（右回り yaw）。lie 仰向けの体の腰の所（家具の方を向いた時の右 r・前 f）と、
+ *         起き上がった時の向き（家具の方からの右回り yaw）。起き上がるのは supine_up）。
+ *         lie は hide_moves.py の drag_wd_v・drag_bed_v の倒れた姿から測った（2026-12-05：どちらも頭が右、足が左。起きると左を向く＝yaw -90）。
+ *         引きずり出す動きは片手劍・雙劍だけ（ほかの武器は、探す動きのまま。止めは前からの致命攻撃の動き）
  */
 export const HIDE_ACTS = {
   wardrobe: { inClip: 'hide_wd_in', inTime: 1.7, outClip: 'hide_wd_out', outTime: 1.0, searchClip: 'search_wd', searchTime: 1.1, revealAt: 0.8,
-    drag: { clip: 'drag_wd', victim: 'drag_wd_v', kill: 1.70, time: 2.53, end: { r: 1.22, f: -0.25, yaw: 25 } } },
+    drag: { clip: 'drag_wd', victim: 'drag_wd_v', down: 1.2, hold: 1.3, downTime: 2.6, kill: 1.70, time: 2.53, end: { r: 1.22, f: -0.25, yaw: 25 }, lie: { r: 1.05, f: 0.30, yaw: -90 } } },
   bed: { inClip: 'hide_bed_in', inTime: 1.6, outClip: 'hide_bed_out', outTime: 1.47, searchClip: 'search_bed', searchTime: 1.2, revealAt: 0.7,
-    drag: { clip: 'drag_bed', victim: 'drag_bed_v', kill: 1.40, time: 2.27, end: { r: 0.02, f: -0.48, yaw: 40 } } },
+    drag: { clip: 'drag_bed', victim: 'drag_bed_v', down: 0.9, hold: 1.05, downTime: 2.6, kill: 1.40, time: 2.27, end: { r: 0.02, f: -0.48, yaw: 40 }, lie: { r: 0.0, f: 0.05, yaw: -90 } } },
 };
 
 /**
@@ -628,7 +676,7 @@ export const MIRACLES = {
  *       不動：重い間は風が溜まらず、吹き飛ばされない
  *   風：100% で崩：push m 吹き飛ばされ、stagger 秒よろめく（その間は防禦できない）。
  *       煽火：燃えている・火炎の相手に風が当たると、まわり fan.radius m の敵にも炎が fan.buildup 溜まって燃える
- *   聖：100% で眩：blind 秒、目がくらむ（天光柱と同じ。bot は相手を見失う）。盲撃：目がくらんでいる相手には、前・横からの暗殺も後ろからと同じ傷
+ *   聖：100% で眩：blind 秒、目がくらむ（天光柱と同じ。bot は相手を見失う）。盲撃：目がくらんでいる相手には、致命攻撃（背刺の外）の傷が 1.25 倍（2026-12-05 から。前は前・横からの暗殺も後ろからと同じ傷）
  */
 export const ELEMENTS = {
   guardPass: 0.5,
@@ -748,15 +796,16 @@ export const MUTATIONS = {
  *   sight：目の届く距離（m。前の 120 度）、hear：耳の良さ（音が届く距離の倍率）、home：居場所のまわりを歩き回る広さ（m）、give：見失ってから諦めるまで（秒）
  *   attack：攻撃（reach・arc・windup・recovery・damage・power・guardPierce は武器と同じ。cool：次の攻撃まで（秒）・clip：模型の動きの名前）
  */
+// backstab：背後から背刺を取れるか（2026-12-05。耕屍は利用者の指示。誦屍は取れる・鎖童は小さく取れない、は Claude の案）
 export const CREATURES = {
   // 耕屍：鍬を持った農民の成れの果て（今の作業着）。遅いが、鍬の振り下ろしが重い。楯で受けると鍬で楯を引っ掛けられ、スタミナを大きく削られる（drain）。
   // 2〜3 体で畑にいる（群れ group）
-  farmer: { name: '耕屍', era: '現代', kind: 'dead', hp: 70, armor: 1.0, weight: 'medium', size: 1.0, speed: 0.8, run: 1.35, sight: 32, hear: 1, home: 10, give: 8, group: [2, 3],
+  farmer: { name: '耕屍', era: '現代', kind: 'dead', backstab: true, hp: 70, armor: 1.0, weight: 'medium', size: 1.0, speed: 0.8, run: 1.35, sight: 32, hear: 1, home: 10, give: 8, group: [2, 3],
     look: { model: 'farmer', tools: [{ id: 'hoe', socket: 'socket_R', rot: [90, 0, 0] }] },
     attack: { reach: 2.3, arc: 60, windup: 0.75, recovery: 0.75, damage: 24, power: 'h', guardPierce: 0.2, drain: 45, cool: 1.1, clip: 'fm_chop' } },
   // 誦屍：本を持った教導師の成れの果て（近世の法衣）。相手から離れて本を読み（讀經）、まわりの仲間を「狂信」にする（速く・強く・ひるまない）。
   // 近づかれると本で打って押し返す。讀經の途中で斬られると途切れる
-  preacher: { name: '誦屍', era: '近世', kind: 'dead', hp: 60, armor: 1.05, weight: 'light', size: 1.0, speed: 0.75, run: 1.3, sight: 38, hear: 1.25, home: 8, give: 10,
+  preacher: { name: '誦屍', era: '近世', kind: 'dead', backstab: true, hp: 60, armor: 1.05, weight: 'light', size: 1.0, speed: 0.75, run: 1.3, sight: 38, hear: 1.25, home: 8, give: 10,
     look: { model: 'preacher', tools: [{ id: 'book', socket: 'socket_book' }] },
     keep: [7, 13],   // 相手との間合い（m）：近いと下がり、遠いと寄る
     chant: { time: 3.2, at: 0.8, radius: 14, zeal: 7, cool: 8, clip: 'pr_chant' },   // 讀經：at 秒から読み終わるまで、radius m の仲間に zeal 秒の狂信。cool 秒ごと

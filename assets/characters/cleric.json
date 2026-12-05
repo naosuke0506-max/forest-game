@@ -353,6 +353,22 @@
    "loop": false,
    "speed": 0.0
   },
+  "crit_v": {
+   "duration": 1.5,
+   "loop": false,
+   "speed": 0.0
+  },
+  "supine_up": {
+   "duration": 1.4667,
+   "loop": false,
+   "speed": 0.0
+  },
+  "guard_break": {
+   "duration": 2.0,
+   "loop": false,
+   "speed": 0.0,
+   "shift": 0.1943
+  },
   "hide_wd_in": {
    "duration": 1.7,
    "loop": false,

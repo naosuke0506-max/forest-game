@@ -2,7 +2,7 @@
 // 人間も bot も、同じ形の入力 { attack: 押している, guard: 押している } で動かす。
 // PlayCanvas に依存しない（後でオンライン化するとき、サーバーにそのまま移せるように）
 import { updateDive } from './swim.js';
-import { WEAPONS, COMBAT, DODGE, HEAVY, TECH, SHIELD_SKILLS, SHIELD_MOVES, SHIELDS, DASH_ATTACKS, DASH, SWIM, MIRACLES, REVIVE_TIME, ELEMENTS, ASSASSIN, ULT_BURST, ULTIMATE, PIERCE_ARROW, ULT_SPECS, ENCHANT } from './data.js';
+import { WEAPONS, COMBAT, DODGE, HEAVY, TECH, SHIELD_SKILLS, SHIELD_MOVES, SHIELDS, DASH_ATTACKS, DASH, SWIM, MIRACLES, REVIVE_TIME, ELEMENTS, CRITICAL, HIDE_ACTS, GUARD_BREAK, ARMOR, STAMINA_USE, ULT_BURST, ULTIMATE, PIERCE_ARROW, ULT_SPECS, ENCHANT } from './data.js';
 import { selectedMiracle, selectMiracle, cycleMiracle, miracleReady, startCool, updateMiracles } from './miracles.js';
 import { canUlt, spendUlt, ultOf } from './ultimate.js';
 import { createUltMoves } from './ult-moves.js';
@@ -11,12 +11,8 @@ import { keepInside, BODY_RADIUS } from './movement.js';
 import { setStance, updateStance, stanceShape, resetStance } from './stance.js';
 import { techSetOf, controlTech, updateTech, interruptTech } from './techniques.js';
 import { reactKind, startReact, updateReact } from './reactions.js';
-import { createAssassin } from './assassin.js';
+import { createCritical, meleeWeapon } from './critical.js';
 import { createHideActs } from './hide-acts.js';
-
-// 隠れる・探すに関わる動き
-const FINISH_REACH = 2.4;   // 致命の一撃が届く近さ（無防備な相手まで m）
-const FINISH_HIT = 0.45;    // 致命の一撃が入るまで（秒）
 
 const DEG = Math.PI / 180;
 const wrap = (a) => ((a + 540) % 360) - 180;
@@ -52,7 +48,7 @@ export function attackStats(weaponId, heavy = false) {
  * @param {(x: number, z: number) => number} opt.heightAt 地面の高さ
  * @param {(x: number, z: number, y?: number) => number} [opt.groundAt] 立てる高さ（家の床・階段。無ければ地面）
  * @param {object} [opt.hiding] 隠れ場所（game/hiding.js）。隠れている人には攻撃が当たらない
- * @param {object} [opt.cover] 壁裏隠れ（game/cover.js）。壁に背を付けた所から暗殺できる
+ * @param {object} [opt.cover] 壁裏隠れ（game/cover.js）。壁に背を付けた所から背刺を入れられる
  * @param {object} opt.obstacles 木の幹や岩（矢が刺さる）
  * @param {object} [opt.senses] 目（game/senses.js）
  * @param {(x: number, z: number) => ({ kind: 'grass'|'tree', x: number, z: number }|null)} [opt.flammable] 燃える物（草・木）。火炎の人が触れると火が移る
@@ -76,13 +72,14 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   const fighters = match.bodies || match.fighters;
   let clock = 0;   // 試合の時計（秒）。技の長押し・つながる時間を数える
 
+  const SA = STAMINA_USE.attack;   // 攻撃のスタミナの倍率（2026-12-05 から軽く。data.js の STAMINA_USE）
   function spendStamina(f, n) {
     f.stamina = Math.max(0, f.stamina - n);
     f.staminaDelay = COMBAT.staminaRegenDelay;
   }
 
   /** ダメージを与える。from：攻撃した人（向きの判定に使う） */
-  function damage(target, raw, attacker, { pierce = 0, through = false, fromX, fromZ, kind = 'melee', power = 'l', physical = true } = {}) {
+  function damage(target, raw, attacker, { pierce = 0, through = false, fromX, fromZ, kind = 'melee', power = 'l', physical = true, impact: impactIn } = {}) {
     if (!target.alive || match.state !== 'running') return;
     // 回避中の、攻撃が当たらない時間
     const a = target.action;
@@ -101,11 +98,14 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       const w = wallBetween(fromX, fromZ, target.x, target.z, yOf(target) + 1.1, attacker);
       if (w) { hitWall(w, amount, attacker, fromX, fromZ, target); return; }
     }
-    let guarded = false, broke = false;
+    let guarded = false;
     // 楯を通る割合：pierce は武器の「防禦の上から響く」分、skillPierce は楯の上からでも通ると決めた物の分（貫く矢 through）
     const skillPierce = through || (physical && kind === 'melee' && attacker?.aura?.kind === 'fire') ? 1 : 0;   // 紅蓮の衣（紅蓮崩天の後）の近接も、楯の上から通る
     const crush = physical && kind === 'melee' && attacker?.aura?.kind === 'rock';   // 楯の上からでも重い一撃でよろめかせる（岩の鎧＝千岩槍獄の後の槍）
-    const steady = target.action?.kind === 'ult' || firm(target) || target.zeal > 0;   // ひるまない（必殺技の間・水の衣・岩の鎧・クリーチャーの狂信）
+    // ひるむか（2026-12-05。利用者の指示）：スーパーアーマー（必殺技の間・水の衣・岩の鎧・クリーチャーの狂信・致命攻撃をしている・されている間）は
+    // どんな衝撃でもひるまない。ヘビーアーマーは衝撃が ARMOR.heavy より弱ければひるまない（data.js の ARMOR）
+    const impact0 = impactOf(raw, power, impactIn);
+    const steady = armorOf(target) === 'super' || (armorOf(target) === 'heavy' && impact0 < ARMOR.heavy);
     // 防御：前から来た物理の攻撃だけ。楯ごとに減らせる割合が違う（data.js の SHIELDS の cut：鳶形楯・大楯 100%・小楯 70%）。
     // 減らした分だけスタミナを使う。防禦の上から響く武器（pierce）は、その割合だけ通る。
     // ただし鳶形楯・大楯（100%）は、物理の攻撃を全部止める（鈍器の響く分も止める。利用者の指示 2026-11-13）。
@@ -123,26 +123,26 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       const full = !!target.shield && cut >= 1;
       const reduce = cut * (1 - (full ? skillPierce : pierce));
       const blocked = amount * reduce;
-      spendStamina(target, blocked * COMBAT.guardStaminaPerDamage);
-      amount -= blocked;
+      const need = blocked * COMBAT.guardStaminaPerDamage;
       guarded = true;
-      if (target.stamina <= 0) {                // 防御が崩れた（よろめく）
-        target.guarding = false;
-        target.action = null;
-        broke = true;
-        emit('guardBreak', { fighter: target });
+      if (need > target.stamina && !steady) {
+        // 崩し（ガードブレイク。2026-12-05。利用者の指示）：受けきるスタミナが足りない。傷は受けず、楯を大きく弾かれて無防備になる（致命攻撃を受ける）
+        spendStamina(target, target.stamina);
+        guardBreak(target, attacker, fromX, fromZ);
+        return;
       }
+      spendStamina(target, need);
+      amount -= blocked;
     }
     target.stats.hp -= amount;
     target.hitFlash = 0.25;
     if (target.cover) cover?.exit(target);   // 攻撃を受けたら壁から離れる
     target.lastHitBy = attacker;
     // 受けた動き：被弾（軽い・重い）・よろめき・防禦の受け（game/reactions.js）。ひるむ時間もここで決まる
-    if (!steady) startReact(target, reactKind(target, { guarded, broke, power, pierce, impact, crush }), fromX, fromZ);
+    if (!steady) startReact(target, reactKind(target, { guarded, power, pierce, impact, crush }), fromX, fromZ);
     if (crush && guarded && !steady) { target.guarding = false; if (target.action?.kind === 'shield') target.action = null; }   // 岩の鎧の槍：楯ごとよろめく
     if (!guarded && !steady) {                   // まともに受けるとひるむ（振りかぶり・溜めも止まる）
       const ta = target.action;
-      if (ta?.kind === 'assassinate' && !ta.hit) { assassin.cancel(target); target.action = null; }   // 止めを刺す前に斬られた：相手を放す
       if (ta?.kind === 'drag' && !ta.hit) { if (ta.victim.action?.kind === 'dragged') ta.victim.action = null; target.action = null; }
       if (ta && ['hideIn', 'hideOut', 'search'].includes(ta.kind)) target.action = null;   // 隠れる・出る・探すのを取りやめる
       if (ta && ((ta.kind === 'attack' && !ta.hit) || (ta.kind === 'shield' && !ta.hit) || ta.kind === 'charge' || ta.kind === 'charge2')) target.action = null;
@@ -185,6 +185,34 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   }
   /** 水の衣・岩の鎧（必殺技の後）：受ける傷が減り、ひるまず、吹き飛ばされない */
   function firm(t) { const k = t.aura?.kind; return k === 'water' || k === 'rock'; }
+  /**
+   * 鎧の強さ（2026-12-05。利用者の指示。data.js の ARMOR）：'super'（どんな衝撃でもひるまない）・'heavy'（弱い衝撃ではひるまない）・null（ふつう）。
+   * スーパーアーマー：必殺技の間・水の衣・岩の鎧・クリーチャーの狂信（前の「ひるまない」）と、致命攻撃をしている・されている間。
+   * ヘビーアーマー：その人の toughness が 'heavy'（英雄・クリーチャーの数で決める。今はまだ誰もいない）か、f.heavyArmor 秒の間
+   */
+  function armorOf(t) {
+    const k = t.action?.kind;
+    if (k === 'ult' || k === 'critical' || k === 'critted' || firm(t) || t.zeal > 0 || t.toughness === 'super') return 'super';
+    if (t.toughness === 'heavy' || t.heavyArmor > 0) return 'heavy';
+    return null;
+  }
+  /** 一撃の衝撃：書いてあればその数。無ければ傷の元の大きさ（重い攻撃は ARMOR.hImpact 倍） */
+  const impactOf = (raw, power, given) => given ?? raw * (power === 'h' ? ARMOR.hImpact : 1);
+  /**
+   * 崩し（ガードブレイク）：楯を大きく弾かれ（guard_break の動き）、GUARD_BREAK.time 秒の間、無防備（helpless）になる。
+   * その間に攻擊ボタンを押した相手は致命攻撃を入れられる（game/critical.js）
+   */
+  function guardBreak(t, by, fromX, fromZ) {
+    t.guarding = false;
+    if (t.action && !LOCKED.has(t.action.kind)) t.action = null;
+    interruptTech(t);
+    startReact(t, 'guard_break', fromX ?? t.x, fromZ ?? t.z);
+    t.helpless = Math.max(t.helpless || 0, GUARD_BREAK.time);
+    t.stun = Math.max(t.stun, GUARD_BREAK.time);
+    t.guardBroken = GUARD_BREAK.time;
+    t.lastHitBy = by;
+    emit('guardBreak', { fighter: t, by });
+  }
   /** 紅蓮の衣：当てた相手のまわりで炎が爆ぜる（炎の傷・火炎を溜める。本人には効かない） */
   function fireBurst(f, at) {
     const A = ULT_SPECS.blunt.aura, ay = yOf(at);
@@ -313,7 +341,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (t.cover) cover?.exit(t);
       t.guarding = false;
       interruptTech(t);
-      t.action = { kind: 'getup', t: 0, time: EE.fall, fell: true };   // 倒れた姿から起き上がる（暗殺で生き残った時と同じ動き）
+      t.action = { kind: 'getup', t: 0, time: EE.fall, fell: true };   // 倒れた姿から起き上がる（致命攻撃・背刺で生き残った時と同じ動き）
       t.stun = Math.max(t.stun, EE.fall);
     }
     emit('ailment', { fighter: t, by, el: 'earth', time: EE.heavy });
@@ -505,10 +533,10 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (a.t >= d.invuln[0] && a.t <= d.invuln[1]) { emit('dodged', { attacker: f, target: t }); return; }
     }
     if (t.invuln > 0) return;   // 必殺技の間・蘇ったばかり：押されない
-    if (firm(t)) { t.lastHitBy = f; emit('shieldPushed', { attacker: f, target: t }); return; }   // 水の衣・岩の鎧：崩れない
+    if (armorOf(t) === 'super') { t.lastHitBy = f; emit('shieldPushed', { attacker: f, target: t }); return; }   // スーパーアーマー（水の衣・岩の鎧・致命攻撃の間など）：崩れない
     if (t.cover) cover?.exit(t);
     t.guarding = false;
-    if (a && ['attack', 'charge', 'charge2', 'shield', 'draw', 'release', 'finisher', 'hideIn', 'hideOut', 'search'].includes(a.kind)) t.action = null;
+    if (a && ['attack', 'charge', 'charge2', 'shield', 'draw', 'release', 'hideIn', 'hideOut', 'search'].includes(a.kind)) t.action = null;
     interruptTech(t);
     startReact(t, 'stagger', f.x, f.z);
     t.react.push = S.push;          // よろめきの動きより遠くへ押し返す（見た目は render/character-view.js が合わせる）
@@ -517,10 +545,10 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     emit('shieldPushed', { attacker: f, target: t });
   }
 
-  /** 致命の一撃・暗殺：一撃で倒す */
+  /** 倒す（致命の一撃・背刺で倒しきった・火炎で焦げた など） */
   function lethal(target, attacker, how) {
     if (!target.alive || match.state !== 'running') return;
-    // 教練の自分（deathless）：倒れない。体力を戻し、「やられた」ことだけ知らせる（暗殺避けの教練でやり直せるように）
+    // 教練の自分（deathless）：倒れない。体力を戻し、「やられた」ことだけ知らせる（教練でやり直せるように）
     if (target.deathless) {
       target.stats.hp = target.stats.maxHp;
       target.hitFlash = 0.25;
@@ -678,7 +706,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   function blowAway(t, fromX, fromZ, push, stun) { knock(t, fromX, fromZ, push, stun, 0.9); }
   /** 吹き飛ばす（必殺技・聖火彈）：push m 外へ、time 秒かけて下がり、stun 秒ひるむ。水の衣・岩の鎧はひるまない（吹き飛ばない） */
   function knock(t, fromX, fromZ, push, stun, time = 0.9) {
-    if (!t.alive || t.invuln > 0 || firm(t) || t.heavy > 0) return;   // 不動（組み合わせ）：重い間は吹き飛ばされない
+    if (!t.alive || t.invuln > 0 || firm(t) || t.heavy > 0 || t.action?.kind === 'critted' || t.action?.kind === 'critical') return;   // 不動（組み合わせ）：重い間は吹き飛ばされない。致命攻撃の間も動かさない
     if (t.cover) cover?.exit(t);
     const ta = t.action;
     if (ta && !LOCKED.has(ta.kind)) t.action = null;
@@ -807,41 +835,63 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   }
 
   /**
-   * 暗殺の傷（利用者の指示 2026-11-18）：一撃で倒さず、体力の上限の割合を削る（後ろから 6 割・前と横から 2 割 5 分）。
-   * 残りの体力がそれより少なければ倒れる。生き残った相手は、される動きの後で起き上がる（getup）。教練の自分は今までどおり「やられた」
+   * 致命攻撃・背刺の傷（2026-12-05。利用者が選んだ「武器の強さで」）：base は武器の強さ × 倍率（game/critical.js）。
+   * 攻める人の攻擊力を掛け、守る人の防禦力と鎧で減らす。楯・回避では防げない。倒しきれなければ、される動きの後で起き上がる。
+   * 教練の自分（deathless）は倒れない（体力を戻して「やられた」）
    */
-  function assassinWound(t, f, back) {
-    if (!t.alive) return;
-    if (t.deathless) { lethal(t, f, 'assassinate'); return; }
-    if (t.invuln > 0) return;
-    const blindHit = !back && t.blind > 0;   // 盲撃（組み合わせ）：目がくらんでいる相手には、前・横からも後ろと同じ傷
-    if (blindHit) emit('combo', { fighter: t, by: f, combo: 'blind' });
-    const cut = t.stats.maxHp * (back || blindHit ? ASSASSIN.cut.back : ASSASSIN.cut.front);
-    if (t.stats.hp <= cut + 0.01) { lethal(t, f, 'assassinate'); return; }
-    t.stats.hp -= cut;
+  function criticalWound(t, f, type, base) {
+    if (!t.alive || t.invuln > 0) return;
+    let amount = (base * (f?.stats.attack ?? 1) * t.armor) / t.stats.defense;
+    if (firm(t)) amount *= 1 - t.aura.cut;   // 水の衣・岩の鎧：傷が減る
+    const blindHit = type !== 'back' && t.blind > 0;   // 致命の一撃（床に倒れた相手へも）
+    if (blindHit) { amount *= 1.25; emit('combo', { fighter: t, by: f, combo: 'blind' }); }   // 盲撃：目がくらんでいる相手には、少し深く入る
+    if (t.stats.hp <= amount + 0.01) { lethal(t, f, type === 'back' ? 'backstab' : 'fatal'); return; }
+    t.stats.hp -= amount;
     t.hitFlash = 0.25;
     t.lastHitBy = f;
-    if (t.action?.kind === 'assassinated') t.action.struck = true;   // 倒れる動きまで見せてから、起き上がる
-    emit('hit', { attacker: f, target: t, amount: cut, guarded: false, kind: 'assassinate', wound: true, back });
+    if (t.action?.kind === 'critted') t.action.struck = true;   // 倒れる動きまで見せてから、起き上がる
+    emit('hit', { attacker: f, target: t, amount, guarded: false, kind: type === 'back' ? 'backstab' : 'fatal', wound: true });
   }
 
-  /** f の近く（reach 以内・同じ高さ）にいる相手のうち、条件に合う一番近い人 */
-  function nearestFoe(f, reach, test = () => true) {
-    let best = null, bd = reach;
-    const fy = yOf(f);
-    for (const t of fighters) {
-      if (t === f || !t.alive || t.hidden || !test(t)) continue;
-      const d = Math.hypot(t.x - f.x, t.z - f.z);
-      if (d < bd && Math.abs(yOf(t) - fy) < 1.3) { bd = d; best = t; }
+  // 致命攻撃と背刺（game/critical.js。2026-12-05。暗殺の代わり）：攻擊ボタンで、無防備な相手・背中を見せた相手へ
+  const critical = createCritical({
+    fighters, yOf, move: (f, dx, dz) => shove(f, dx, dz), wound: criticalWound, sight, emit,
+    ready(f) {
+      if (f.hidden) hiding?.exit(f);
+      if (f.cover) cover?.exit(f);
+      resetStance(f);   // 動きは立ってから
+      // 弓兵：弓を持っていれば、短劍に持ち替える
+      const m = meleeWeapon(f);
+      if (m !== f.weapon) { f.weapon = m; emit('switch', { fighter: f, weapon: f.weapon }); }
+    },
+  });
+  /**
+   * 倒れた姿から起き上がる（getup）。rise：'prone'（うつ伏せ。prone_up）・'supine'（仰向け。supine_up）。
+   * 引きずり出されて床に仰向けだった（spot がある）ときは、体の位置と向きを、床に倒れている体の所（HIDE_ACTS の lie）へ移す
+   * （それまでは家具の前の出る所にいて、引きずり出される動きの中で体が床に倒れている。見た目は動きを替える時に混ぜずに移る＝snapPose）
+   */
+  function getUp(f, rise, spot = null, fwd = 0) {
+    f.action = { kind: 'getup', t: 0, rise, time: rise === 'supine' ? CRITICAL.getupSupine : CRITICAL.getup };
+    // 起き上がる動きの始めの腰が、倒れた体の腰に重なるように、体の位置を移す（見た目は切り替えで飛ばない。f.snapPose）
+    //   fwd：される動きで腰が前へ動いた分（m）。仰向けから起きる動き（supine_up）の腰は、立つ所の supineHip m 後ろ
+    let mx = 0, mz = 0;
+    if (rise === 'supine' && spot) {
+      const L = (HIDE_ACTS[spot.kind] || HIDE_ACTS.wardrobe).drag.lie;
+      if (L) {
+        const r = spot.yaw * DEG, fx = -Math.sin(r), fz = -Math.cos(r), rx = Math.cos(r), rz = -Math.sin(r);
+        f.x = spot.outX; f.z = spot.outZ;
+        mx = rx * L.r + fx * L.f; mz = rz * L.r + fz * L.f;
+        f.yaw = spot.yaw - L.yaw;
+      }
     }
-    return best;
+    const k = fwd + (rise === 'supine' ? CRITICAL.supineHip : 0), yr = f.yaw * DEG;
+    mx += -Math.sin(yr) * k; mz += -Math.cos(yr) * k;
+    if (mx || mz) shove(f, mx, mz);
+    f.snapPose = true;
   }
-  const faceTo = (f, t) => { f.yaw = (Math.atan2(-(t.x - f.x), -(t.z - f.z)) * 180) / Math.PI; };
-  // 暗殺（game/assassin.js）：暗殺ボタンで、近くの相手を一撃で倒す
-  const assassin = createAssassin({ fighters, senses, yOf, move: (f, dx, dz) => shove(f, dx, dz), lethal, wound: assassinWound, emit });
-  // タンス・ベッドに隠れる・出る・探す動きと、見つけたら引きずり出して止め（game/hide-acts.js）
-  const acts = hiding ? createHideActs({ hiding, move: (f, dx, dz) => shove(f, dx, dz), lethal, emit }) : null;
-  const LOCKED = new Set(['assassinate', 'assassinated', 'hideIn', 'hideOut', 'search', 'drag', 'dragged', 'ult', 'revive', 'getup']);   // している間はほかのことができない（必殺技の間も）
+  // タンス・ベッドに隠れる・出る・探す動きと、見つけたら引きずり出して無防備に（game/hide-acts.js）
+  const acts = hiding ? createHideActs({ hiding, emit }) : null;
+  const LOCKED = new Set(['critical', 'critted', 'downed', 'hideIn', 'hideOut', 'search', 'drag', 'dragged', 'ult', 'revive', 'getup']);   // している間はほかのことができない（必殺技の間も）
   /** 押されて動く（木や岩・壁を避け、歩ける範囲の中・床の高さへ）。実際に動いた分を返す */
   const shove = (f, dx, dz) => {
     const ox = f.x, oz = f.z;
@@ -1052,8 +1102,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     /** マルチ（2026-12-03）：全部の知らせを受ける（親が子へ送る。net/net-host.js）。replay：子の側で、親から届いた知らせを流す（net/net-guest.js） */
     tap(fn) { taps.push(fn); },
     replay(type, data) { (listeners[type] || []).forEach((fn) => fn(data)); },
-    // 属性の当たり・状態異常を溜める・吹き飛ばす・暗殺の傷（計算の試験と、③-2 の操の技から使う）
-    afflict, elementHit, knock, assassinWound,
+    // 属性の当たり・状態異常を溜める・吹き飛ばす（計算の試験と、③-2 の操の技から使う）
+    afflict, elementHit, knock, criticalWound, guardBreak, armorOf,
 
     /**
      * 1 人分の入力を受ける（毎フレーム、移動の後に呼ぶ）
@@ -1082,8 +1132,6 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       f._dodgeHeld = !!input.dodge;
       const searchPressed = input.search && !f._searchHeld;
       f._searchHeld = !!input.search;
-      const assassinPressed = input.assassinate && !f._assassinHeld;
-      f._assassinHeld = !!input.assassinate;
       const shieldPressed = input.shield && !f._shieldHeld;   // 楯攻撃ボタン（楯の技 guardAttack をすぐ出す）
       f._shieldHeld = !!input.shield;
       const ultPressed = input.ult && !f._ultHeld;            // 必殺ボタン（game/ultimate.js。PC は G）
@@ -1098,37 +1146,35 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (f.left === 'miracle' && (swapPressed || swapBackPressed) && cycleMiracle(f, swapPressed ? 1 : -1)) emit('miracleSelect', { fighter: f, id: selectedMiracle(f) });
       const castWant = f.left === 'miracle' && (leftPressed || !!input.miracle);
       if (input.viewYaw != null) f._viewYaw = input.viewYaw;   // 見ている向き（雷霆一閃は、体に戻った時のカメラの向きへ踏み込む）
-      // 暗殺している・されている・隠れる・出る・探す・引きずり出す間は、ほかのことはできない
+      // 致命攻撃をしている・されている・隠れる・出る・探す・引きずり出す間は、ほかのことはできない
       if (LOCKED.has(f.action?.kind)) { f.guarding = false; return; }
+      // 無防備（崩し・雷痺など）：何もできない
+      if (f.helpless > 0) { f.guarding = false; return; }
       // 泳いでいる間は、攻撃・防禦・回避・技能はできない（利用者の指示 2026-11-14：川は泳げる。game/swim.js）。していたことも止まる
       if (f.swimming) { f.guarding = false; if (f.action && f.action.kind !== 'dodge') f.action = null; return; }
       // 落ちている間（天坑の縦穴。game/fall.js）と、梯子に掴まっている間（教会の隠し扉。world/church.js）も、何もできない
       if (f.falling || f.ladder) { f.guarding = false; if (f.action && f.action.kind !== 'dodge') f.action = null; return; }   // 梯子に掴まっている間も
       if (f.stun > 0) { f.guarding = false; if (f.action?.kind === 'draw') f.action = null; return; }
       // 必殺技（利用者の指示 2026-11-25）：1 つの試合で 1 回（延長戰でもう 1 回）。攻撃・溜め・弓を引いている途中からでも出せる。
-      // 隠れている間・ひるんでいる間・回避の間・暗殺などの間は出せない（game/ultimate.js の canUlt）。出せなければ 'ultDenied' を知らせる
+      // 隠れている間・ひるんでいる間・回避の間・致命攻撃などの間は出せない（game/ultimate.js の canUlt）。出せなければ 'ultDenied' を知らせる
       if (ultPressed) {
         if (canUlt(f)) { startUlt(f); return; }
         emit('ultDenied', { fighter: f });
       }
 
-      // 暗殺ボタン（攻擊ボタンとは別）：近くに暗殺できる相手がいれば（game/assassin.js）。
-      // 隠れ場所・壁裏から飛び出すときだけ（避ける猶予がある。何もない所ではできない）
-      if (assassinPressed) {
-        const c = assassin.find(f);
-        if (c) {
-          if (f.hidden) hiding?.exit(f);
-          if (f.cover) cover?.exit(f);
-          resetStance(f);   // 暗殺の動きは立ってから
-          assassin.start(f, c.target, c.grace);
-          return;
-        }
+      // 隠れている：ほかのことはできない（出るのは「出る」ボタン。game/hiding.js）。ただし背中を見せた相手がすぐ前にいれば、攻擊で飛び出して背刺
+      if (f.hidden) {
+        f.guarding = false;
+        if (pressed) { const c = critical.find(f); if (c) critical.start(f, c.target, c.type); }
+        return;
       }
-      // 隠れている：ほかのことはできない（出るのは「出る」ボタン。game/hiding.js）
-      if (f.hidden) { f.guarding = false; return; }
-      // 壁裏隠れ：壁から離れるのは、暗殺したとき・「離壁」で離れたとき（攻撃を受けたとき・倒れたときも）だけ。
-      // 攻撃・左手・回避は、壁に隠れている間は何もしない
-      if (f.cover) { f.guarding = false; return; }
+      // 壁裏隠れ：壁から離れるのは、「離壁」で離れたとき（攻撃を受けたとき・倒れたときも）と、背刺を取れる相手がいて攻擊を押したとき。
+      // ほかの攻撃・左手・回避は、壁に隠れている間は何もしない
+      if (f.cover) {
+        f.guarding = false;
+        if (pressed) { const c = critical.find(f); if (c) { critical.start(f, c.target, c.type); return; } }
+        return;
+      }
       // 姿勢：伏せる・起き上がる途中は何もできない。伏せているときは、攻撃・左手・回避を押すと起き上がる（その押下では何もしない）。
       // しゃがんでいれば、すぐ立って、そのまま攻撃・防御・回避する（game/stance.js）
       if (f.stanceT > 0) { f.guarding = false; return; }
@@ -1143,10 +1189,10 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         const spot = hiding.nearest(f);
         if (spot && acts.startSearch(f, spot)) return;   // 開けて覗く動きの後で中が見える（game/hide-acts.js）
       }
-      // 致命の一撃：無防備な相手（見つけて引きずり出した相手など）が近くにいれば、攻撃ボタンで
-      if (pressed && !f.action) {
-        const t = nearestFoe(f, FINISH_REACH, (o) => o.helpless > 0);
-        if (t) { faceTo(f, t); f.action = { kind: 'finisher', t: 0, target: t }; f.guarding = false; emit('finisherStart', { attacker: f, target: t }); return; }
+      // 致命攻撃・背刺（game/critical.js。2026-12-05）：無防備な相手（崩し・雷痺・引きずり出された）か、背中を見せた相手が近くにいれば、攻擊ボタンで
+      if (pressed && (!f.action || f.action.kind === 'draw')) {
+        const c = critical.find(f);
+        if (c) { f._press = { at: clock, follow: false, used: true }; critical.start(f, c.target, c.type); return; }
       }
 
       // 奇跡を唱える（祓魔僧）：何もしていないときだけ。唱える動きの間は動けず、効き目が出る前に攻撃を受けてひるむと途切れる
@@ -1185,7 +1231,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         emit('switch', { fighter: f, weapon: f.weapon });
       }
       const d = DODGE[f.weight] || DODGE.medium;
-      if (dodgePressed && (!f.action || f.action.kind === 'draw') && f.stamina >= d.stamina * 0.5) {
+      const dodgeCost = d.stamina * STAMINA_USE.dodge;   // 回避のスタミナ（2026-12-05 から軽く。data.js の STAMINA_USE）
+      if (dodgePressed && (!f.action || f.action.kind === 'draw') && f.stamina >= dodgeCost * 0.5) {
         let mx = input.moveX || 0, my = input.moveY || 0;
         if (Math.hypot(mx, my) < 0.2) { mx = 0; my = -1; }
         const len = Math.hypot(mx, my);
@@ -1195,7 +1242,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         const far = (f.aura?.kind === 'thunder' ? ULT_SPECS.sword.aura.dodge : 1) * (f.heavy > 0 ? EE.dodge : 1);   // 重い間は回避が短い
         f.action = { kind: 'dodge', t: 0, dirX: (fx * my + rx * mx) / len, dirZ: (fz * my + rz * mx) / len, moved: 0, dist: d.distance * far, bolt: far > 1 && f.aura?.kind === 'thunder' };
         f.guarding = false;
-        spendStamina(f, d.stamina);
+        spendStamina(f, dodgeCost);
         emit('dodge', { fighter: f });
         // 火炎：回避を続けて（間が EF.gap 秒以内で EF.dodges 回）転がると、火が消える
         if (f.blaze) {
@@ -1215,8 +1262,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         const tapped = leftReleased && clock - (f._leftDownAt ?? -9) < TECH.hold;
         const want = shieldPressed || (pressed && leftHeld) ? moves.guardAttack : tapped ? moves.tap : null;
         const S = want && SHIELD_SKILLS[want];
-        if (S && f.stamina >= S.stamina * 0.5) {
-          spendStamina(f, S.stamina);
+        if (S && f.stamina >= S.stamina * SA * 0.5) {
+          spendStamina(f, S.stamina * SA);
           f.action = { kind: 'shield', t: 0, skill: S, name: want, hit: false };
           f.guarding = false;
           if (pressed) f._press = { at: clock, follow: false, used: true };   // この押下で通常攻撃・溜めを出さない（game/techniques.js）
@@ -1228,9 +1275,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       // 疾驅攻撃：全速力で走っている間の攻擊ボタン（data.js の DASH_ATTACKS・DASH）。威力が大きい反面、隙も大きい。
       // 振り始めに前へ滑り、動きの後は DASH.recover 秒動けない。全速力はここで終わる
       const dashTech = w.kind === 'melee' && f.sprinting && DASH_ATTACKS[f.weapon];
-      if (pressed && dashTech && !f.action && f.stamina >= DASH.stamina * 0.5) {
+      if (pressed && dashTech && !f.action && f.stamina >= DASH.stamina * SA * 0.5) {
         const T = { ...dashTech, dash: true, single: true, power: DASH.power, recover: DASH.recover, chain: dashTech.time, stamina: DASH.stamina };
-        spendStamina(f, DASH.stamina);
+        spendStamina(f, DASH.stamina * SA);
         f.action = { kind: 'attack', t: 0, hit: false, heavy: true, tech: T, name: 'dash', step: 0, charge: 0, n: 0, moved: 0 };
         f._press = { at: clock, follow: false, used: true };   // この押下で通常攻撃・溜めを出さない（game/techniques.js）
         f.guarding = false;
@@ -1243,11 +1290,11 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         // 強攻撃（左手）を先に見る：両方押したときは重い方
         const heavy = f.left === 'heavy' && leftPressed;
         const a = attackStats(f.weapon, heavy);
-        const cost = a.stamina;
+        const cost = a.stamina * SA;
         // 技のある武器（片手劍・長劍）：短く押す＝通常攻撃、長押し＝溜め（game/techniques.js）。左手の強攻撃は今までどおり
         const set = techSetOf(f.weapon);
         if (set && !(heavy && !f.action)) {
-          controlTech(f, set, input, clock, { pressed, released, held: attackIn, instant, spend: spendStamina, emit });
+          controlTech(f, set, input, clock, { pressed, released, held: attackIn, instant, spend: spendStamina, scale: SA, emit });
         } else if ((pressed || heavy) && !f.action && f.stamina >= cost * 0.5) {
           f.action = { kind: 'attack', t: 0, hit: false, heavy };
           spendStamina(f, cost);
@@ -1255,11 +1302,11 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         }
       } else {
         // 弓：押して引き、離して放つ
-        if (pressed && !f.action && f.stamina >= w.stamina * 0.5) f.action = { kind: 'draw', t: 0 };
+        if (pressed && !f.action && f.stamina >= w.stamina * SA * 0.5) f.action = { kind: 'draw', t: 0 };
         if (released && f.action?.kind === 'draw') {
           if (f.action.t >= w.minDraw) {
             fire(f, w, Math.min(1, f.action.t / w.drawTime));
-            spendStamina(f, w.stamina);
+            spendStamina(f, w.stamina * SA);
             f.action = { kind: 'release', t: 0 };
           } else {
             f.action = null;
@@ -1370,7 +1417,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
           } else if (a.kind === 'revive') {
             if (a.t >= REVIVE_TIME) f.action = null;   // 蘇る動き（cl_rise）の間は何もできない
           } else if (a.kind === 'getup') {
-            if (a.t >= (a.time ?? ASSASSIN.getup)) f.action = null;   // 暗殺されて生き残った・重で転んだ：倒れた姿から起き上がる（prone_up）
+            if (a.t >= (a.time ?? CRITICAL.getup)) f.action = null;   // 致命攻撃・背刺で生き残った・重で転んだ・引きずり出された：倒れた姿から起き上がる（prone_up・supine_up）
           } else if (a.kind === 'recover') {
             if (a.t >= a.time) f.action = null;   // 疾驅攻撃の後の隙：動けない・何もできない
           } else if (a.kind === 'shield') {
@@ -1379,19 +1426,25 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
             if (a.t >= a.skill.time) f.action = null;
           } else if (acts && ['hideIn', 'hideOut', 'search', 'drag', 'dragged'].includes(a.kind)) {
             acts.update(f, a);   // 隠れる・出る・探す・引きずり出して止め（game/hide-acts.js）
-          } else if (a.kind === 'finisher') {
-            const t = a.target;
-            if (t.alive) faceTo(f, t);
-            if (!a.hit && a.t >= FINISH_HIT) {
-              a.hit = true;
-              if (t.alive && t.helpless > 0 && Math.hypot(t.x - f.x, t.z - f.z) < FINISH_REACH + 0.6) lethal(t, f, 'finisher');
+          } else if (a.kind === 'critical') {
+            critical.update(f, a, dt);   // 寄って、動きの決まった時刻に刺す（game/critical.js）
+          } else if (a.kind === 'critted') {
+            // 致命攻撃・背刺をされている：刺される（刺す人が倒れた・やめたら放される）。傷を受けて生き残ったら、倒れた姿から起き上がる
+            // 生き残った人は、される動きで倒れきってから起き上がる（CRITICAL.victims の lie 秒。刺す人の動きが先に終わっても待つ）
+            const by = a.by, ba = by.action;
+            if (!by.alive || ba?.kind !== 'critical' || ba.target !== f) {
+              const V = CRITICAL.victims[a.clip];
+              const played = (a.from || 0) + Math.max(0, a.t - (a.delay || 0));
+              if (a.struck && f.alive && V && played < V.lie) { /* まだ倒れている途中 */ }
+              else if (a.struck && f.alive) {
+                if (a.down) getUp(f, 'supine', a.down.spot);   // 引きずり出されて床に仰向けだった
+                else getUp(f, V?.rise || 'prone', null, V?.fwd || 0);
+                f.helpless = 0; f.stun = 0;
+              } else f.action = a.down && f.helpless > 0 ? a.down : null;
             }
-            if (a.t >= FINISH_HIT + 0.45) f.action = null;
-          } else if (a.kind === 'assassinate') {
-            assassin.update(f, a, dt);   // 飛びかかって、動きの決まった時刻に止めを刺す（game/assassin.js）
-          } else if (a.kind === 'assassinated') {
-            // 暗殺されている：止めを刺される（暗殺する人が倒れた・ひるんだら放される）。傷を受けて生き残ったら、起き上がる
-            if (!a.by.alive || a.by.action?.kind !== 'assassinate') f.action = a.struck && f.alive ? { kind: 'getup', t: 0 } : null;
+          } else if (a.kind === 'downed') {
+            // 引きずり出されて床に仰向け（無防備）：時間が来たら起き上がる
+            if (!(f.helpless > 0)) getUp(f, 'supine', a.spot);
           } else if (a.kind === 'dodge') {
             // 始めに速く、終わりにゆっくり進む
             const d = DODGE[f.weight] || DODGE.medium;
@@ -1450,7 +1503,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     hideIn: (f, spot) => acts?.startHide(f, spot) ?? false,
     /** 隠れ場所から出る（出る動きをしてから、家具に背を向けて立つ）。始めたら true */
     hideOut: (f) => acts?.startExit(f) ?? false,
-    /** f が今暗殺できる相手 { target, grace } か null（暗殺ボタンを出す・bot が使う） */
-    assassinTarget: (f) => assassin.find(f),
+    /** f が今、攻擊ボタンで致命攻撃・背刺を入れられる相手 { target, type（fatal・back・down）} か null（攻擊ボタンの表示・bot が使う） */
+    criticalTarget: (f) => critical.find(f),
   };
 }

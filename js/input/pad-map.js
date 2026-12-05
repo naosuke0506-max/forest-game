@@ -20,7 +20,7 @@ const parts = (k) => (typeof k === 'string' ? k.split('+').map(Number) : [k]);
  * name は漢字（ボタンの名前と同じ）、sub は今の言葉の添え書き
  */
 export const ACTIONS = [
-  { id: 'attack', name: '攻擊', sub: '攻撃・暗殺・とどめ', kind: 'held' },
+  { id: 'attack', name: '攻擊', sub: '攻撃・致命・背刺', kind: 'held' },
   { id: 'guard', name: '防禦', sub: '押している間、楯で守る', kind: 'held' },
   { id: 'heavy', name: '薙拂', sub: '巖嶽槍王の強い攻撃', kind: 'held' },
   { id: 'cast', name: '奇跡', sub: '天啓聖者の奇跡を唱える', kind: 'held' },

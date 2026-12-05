@@ -169,7 +169,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     spawn: (x, z, yaw) => { player.spawn(x, z, yaw); me.x = x; me.z = z; me.yaw = yaw; me.y = player.position.y; },
   });
   if (lesson) {
-    me.deathless = true;   // 教練では自分は倒れない（暗殺されても体力が戻り、やり直せる。game/combat.js の lethal）
+    me.deathless = true;   // 教練では自分は倒れない（致命の一撃を受けても体力が戻り、やり直せる。game/combat.js の lethal）
     const foeFighters = fighters.filter((f) => !f.isPlayer);
     lesson.setup(lessonCtx());
     for (const f of foeFighters) if (!f.hidden) f.y = (groundAt || ((x, z) => terrain.heightAt(x, z)))(f.x, f.z, f.y ?? null);
@@ -453,10 +453,23 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const COMBO_MSG = { shock: '感電：濡れた相手に雷がよく通った', fan: '煽火：風で炎が燃え広がった', blind: '盲撃：目がくらんだ相手を、前から深く斬った' };
   combat.on('combo', ({ fighter, by, combo }) => { if ((by === me || fighter === me) && COMBO_MSG[combo]) hud.addFeed(COMBO_MSG[combo]); });
   combat.on('fireSpread', ({ fire }) => { if (fire.kind === 'tree' && Math.hypot(fire.x - me.x, fire.z - me.z) < 25) hud.addFeed('木に火が移った'); });
-  combat.on('hit', ({ attacker, target, kind, wound, back }) => {
-    if (kind !== 'assassinate' || !wound) return;
-    if (attacker === me) hud.addFeed(`暗殺（${back ? '背後' : '前・横'}）：体力の ${back ? '6 割' : '2 割 5 分'}を削った`);
-    else if (target === me) hud.addFeed(`暗殺された：体力の ${back ? '6 割' : '2 割 5 分'}を失った`);
+  // 致命攻撃・背刺・崩し・引きずり出し（2026-12-05。game/critical.js）
+  const CRIT_NAME = { fatal: '致命の一撃', down: '致命の一撃', back: '背刺' };
+  combat.on('hit', ({ attacker, target, kind, amount, wound }) => {
+    if (!wound || (kind !== 'fatal' && kind !== 'backstab')) return;
+    const name = kind === 'backstab' ? '背刺' : '致命の一撃';
+    if (attacker === me) hud.addFeed(`${name}：${target.name}の体力を ${Math.round(amount)} 削った`);
+    else if (target === me) hud.addFeed(`${attacker.name}の${name}を受けた`);
+  });
+  combat.on('critical', ({ attacker, target, type }) => {
+    if (target === me) hud.centerMsg(CRIT_NAME[type] || '致命の一撃', type === 'back' ? '背後を取られた' : '無防備なところを突かれた', 1.4);
+  });
+  combat.on('guardBreak', ({ fighter, by }) => {
+    if (fighter === me) hud.centerMsg('崩', '楯を弾かれた：しばらく無防備', 1.6);
+    else if (by === me) hud.addFeed(`${fighter.name}の楯を崩した。攻擊で致命の一撃`);
+  });
+  combat.on('downed', ({ fighter, by }) => {
+    if (by === me) hud.addFeed(`${fighter.name}を引きずり出した。攻擊で致命の一撃`);
   });
   combat.on('miracle', ({ fighter, id, amount }) => {
     if (fighter !== me) return;
@@ -504,12 +517,13 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   document.getElementById('settings-btn').innerHTML = ICONS.gear;
   const attackBtn = document.getElementById('btn-attack');
   const attackLabel = () => (WEAPONS[me.weapon].kind === 'bow' ? L.shoot : me.weapon === 'spear' ? L.thrust : L.attack);
-  let attackMode = '';   // 攻撃ボタンの今の表示（ふつう / 暗殺 / とどめ）
+  let attackMode = '';   // 攻撃ボタンの今の表示（ふつう / 致命 / 背刺。2026-12-05 から。前は暗殺・とどめ）
   const refreshAttack = (mode = attackMode) => {
     attackMode = mode;
-    attackBtn.dataset.mode = mode;   // コントローラーの札（ui/pad-hud.js）が「とどめ」を出すのに読む
-    if (mode === 'assassinate') setBtn(attackBtn, ICONS.dagger, L.assassinate);
-    else if (mode === 'finisher') setBtn(attackBtn, ICONS.skull, L.finisher);
+    attackBtn.dataset.mode = mode;   // コントローラーの札（ui/pad-hud.js）が「致命」「背刺」を出すのに読む
+    attackBtn.classList.toggle('crit', !!mode);   // 致命攻撃・背刺を入れられる：赤く脈打つ（css/style.css）
+    if (mode === 'fatal') setBtn(attackBtn, ICONS.skull, L.fatal);
+    else if (mode === 'back') setBtn(attackBtn, ICONS.dagger, L.backstab);
     else setBtn(attackBtn, weaponIconOf(me.weapon), attackLabel());
   };
   refreshAttack();
@@ -594,12 +608,10 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   player.onLadderOff = (end) => { if (end === 'offTop') hud.addFeed('教会の後陣へ上がった'); };
   let coverStick = null;   // 壁際を歩く向きの見方（スティックを倒し始めたときのカメラの右と前）
   const searchBtn = document.getElementById('btn-search');
-  const assassinBtn = document.getElementById('btn-assassinate');
-  setBtn(assassinBtn, ICONS.dagger, L.assassinate);
-  // 試合の計算が体を動かす行動（暗殺する・される）：その間はプレイヤーの操作の位置と向きを、戦う人の記録に合わせる
-  const SCRIPTED = new Set(['assassinate', 'assassinated', 'hideIn', 'hideOut', 'search', 'drag', 'dragged']);
+  // 試合の計算が体を動かす行動（致命攻撃・背刺をする・される・引きずり出す・される・起き上がる）：その間はプレイヤーの操作の位置と向きを、戦う人の記録に合わせる
+  const SCRIPTED = new Set(['critical', 'critted', 'hideIn', 'hideOut', 'search', 'drag', 'dragged', 'downed', 'getup']);
   /**
-   * 試合の計算が体を動かしている間か（回避・必殺技・操・暗殺などの行動・押されて下がる・疾驅攻撃の踏み込み）。
+   * 試合の計算が体を動かしている間か（回避・必殺技・操・致命攻撃などの行動・押されて下がる・疾驅攻撃の踏み込み）。
    * マルチ（2026-12-03）：この間は、子の iPad が送る位置ではなく、親の計算の位置を使う（子は親から届いた位置に合わせる）
    */
   const combatDriven = (f) => {
@@ -670,11 +682,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   });
   hiding.on('empty', ({ searcher, spot }) => { if (searcher === me) hud.addFeed(spot.kind === 'bed' ? 'ベッドの下には誰もいない' : 'タンスの中には誰もいない'); });
   combat.on('lethal', ({ attacker, target, how }) => {
-    if (attacker === me) hud.addFeed(how === 'assassinate' ? `${target.name}を暗殺した` : `致命の一撃：${target.name}`);
-  });
-  combat.on('assassinate', ({ attacker, target }) => {
-    if (target === me) hud.centerMsg('暗殺！', '回避で逃げろ', 1.2);
-    if (attacker === me) { player.leaveHide(me.x, me.z, me.y, me.yaw); }
+    if (attacker === me) hud.addFeed(how === 'backstab' ? `背刺：${target.name}を倒した` : `致命の一撃：${target.name}を倒した`);
   });
   // ぴったり回避（無敵の間に攻撃をかわした）：画面が一瞬白く光る（音は audio/sfx.js）
   const perfectEl = document.getElementById('perfect');
@@ -682,16 +690,12 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     if (target !== me) return;
     perfectEl.classList.remove('on'); void perfectEl.offsetWidth; perfectEl.classList.add('on');
   });
-  combat.on('assassinFail', ({ attacker, target }) => {
-    if (attacker === me) hud.addFeed('暗殺に失敗した（回避された）');
-    if (target === me) { hud.addFeed(`${attacker.name}の暗殺をかわした`); if (lesson) hud.centerMsg('かわした！', '敵がひるんでいる間に倒せ', 2); }
-  });
   // 教練で自分が「やられた」（倒れない）：動きが終わったら、置き直してやり直す（その教練に retry があるとき）
   let retryWait = false;
   combat.on('spared', ({ target }) => {
     if (target !== me) return;
     hud.hurt(1);
-    hud.centerMsg('やられた', lesson?.retry ? 'もう一度。「暗殺！」と出たら、すぐ迴避' : '教練では倒れない', 2.6);
+    hud.centerMsg('やられた', lesson?.retry ? (lesson.retryMsg || 'もう一度') : '教練では倒れない', 2.6);
     retryWait = !!lesson?.retry;
   });
   const viewModel = createViewModel(player.camera, me);
@@ -730,7 +734,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     v.setVisible(body);
     v.setFirstPerson?.(body && !third);
     v.setHeadHidden?.(body && third && player.thirdDistance < 0.7);   // 三人称のカメラが壁に押されて頭のすぐ後ろまで寄った：兜を隠す
-    v.setFpLeftHidden?.(body && !third && SCRIPTED.has(me.action?.kind));   // 一人称の暗殺などの間：左腕と楯で前が見えなくならないように
+    v.setFpLeftHidden?.(body && !third && SCRIPTED.has(me.action?.kind));   // 一人称の致命攻撃などの間：左腕と楯で前が見えなくならないように
     viewModel.setVisible(!gone && !third && !fpBody && me.alive);
     player.setEyeOffset(body && !third ? v.eyeOffset : null);
   }
@@ -740,7 +744,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     if (attacker === me) hud.showDamage(player.camera, target.x, (target.y ?? terrain.heightAt(target.x, target.z)) + 1.6, target.z, amount, guarded);
     if (target === me) hud.hurt(amount / 25);
   });
-  combat.on('guardBreak', ({ fighter }) => { if (fighter === me) hud.addFeed('防禦が崩れた'); });
+  // 頭上の体力の棒：自分が傷を与えた相手は 6 秒出す（楯で受けられて傷が 0 の時は出さない）
+  const tagTimers = new Map(), tagShown = new Map(), TAG_PLAIN = { locked: false }, TAG_LOCKED = { locked: true };
+  combat.on('hit', ({ attacker, target, amount }) => { if (attacker === me && target !== me && amount > 0) tagTimers.set(target, 6); });
   combat.on('shieldPushed', ({ attacker, target }) => {
     if (target === me) { hud.hurt(0.25); hud.addFeed('楯で押し返された'); }
     else if (attacker === me) hud.addFeed(`${target.name}を楯で押し返した`);
@@ -783,8 +789,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const world = { obstacles, groundAt, heightAt: terrain.heightAt, hiding, cover, sight, senses, water: terrain.waterAt || null, get areaRadius() { return match.areaRadius; },
     /** 洞窟（world/cave-plan.js）：bot が中を道なりに歩く・口から出入りするのに使う */
     cave: terrain.land?.cave || null,
-    /** f が今暗殺できる相手 { target, grace } か null（bot が暗殺ボタンを押すか決める） */
-    assassinTarget: (f) => combat.assassinTarget(f),
+    /** f が今、致命攻撃・背刺を入れられる相手 { target, type } か null（bot が攻擊ボタンを押すか決める。game/critical.js） */
+    criticalTarget: (f) => combat.criticalTarget(f),
     /** 隠れる・出る（動きをしてから。game/hide-acts.js） */
     hideIn: (f, spot) => combat.hideIn(f, spot), hideOut: (f) => combat.hideOut(f) };
 
@@ -832,6 +838,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   match.on('end', (res) => { if (!lesson) setTimeout(() => hud.showResult(res), 1200); });   // 教練では試合の結果を出さない（手順の札に「教練達成」）
   match.on('rewardChosen', ({ fighter }) => { if (fighter === me) player.speedScale = me.stats.speed; });
 
+  // 刻を越えると体力が上限の 5 割戻る（2026-12-05。利用者の指示。game/match.js の endPhase）
+  match.on('phaseHeal', ({ fighter, amount }) => { if (fighter === me) hud.addFeed(`刻を越えた：体力が ${Math.round(amount)} 戻った`); });
   // bot はフェーズ報酬を少し考えてから選ぶ（手順 3 で、キャラに合った選び方にする）
   match.on('phaseEnd', () => {
     for (const b of bots) {
@@ -1023,7 +1031,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       me.gait = (player.moving > 0.75 || me.sprinting) && canRun(me) ? 'run' : player.moving > 0.05 ? 'walk' : 'still';   // 足音の大きさ（bot の耳）
       refreshStance();
       // あなたの位置を、試合の記録へ写す（いずれ人間も試合の計算で動かす）
-      // 隠れている間は、隠れ場所が自分の位置（体は動かない）。暗殺の動きなど、試合の計算が体を動かす間は写さない（あとで逆に合わせる）
+      // 隠れている間は、隠れ場所が自分の位置（体は動かない）。致命攻撃の動きなど、試合の計算が体を動かす間は写さない（あとで逆に合わせる）
       const scripted = SCRIPTED.has(me.action?.kind);
       // マルチの子：回避・必殺技・押されて下がる間などは、親の計算の位置に合わせる（下で、その位置をプレイヤーの操作へ戻す）
       const netDriven = isGuest && me.alive && combatDriven(me) && netGuest.target(me);
@@ -1040,7 +1048,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         if (!isGuest && me.waterDepth > 0.35 && me.stance && me.stance !== 'stand') resetStance(me);   // 水の中ではしゃがめない・伏せられない
       }
       player.swimSpeed = swimSpeed(me);
-      // 壁裏隠れ：離れるのは「離壁」か暗殺のときだけ。移動スティックを倒すと、壁に背を付けたまま壁際を歩く
+      // 壁裏隠れ：離れるのは「離壁」か背刺のときだけ。移動スティックを倒すと、壁に背を付けたまま壁際を歩く
       // （スティックの向きを画面の向きで地面の向きにし、壁に沿った分だけ進む）。カメラは三人称で覗く向きを見る
       // 歩く向きの見方（カメラの右と前）は、スティックを倒し始めたときのものを、離すまで使う
       // （壁際を逆へ歩くと覗く向きが変わってカメラが振り向くため、その度に向きが入れ替わらないように）
@@ -1100,12 +1108,10 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         }
         // コントローラーの ○ が今どちらを押すか（ui/pad-hud.js が ○ の札にする）
         { const c = ctxChoice(); useBtn.classList.toggle('pad-ctx', c === 'use'); doorBtn?.classList.toggle('pad-ctx', c === 'door'); }
-        // 攻撃ボタン：無防備な相手が近くにいれば「とどめ」（暗殺は別の暗殺ボタン）
-        const helplessNear = fighters.some((f) => f !== me && f.alive && f.helpless > 0 && Math.hypot(f.x - me.x, f.z - me.z) < 2.6);
-        const want = helplessNear ? 'finisher' : '';
+        // 攻撃ボタン：致命攻撃（無防備な相手）・背刺（背後を取った）を入れられれば「致命」「背刺」（game/critical.js。押すと入れる）
+        const crit = running && me.alive ? combat.criticalTarget(me) : null;
+        const want = crit ? (crit.type === 'back' ? 'back' : 'fatal') : '';
         if (want !== attackMode) refreshAttack(want);
-        // 暗殺ボタン：暗殺できる相手が近くにいるときだけ出る（壁裏隠れ・隠れ場所からだけ。game/assassin.js）
-        assassinBtn.hidden = !(running && me.alive && combat.assassinTarget(me));
       }
       if (usePressed && running && me.alive && !isGuest) {
         if (me.hidden) combat.hideOut(me);                // 出る動きをしてから出る（game/hide-acts.js）
@@ -1152,8 +1158,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         views.get(b.fighter).update(dt, moving);
         // 隠れている人も、タンスの中・ベッドの下にいる（render/character-view.js。扉や掛け布の隙間から見えることがある）
       }
-      // 試合が終わった後も（最後の 1 人を暗殺で倒した時など）、していた動きは最後まで進める。
-      // 前は、試合が終わった瞬間に暗殺の動きが途中で止まり、体の回りに付いて回る目（一人称）が横や後ろを向いたまま動けなくなっていた
+      // 試合が終わった後も（最後の 1 人を致命の一撃で倒した時など）、していた動きは最後まで進める。
+      // 前は、試合が終わった瞬間に暗殺（今の致命攻撃）の動きが途中で止まり、体の回りに付いて回る目（一人称）が横や後ろを向いたまま動けなくなっていた
       // （2026-11-17。利用者の指摘：タンスやベッドから暗殺すると視点がおかしくなる。教練は 1 人倒すと試合が終わるので、必ず起きていた）
       // マルチの子：ほかの人の体を、親から届いた位置へ寄せて描く（戦いの計算はしない。動きの時刻と矢は、次が届くまで手元で進める）
       if (isGuest) {
@@ -1165,13 +1171,13 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       if (!frozenTime) sfx.update(dt, match.bodies);   // 時間が止まっている間は、見聞きも息遣いも止まる（クリーチャーの足音・鎖・讀經も）
       viewModel.paused = frozenTime;
       furniture?.update(dt, fighters, frozenTime);   // タンスの扉・ベッドの掛け布（隠れる・探す動きに合わせて）
-      // 回避・暗殺の飛びかかり・押されて下がる（重い被弾・よろめき）は試合の計算が体を動かすので、その位置をプレイヤーの操作へ戻す
+      // 回避・致命攻撃の寄り・押されて下がる（重い被弾・よろめき）は試合の計算が体を動かすので、その位置をプレイヤーの操作へ戻す
       const pushed = me.react && me.react.push > 0 && me.react.t <= me.react.time;
       const lunging = me.action?.kind === 'attack' && ((me.action.tech?.dash && me.action.t <= DASH.lungeTime + 0.05) || me.action.tech?.slide);   // 疾驅攻撃の踏み込み・奧義の滑り
       // 必殺技（雷霆一閃の稲妻・踏み込み）も、試合の計算が体を動かす。前は写さなかったので、毎フレーム操作の位置へ戻され、踏み込んでも進まなかった（2026-11-25）
       // 操（雷步の稲妻）も同じ
       if (me.alive && (me.action?.kind === 'dodge' || me.action?.kind === 'ult' || me.action?.kind === 'control' || pushed || lunging)) { player.position.x = me.x; player.position.z = me.z; player.position.y = me.y; }
-      // 暗殺の動きなど：体の位置と向きを、プレイヤーの操作へ合わせる（動きが終わった時の、体の移った所と向きも）
+      // 致命攻撃の動きなど：体の位置と向きを、プレイヤーの操作へ合わせる（動きが終わった時の、体の移った所と向きも）
       const scriptedNow = SCRIPTED.has(me.action?.kind);
       const viewBefore = player.viewYaw;
       // 隠れている間は合わせない（隠れた時の外を見る向き player.setHide を、家具の方を向いた体の向きで上書きしないように）
@@ -1203,15 +1209,15 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
           setTimeout(returnToHall, 3800);
         }
       }
-      // 教練でやられた後：暗殺の動きが終わったら、置き直してやり直す
-      if (retryWait && !tutorDone && !me.action && !fighters.some((f) => f.action?.kind === 'assassinate')) {
+      // 教練でやられた後：致命攻撃の動きが終わったら、置き直してやり直す
+      if (retryWait && !tutorDone && !me.action && !fighters.some((f) => f.action?.kind === 'critical')) {
         retryWait = false;
         for (const f of fighters) { if (f !== me && f.alive) { f.stun = 0; f.action = null; if (f.hidden) hiding.exit(f); } }
         lesson.retry(lessonCtx());
         player.follow(me.x, me.y, me.z, me.yaw);
       }
-      // 暗殺の動きの間は、一人称の目が体（肩の線）の回った分に付いて回る（動きの始めの肩の向きから。動きの終わりに体の向きが移ると 0 に戻る）
-      const ma = me.action, twisting = (ma?.kind === 'assassinate' && ma.phase === 'strike') || (SCRIPTED.has(ma?.kind) && ma?.kind !== 'assassinate');
+      // 致命攻撃などの動きの間は、一人称の目が体（肩の線）の回った分に付いて回る（動きの始めの肩の向きから。動きの終わりに体の向きが移ると 0 に戻る）
+      const ma = me.action, twisting = (ma?.kind === 'critical' && ma.phase === 'strike') || (SCRIPTED.has(ma?.kind) && ma?.kind !== 'critical' && ma?.kind !== 'getup');
       if (twisting) {
         // 一人称の目は、頭の向いている向きに合わせる（肩の線に合わせると、前かがみや振り向きの途中で、目が自分の体の方を向くことがあった。
         // 2026-11-17）。頭の向きを測れていない模型（仮の人形）は、今までどおり肩の線
@@ -1259,7 +1265,16 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
           : z === 'castle' ? (zones.villageAt?.(me.x, me.z)?.name || ZONE_NAMES.castle) : ZONE_NAMES[z];
         if (name !== zoneNow) { zoneNow = name; hud.addFeed(`${name}に入った`); }
       }
-      // 敵の頭上の名前と体力は出さない（見つけるのも、相手の残りを見極めるのも自分の目で）
+      // 敵の頭上の体力の棒（2026-12-05。利用者の指示）：捕捉している相手と、自分が傷を与えた相手（6 秒）だけに出す
+      tagShown.clear();
+      if (me.alive && !spectating) {
+        for (const [f, left] of tagTimers) {
+          const t = left - dt;
+          if (t <= 0 || !f.alive) tagTimers.delete(f); else { tagTimers.set(f, t); tagShown.set(f, TAG_PLAIN); }
+        }
+        if (lock?.target?.alive) tagShown.set(lock.target, TAG_LOCKED);
+      }
+      hud.updateTags(player.camera, tagShown, terrain.heightAt);
       // マルチ：親は様子を子へ、子は位置とボタンを親へ
       netHost?.update(dt, hold);
       netGuest?.send(dt, { x: me.x, y: me.y, z: me.z, yaw: me.yaw, pitch: player.pitch, headYaw: player.headYaw, moving: player.moving,

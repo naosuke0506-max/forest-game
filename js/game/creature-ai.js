@@ -16,7 +16,7 @@ const yawTo = (f, x, z) => Math.atan2(-(x - f.x), -(z - f.z)) / DEG;
 const TURN = 200;          // 向きを変える速さ（度/秒）
 const TRACK = 1.5;         // 見失ってからも、この秒の間は居場所が分かる
 const LOOK = 3;            // 最後に分かった所に着いてから、見回す秒
-const SCRIPTED = new Set(['assassinated', 'dragged']);   // 試合の計算が体を動かしている間は、動かさない
+const SCRIPTED = new Set(['critted', 'dragged', 'downed', 'getup']);   // 試合の計算が体を動かしている間は、動かさない
 
 /**
  * @param {object} o

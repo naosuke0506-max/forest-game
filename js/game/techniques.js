@@ -31,8 +31,9 @@ export function interruptTech(f) {
 /** 技を 1 つ始める。paid：スタミナはもう払った（溜攻撃 1 は溜め始めに払う） */
 function start(f, tech, name, step, ctx, charge = 0, paid = false) {
   if (!paid) {
-    if (f.stamina < tech.stamina * 0.5) return false;
-    ctx.spend(f, tech.stamina);
+    const k = ctx.scale ?? 1;   // スタミナの倍率（2026-12-05 から攻撃は軽い。data.js の STAMINA_USE）
+    if (f.stamina < tech.stamina * k * 0.5) return false;
+    ctx.spend(f, tech.stamina * k);
   }
   f.action = { kind: 'attack', t: 0, hit: false, heavy: false, tech, name, step, charge, n: 0 };
   f._queued = false;
@@ -58,9 +59,9 @@ export function controlTech(f, set, input, now, ctx) {
       f.action = { kind: 'charge2', t: 0 };
       f._queued = false;
       ctx.emit('charge', { fighter: f, second: true });
-    } else if (!a && f.stamina >= set.charge.stamina * 0.5) {
+    } else if (!a && f.stamina >= set.charge.stamina * (ctx.scale ?? 1) * 0.5) {
       p.used = true;
-      ctx.spend(f, set.charge.stamina);
+      ctx.spend(f, set.charge.stamina * (ctx.scale ?? 1));
       f.action = { kind: 'charge', t: 0, tech: set.charge };
       f._queued = false;
       ctx.emit('charge', { fighter: f, second: false });

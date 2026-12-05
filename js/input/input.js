@@ -21,11 +21,11 @@ export function createInput(layer, stickEl, config) {
 
   // 右手（攻撃）・左手（防御・強攻撃・持ち替え）・回避・拾う：画面右側のボタン（押している間 true）と、
   // PC の J（右手）・K（左手）・L かスペース（回避）・E（拾う・開ける）
-  const held = { attack: false, left: false, dodge: false, use: false, search: false, assassinate: false, shield: false, sprint: false, ult: false, door: false, lantern: false, swap: false, lock: false, control: false };
-  const keys = { attack: false, left: false, dodge: false, use: false, search: false, assassinate: false, shield: false, sprint: false, ult: false, door: false, lantern: false, swap: false, lock: false, control: false };
+  const held = { attack: false, left: false, dodge: false, use: false, search: false, shield: false, sprint: false, ult: false, door: false, lantern: false, swap: false, lock: false, control: false };
+  const keys = { attack: false, left: false, dodge: false, use: false, search: false, shield: false, sprint: false, ult: false, door: false, lantern: false, swap: false, lock: false, control: false };
   // 押した瞬間を覚えておく：フレームの間隔より短い押下（素早いタップ）でも、必ず 1 回は攻撃として伝える
-  const latched = { attack: false, left: false, dodge: false, use: false, search: false, assassinate: false, shield: false, sprint: false, ult: false, door: false, lantern: false, swap: false, lock: false, control: false };
-  for (const [id, key] of [['btn-attack', 'attack'], ['btn-left', 'left'], ['btn-dodge', 'dodge'], ['btn-use', 'use'], ['btn-search', 'search'], ['btn-assassinate', 'assassinate'], ['btn-shield', 'shield'], ['btn-sprint', 'sprint'], ['btn-ult', 'ult'], ['btn-door', 'door'], ['btn-lantern', 'lantern'], ['btn-swap', 'swap'], ['btn-lock', 'lock'], ['btn-ctrl', 'control']]) {
+  const latched = { attack: false, left: false, dodge: false, use: false, search: false, shield: false, sprint: false, ult: false, door: false, lantern: false, swap: false, lock: false, control: false };
+  for (const [id, key] of [['btn-attack', 'attack'], ['btn-left', 'left'], ['btn-dodge', 'dodge'], ['btn-use', 'use'], ['btn-search', 'search'], ['btn-shield', 'shield'], ['btn-sprint', 'sprint'], ['btn-ult', 'ult'], ['btn-door', 'door'], ['btn-lantern', 'lantern'], ['btn-swap', 'swap'], ['btn-lock', 'lock'], ['btn-ctrl', 'control']]) {
     const el = document.getElementById(id);
     if (!el) continue;
     const down = (e) => { e.preventDefault(); held[key] = true; latched[key] = true; el.classList.add('down'); try { el.setPointerCapture?.(e.pointerId); } catch { /* 指がもう離れていたら何もしない */ } };
@@ -68,16 +68,16 @@ export function createInput(layer, stickEl, config) {
   const pad = createGamepadInput({ stanceDown, stanceUp });
   sources.push(pad);
   // Tab：捕捉（ロックオン）・解除（2026-11-24。ブラウザの「次の部品へ移る」は止める）
-  const keyOf = { KeyJ: 'attack', KeyK: 'left', KeyL: 'dodge', Space: 'dodge', KeyE: 'use', KeyF: 'search', KeyR: 'assassinate', KeyU: 'shield', KeyQ: 'sprint', KeyG: 'ult', KeyT: 'door', KeyN: 'lantern', KeyH: 'swap', Tab: 'lock', KeyB: 'control' };
+  const keyOf = { KeyJ: 'attack', KeyK: 'left', KeyL: 'dodge', Space: 'dodge', KeyE: 'use', KeyF: 'search', KeyU: 'shield', KeyQ: 'sprint', KeyG: 'ult', KeyT: 'door', KeyN: 'lantern', KeyH: 'swap', Tab: 'lock', KeyB: 'control' };
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Tab' && !e.target?.closest?.('input, textarea, select')) e.preventDefault();
     if (keyOf[e.code] && !e.repeat) { keys[keyOf[e.code]] = true; latched[keyOf[e.code]] = true; }
   });
   window.addEventListener('keyup', (e) => { if (keyOf[e.code]) keys[keyOf[e.code]] = false; });
-  const resetButtons = () => { for (const o of [held, keys]) o.attack = o.left = o.dodge = o.use = o.search = o.assassinate = o.shield = o.sprint = o.ult = o.door = o.lantern = o.swap = o.lock = o.control = false; stance.held = false; stance.tap = stance.hold = false; };
+  const resetButtons = () => { for (const o of [held, keys]) o.attack = o.left = o.dodge = o.use = o.search = o.shield = o.sprint = o.ult = o.door = o.lantern = o.swap = o.lock = o.control = false; stance.held = false; stance.tap = stance.hold = false; };
   document.addEventListener('visibilitychange', resetButtons);
 
-  const frame = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, turnX: 0, turnY: 0, attack: false, left: false, dodge: false, use: false, search: false, assassinate: false, shield: false, sprint: false, ult: false, door: false, lantern: false, swap: false, lock: false, control: false, stance: null,
+  const frame = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, turnX: 0, turnY: 0, attack: false, left: false, dodge: false, use: false, search: false, shield: false, sprint: false, ult: false, door: false, lantern: false, swap: false, lock: false, control: false, stance: null,
     // コントローラーだけのボタン（game/combat.js・match-session.js が読む。ボタンは初めの割り当て。設定の操縱器で替えられる＝input/pad-map.js）：heavy＝R2 強攻擊・padGuard＝L1 防禦・padCast＝L2 奇跡・padSwitch＝十字キー左右 持ち替え・
     // swapBack＝十字キー上（前の奇跡へ）・context＝○ その場でできること
     heavy: false, padGuard: false, padCast: false, padSwitch: false, swapBack: false, context: false };
@@ -103,7 +103,6 @@ export function createInput(layer, stickEl, config) {
     frame.dodge = held.dodge || keys.dodge || latched.dodge;
     frame.use = held.use || keys.use || latched.use;
     frame.search = held.search || keys.search || latched.search;
-    frame.assassinate = held.assassinate || keys.assassinate || latched.assassinate;
     frame.shield = held.shield || keys.shield || latched.shield;   // 楯攻撃ボタン（楯を持つキャラだけ。PC は U）
     frame.sprint = held.sprint || keys.sprint || latched.sprint;   // 全速力ボタン（疾驅。PC は Q。Shift は今までどおり走る）
     frame.ult = held.ult || keys.ult || latched.ult;             // 必殺ボタン（必殺技。PC は G。game/ultimate.js）
@@ -112,9 +111,9 @@ export function createInput(layer, stickEl, config) {
     frame.swap = held.swap || keys.swap || latched.swap;           // 替ボタン（祓魔僧の奇跡を替える。PC は H）
     frame.lock = held.lock || keys.lock || latched.lock;           // 捕捉ボタン（ロックオン・解除。PC は Tab）
     frame.control = held.control || keys.control || latched.control;   // 操ボタン（属性を操る技。PC は B。game/controls.js）
-    // コントローラー：R1 は攻擊と暗殺（暗殺できる相手がいれば暗殺。game/combat.js は暗殺を先に見る）
+    // コントローラー：R1 は攻擊（致命攻撃・背刺を入れられる相手がいれば、それを先に。game/combat.js）
     const P = pad.take();
-    if (P.attack) { frame.attack = true; frame.assassinate = true; }
+    if (P.attack) frame.attack = true;
     if (P.dodge) frame.dodge = true;
     if (P.sprint) frame.sprint = true;
     if (P.search) frame.search = true;
@@ -124,7 +123,7 @@ export function createInput(layer, stickEl, config) {
     if (P.ult) frame.ult = true;
     if (P.control) frame.control = true;
     frame.heavy = P.heavy; frame.padGuard = P.guard; frame.padCast = P.cast; frame.padSwitch = P.switchW; frame.swapBack = P.swapBack; frame.context = P.context;
-    latched.attack = latched.left = latched.dodge = latched.use = latched.search = latched.assassinate = latched.shield = latched.sprint = latched.ult = latched.door = latched.lantern = latched.swap = latched.lock = latched.control = false;
+    latched.attack = latched.left = latched.dodge = latched.use = latched.search = latched.shield = latched.sprint = latched.ult = latched.door = latched.lantern = latched.swap = latched.lock = latched.control = false;
     // しゃがむボタン：'tap'（押して離した）・'hold'（長押しになった）・null
     if (stance.held && !stance.fired && performance.now() - stance.downAt >= HOLD * 1000) { stance.fired = true; stance.hold = true; }
     frame.stance = stance.hold ? 'hold' : stance.tap ? 'tap' : null;

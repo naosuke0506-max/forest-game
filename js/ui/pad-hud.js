@@ -1,5 +1,5 @@
 // コントローラーで遊ぶ間の画面（2026-12-03。input/gamepad.js）：画面のボタンは隠し（css/style.css の body.pad）、
-// 右下に小さな札だけを出す。札は「その時できること」（○・R1 の暗殺・とどめ）と「待ち時間のある技」（必殺・操・奇跡・疾驅）。
+// 右下に小さな札だけを出す。札は「その時できること」（○・R1 の致命・背刺）と「待ち時間のある技」（必殺・操・奇跡・疾驅）。
 // 中身は隠したボタンから写す（名前・数・待ち時間 --cd・出ているか）ので、試合の仕組みは変えない。
 // 試合中の右下のボタンと同じく、ふりがなは付けない（利用者の返事 2026-11-14）
 
@@ -8,8 +8,7 @@ import { actionLabel, actionClass, onPadMap } from '../input/pad-map.js';
 // 上から順に並べる。act：その札のボタンの操作（印は設定の割り当てから。input/pad-map.js）、hold：長押しの方、
 // when：出す時（無ければ、元のボタンが出ている時）
 const ITEMS = [
-  { id: 'btn-assassinate', act: 'attack' },
-  { id: 'btn-attack', act: 'attack', when: (el) => el.dataset.mode === 'finisher' },
+  { id: 'btn-attack', act: 'attack', when: (el) => !!el.dataset.mode },   // 致命攻撃・背刺を入れられる時（data-mode が fatal・back）
   { id: 'btn-use', act: 'context', when: (el) => el.classList.contains('pad-ctx') },
   { id: 'btn-door', act: 'context', when: (el) => el.classList.contains('pad-ctx') },
   { id: 'btn-search', act: 'context', hold: true },
