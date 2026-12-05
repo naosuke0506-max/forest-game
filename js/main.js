@@ -196,11 +196,13 @@ async function boot() {
   // 茂み・若木の葉（目の高さをふさぐ）：頭から見て線が葉を通るか（2026-12-05。致命攻撃のカメラが手前の茂みに隠れたため。render/crit-show.js）。
   //   cameraClear は葉を見ない（ふだんのカメラは、茂みに入っても止めずに透かして見る）。4 m の升目に分けて、線の近くだけ調べる
   const leafCells = new Map(), LEAF = 4, leafKey = (i, j) => i * 4096 + j;
-  for (const [name, r] of [['bush', 0.95], ['sapling', 0.6]]) {
+  for (const name of ['bush', 'sapling']) {
+    const crown = treeModels?.types?.[name]?.meta?.crownRadius ?? 1;   // 葉の広がりの半径（大きさ 1 の時。assets/trees_blender/trees.json）
     for (const p of trees?.placements?.[name] || []) {
+      const d = p.mat.data, s = Math.hypot(d[0], d[1], d[2]);   // 置いた大きさ（0.8〜1.2）
       const k = leafKey(Math.floor(p.x / LEAF), Math.floor(p.z / LEAF));
       if (!leafCells.has(k)) leafCells.set(k, []);
-      leafCells.get(k).push({ x: p.x, z: p.z, r });
+      leafCells.get(k).push({ x: p.x, z: p.z, r: crown * s * 0.9 });
     }
   }
   player.grassAt = tallGrassAt(zones);   // 背の高い草の穂先の高さ（m。まばらなら 0。world/ground-cover.js）。致命攻撃のカメラが草に埋もれないように

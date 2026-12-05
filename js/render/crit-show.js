@@ -64,6 +64,9 @@ export function createCritShow({ camera, player, views, me, heightAt }) {
       }
       return false;
     });
+    // 2 人が背の高い草の中にいる時は、はじめから高い所から見下ろす（倒れた人は草に埋もれるため）
+    const inGrass = !under && player.grassAt && (player.grassAt(ax, az) > 0 || player.grassAt(tx, tz) > 0);
+    const lifts = inGrass ? [2.6, 3.2] : [1.35, 2.0, 2.6, 3.2];
     for (const strict of [true, false]) {
       for (const k of [1, 0.8, 0.62]) {
         for (const turn of [0, 35, -35, 60, -60]) {   // 0：真横・±35・±60：入れる人の後ろ寄り・前寄りへ回す
@@ -74,7 +77,7 @@ export function createCritShow({ camera, player, views, me, heightAt }) {
             if (strict && leafy(px, pz)) continue;
             // 高さはカメラの所の地面から（2 人より高い土手の上では、2 人の足もとから測ると草の中に入った）
             const ground = under ? y : Math.max(y, heightAt(px, pz));
-            for (const lift of strict ? [1.35, 2.0, 2.6, 3.2] : [1.35]) {
+            for (const lift of strict ? lifts : [1.35]) {
               const py = ground + lift;
               if (strict && grassy(px, py, pz)) continue;
               if (!ok(px, py, pz, mid)) continue;
