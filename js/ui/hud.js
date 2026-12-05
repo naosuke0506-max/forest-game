@@ -121,6 +121,9 @@ export function createHud(match, me, { label = null, trial = null } = {}) {
   let phaseOf = -1, phaseMax = 1, fillShown = -1, aliveShown = -1;
   const tagsLayer = $('#tags'), hurtEl = $('#hurt');
   const tagEls = new Map();
+  // 頭上の棒が上の飾り板（刻の札）と重ならないよう、飾り板の下より上へは出さない（相手に近いと頭が画面の上の端に来る。2026-12-05）
+  const topEl = $('.hud-top'), TAG_H = 31;
+  let topBox = null, topBoxAt = -1e9;
   const screenPos = new pc.Vec3(), worldPos = new pc.Vec3();
   let hurtTimer = 0;
 
@@ -180,7 +183,11 @@ export function createHud(match, me, { label = null, trial = null } = {}) {
         const p = f.alive && !f.hidden && d < 40 ? toScreen(camera, f.x, (f.y ?? heightAt(f.x, f.z)) + 2.15 * (f.size || 1), f.z, screenPos) : null;
         if (!p) { vis(el, false); continue; }
         vis(el, true);
-        el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`;
+        const now = performance.now();
+        if (now - topBoxAt > 2000) { topBoxAt = now; topBox = topEl?.offsetParent ? topEl.getBoundingClientRect() : null; }   // 2 秒ごとに測り直す（向きを変えた時など）
+        const over = topBox && p.x > topBox.left - 56 && p.x < topBox.right + 56;
+        const y = Math.max(p.y, (over ? topBox.bottom : 0) + 6 + TAG_H);
+        el.style.transform = `translate(${p.x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
         const hp = Math.max(0, Math.round((1000 * f.stats.hp) / f.stats.maxHp) / 10);
         if (hp !== el._hp) {
           el._hp = hp;
