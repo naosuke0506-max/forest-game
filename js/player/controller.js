@@ -56,6 +56,7 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
   let thirdScale = 1;                   // 三人称のカメラの大きさ（体の大きさ。setThirdScale）
   let thirdDist = THIRD_DIST;           // 三人称のカメラの距離（地面に当たると縮める）
   let lift = 0;                         // 体が浮いている見た目の高さ（m。鎖童の騎頸で相手の肩に乗っている間。setLift）。目とカメラも同じだけ上げる
+                                        // 負なら沈んでいる（叢鬼が地中にいる。2026-12-06）：一人称の目は頭と一緒に下がり、三人称のカメラは 0.5 m までしか下げない
 
   let eyeH = p.eyeHeight, eyeWant = p.eyeHeight;   // 目の高さ（しゃがむ・伏せると低い。なめらかに変える）
   let waterDepth = 0, waterSurface = null, swimming = false;   // 川（game/swim.js）：足もとの水の深さ・水面・泳いでいるか
@@ -123,14 +124,14 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
     const sideAt = (dist) => THIRD_SIDE * thirdScale * Math.min(1, dist / (want * 0.6));
     const localAt = (dist) => {
       const lx = sideAt(dist), lz = Math.cos(pr) * dist;
-      return [lx * Math.cos(h) + lz * Math.sin(h), lift + THIRD_PIVOT * thirdScale - Math.sin(pr) * dist, -lx * Math.sin(h) + lz * Math.cos(h)];
+      return [lx * Math.cos(h) + lz * Math.sin(h), Math.max(lift, -0.5) + THIRD_PIVOT * thirdScale - Math.sin(pr) * dist, -lx * Math.sin(h) + lz * Math.cos(h)];
     };
     // 地面の下（洞窟の中）にいるときは、上の地面とは比べない（洞窟の岩は api.cameraClear が確かめる）
     // 利用者の指示（2026-11-17）：三人称のカメラは、建物や障害物を貫通せず、その中に留まる。
     //   api.cameraClear は、頭からカメラまでの線と、カメラのまわり（後ろ・左右・上へ少し出た所）まで、壁・床・屋根・家具・木の幹・岩に
     //   当たらないかを確かめる（カメラが壁にぴったり付くと、画面の端から壁の向こうが見えるため）。当たれば近づける
     const under = groundY < terrain.heightAt(pos.x, pos.z) - 1.5;
-    const pivot = [pos.x, groundY + lift + THIRD_PIVOT * thirdScale, pos.z];
+    const pivot = [pos.x, groundY + Math.max(lift, -0.5) + THIRD_PIVOT * thirdScale, pos.z];
     for (let k = 0; k < 12; k++) {
       const [ex, ey, ez] = localAt(d);
       const wx = pos.x + Math.cos(yr) * ex + Math.sin(yr) * ez;
@@ -425,7 +426,7 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
     /** 三人称のカメラの大きさ（操作する体の大きさ。1＝英雄）。高さ・距離・横へのずれに掛ける */
     setThirdScale(s) { thirdScale = s > 0 ? s : 1; },
     /** 体が浮いている見た目の高さ（m。fighter.lift）：一人称の目と三人称のカメラを同じだけ上げる */
-    setLift(h) { lift = h > 0 ? h : 0; },
+    setLift(h) { lift = Number.isFinite(h) ? h : 0; },
     setViewMode(mode) {
       viewMode = mode === 'third' ? 'third' : 'first'; thirdDist = THIRD_DIST * thirdScale;
       if (hide) update(0, { moveX: 0, moveY: 0, lookX: 0, lookY: 0 });   // 隠れている間に切り替えた：目の位置を置き直す

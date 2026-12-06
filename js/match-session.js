@@ -41,6 +41,7 @@ import { createMiracleFx } from './render/miracle-fx.js';
 import { createBloodMarks } from './render/blood.js';
 import { createCurseFx } from './render/curse-fx.js';
 import { createZealFx } from './render/zeal-fx.js';
+import { createVineFx } from './render/vine-fx.js';
 import { createArrowHoles } from './world/arrow-holes.js';
 import { LESSONS, createTutorBot, createTutorState } from './game/tutorial.js';
 import { createTutorPanel } from './ui/tutor-panel.js';
@@ -171,7 +172,18 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     if (zones && zones.weights(x, z).prairie > 0.35) return { kind: 'grass', x: Math.round(x / 1.2) * 1.2, z: Math.round(z / 1.2) * 1.2 };
     return null;
   };
-  const combat = createCombat({ match, heightAt: terrain.heightAt, obstacles, groundAt, hiding, cover, senses, flammable, sight });
+  // 土の上か（叢鬼が潜れる所。2026-12-06）：川・池の中・家の中・舗装と広場・橋や床の上（地面より高い）・洞窟の中（地面より低い）は潜れない。
+  //   y：足の高さ（分からなければ null＝地面の上として調べる）
+  const soilAt = (x, z, y = null) => {
+    if (terrain.waterAt?.(x, z)) return false;
+    if (insideHouse && insideHouse(x, z)) return false;
+    if (plan?.pavedAt && plan.pavedAt(x, z) > 0.3) return false;
+    const h = terrain.heightAt(x, z);
+    if (y != null && Math.abs(y - h) > 0.5) return false;
+    if (y == null && groundAt && Math.abs(groundAt(x, z) - h) > 0.5) return false;   // 橋・床の上
+    return true;
+  };
+  const combat = createCombat({ match, heightAt: terrain.heightAt, obstacles, groundAt, hiding, cover, senses, flammable, sight, soilAt });
   // 教練では、決まった所に置き（自分の近く・家の中・壁の前など）、動きの決まった相手にする（game/tutorial.js）
   const lessonCtx = () => ({
     me, bots: fighters.filter((f) => !f.isPlayer), hides, hiding, coverSegs: covers, houses, isFree: (x, z, r) => obstacles.isFree(x, z, r, true),
@@ -287,10 +299,11 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   //   誦屍は操ボタンの所に「召喚」（氣力 1 つ）。どれも CREATURES の play.ult・play.ctrl。画面の下に氣力の棒
   const beast = me.creature ? CREATURES[me.creature] : null;
   const beastUlt = beast?.play?.ult && beast.moves?.[beast.play.ult] ? beast.play.ult : null;
-  const beastCtrl = beast?.play?.ctrl && beast.moves?.[beast.play.ctrl] ? beast.play.ctrl : null;
-  // ボタンの色（技ごと）：拘束＝血の赤・呪詛＝闇の紫・召喚＝土と骨・縛鎖＝鉄の鎖
+  const beastCtrl = beast?.play?.ctrl && (beast.moves?.[beast.play.ctrl] || beast.play.ctrl === 'burrow') ? beast.play.ctrl : null;   // burrow：叢鬼の潛地（技ではない）
+  // ボタンの色（技ごと）：拘束＝血の赤・呪詛＝闇の紫・召喚＝土と骨・縛鎖＝鉄の鎖・抱擁＝棘の草・潛地＝湿った土（2026-12-06。叢鬼）
   const BEAST_COLORS = { hook: ['#c0405a', '#7a1830', '#2c0610', '#ff6a86'], curse: ['#8a4ad0', '#45187a', '#160626', '#c890ff'],
-    summon: ['#8a7a5a', '#4a3e26', '#1a140a', '#d8c08a'], bind: ['#7d8794', '#3c434c', '#111519', '#cfdbe8'] };
+    summon: ['#8a7a5a', '#4a3e26', '#1a140a', '#d8c08a'], bind: ['#7d8794', '#3c434c', '#111519', '#cfdbe8'],
+    hug: ['#5f9a3a', '#2f5a1a', '#0e1e06', '#a8e070'], burrow: ['#7a6a48', '#3e3220', '#140f08', '#b8d08a'] };
   const paintBeast = (btn, key) => {
     const c = BEAST_COLORS[key] || BEAST_COLORS.hook;
     btn.classList.add('beast');
@@ -301,6 +314,18 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const beastShown = new Map();
   /** 氣力を使う技のボタン：足りるまで影（時計回りに減る）。技の間は明るく光る */
   const showBeastBtn = (btn, key) => {
+    if (key === 'burrow') {   // 叢鬼の潛地：氣力は使わない。地中にいる間は「躍出」（押すと飛び出す）
+      const under = !!me.under, on = me.action?.kind === 'burrow' || me.action?.kind === 'emerge';
+      setCd(btn, 0);
+      const k = `b|${under}|${on}`;
+      if (k === beastShown.get(btn)) return;
+      beastShown.set(btn, k);
+      setBtn(btn, ICONS[under ? 'emerge' : 'burrow'] || ICONS.skill, L[under ? 'emerge' : 'burrow']);
+      btn.classList.toggle('ready', !on);
+      btn.classList.remove('spent');
+      btn.classList.toggle('on', on);
+      return;
+    }
     const M = beast.moves[key], need = M.energy || 1, e = me.energy || 0, ready = e >= need - 1e-6;
     const on = me.action?.kind === 'claw' && me.action.key === key;
     setCd(btn, ready ? 0 : 1 - e / need);
@@ -521,6 +546,12 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       if (player.viewMode !== 'third') { rideThird = true; player.setViewMode('third'); }
     }
   });
+  // 叢鬼の知らせ（2026-12-06）：抱擁された・抱えた・潜れない所
+  combat.on('hug', ({ fighter, target }) => {
+    if (target === me) hud.centerMsg('抱擁', '叢鬼に抱きしめられ、全身の草で刺されている（動けない）', 2);
+    else if (fighter === me) hud.addFeed(`${target.name}を抱えた`);
+  });
+  combat.on('burrowNo', ({ fighter }) => { if (fighter === me) hud.addFeed('ここには潜れない（土の上だけ。道・広場・家の中・水の中・橋の上は潜れない）'); });
   // 誦屍の技の知らせ（2026-12-05）：召喚・崩れる・呪詛・呪い
   combat.on('summoned', ({ creature, by }) => { if (by === me) hud.addFeed(`${CREATURES[creature.creature].name}が地面から這い出た（付いてくる）`); });
   combat.on('summonFail', ({ fighter }) => { if (fighter === me) hud.addFeed('呼べる屍がいない（氣力は戻った）'); });
@@ -636,6 +667,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     if (mode === 'fatal') setBtn(attackBtn, ICONS.skull, L.fatal);
     else if (mode === 'back') setBtn(attackBtn, ICONS.dagger, L.backstab);
     else if (mode === 'ride') setBtn(attackBtn, ICONS[beast?.play?.icon] || ICONS.skull, L.ride);   // 鎖童：走っていて氣力がある（押すと騎頸）
+    else if (mode === 'emerge') setBtn(attackBtn, ICONS.emerge || ICONS.skull, L.emerge);   // 叢鬼：地中にいる（押すと飛び出す）
     else if (beast) setBtn(attackBtn, ICONS[beast.play?.icon] || ICONS.skull, L.attack);   // 魔物（耕屍）：鍬の絵
     else setBtn(attackBtn, weaponIconOf(me.weapon), attackLabel());
   };
@@ -729,7 +761,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
    */
   const combatDriven = (f) => {
     const a = f.action, k = a?.kind;
-    if (SCRIPTED.has(k) || k === 'dodge' || k === 'ult' || k === 'control') return true;
+    if (SCRIPTED.has(k) || k === 'dodge' || k === 'ult' || k === 'control' || f.huggedBy) return true;   // huggedBy：叢鬼に抱えられている（2026-12-06）
     if (f.react && f.react.push > 0 && f.react.t <= f.react.time) return true;
     return (k === 'attack' && ((a.tech?.dash && a.t <= DASH.lungeTime + 0.05) || !!a.tech?.slide)) || clawLunge(f);
   };
@@ -857,6 +889,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   // 狂信の見た目（2026-12-06。render/zeal-fx.js）：光る目と、体から立ちのぼる暗い赤の気
   const zealFx = createZealFx(app, { bodies: match.bodies, viewOf: (f) => views.get(f) || null, camera: player.camera, fx: ultFx, me,
     firstPerson: () => !thirdPerson && !ultShow.active && !critShow.active && !spectating });
+  // 叢鬼のツルと抱擁の棘（2026-12-06。render/vine-fx.js）
+  const vineFx = createVineFx(app, { combat, bodies: match.bodies, viewOf: (f) => views.get(f) || null, camera: player.camera,
+    groundAt: groundAt || ((x, z) => terrain.heightAt(x, z)), fx: ultFx });
   // 一人称でも自分の体（模型）を映す：手・腕・盾・脚が見える（頭は隠す。render/character-view.js）。
   // 模型が読めなかったとき（仮の人形）だけ、画面の手前に武器だけを出す（render/viewmodel.js）
   const fpBody = !!views.get(me).setFirstPerson;
@@ -953,7 +988,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
 
   // クリーチャー（2026-12-04。game/creatures.js・game/creature-ai.js）：出す・消す・考えるのは親か一人の試合だけ（子は親の様子を写す）
   const creatureDirector = match.creatures.length && !isGuest ? createCreatureDirector({ match, rng: createRandom(config.seed + 7000), plan, obstacles, zones,
-    insideHouse, heightAt: terrain.heightAt, groundAt, sight, combat }) : null;
+    insideHouse, heightAt: terrain.heightAt, groundAt, sight, combat, soilAt }) : null;
   if (creatureDirector) creatureMinds = createCreatureMinds({ match, combat, senses, world, rng: createRandom(config.seed + 7100), doors });
   // 見た目：出ている間（倒れた体が消えるまで）だけ作り、消えたら片付ける。カメラから CREATURE_RULES.cull m より遠いものは描かない（iPad の重さ）
   function creatureView(c) {
@@ -1059,6 +1094,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     curseFx,
     /** 狂信の目と闇の気（確かめ用。render/zeal-fx.js） */
     zealFx,
+    vineFx,
     /** クリーチャーの出し入れ（確かめ用。誦屍の召喚。game/creatures.js） */
     get creatureDirector() { return creatureDirector; },
     me,
@@ -1109,7 +1145,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         } else if (!beast) stanceButton(me, input.stance);   // 魔物はしゃがめない（動きが無い）
       }
       player.diveK = me.diveK || 0;
-      player.speedScale = me.stats.speed * (me.moveScale ?? 1) * stanceSpeed(me) * (me.zeal > 0 ? CREATURE_RULES.zealSpeed : 1);   // 狂信（讀經）の間は速い
+      player.speedScale = me.stats.speed * (me.moveScale ?? 1) * stanceSpeed(me) * (me.zeal > 0 ? CREATURE_RULES.zealSpeed : 1)   // 狂信（讀經）の間は速い
+        * (me.under ? beast?.burrow?.crawl ?? 1 : 1);   // 叢鬼が地中を這う（2026-12-06）
       // その場で回る速さ：鎧の重さで決まる（data.js の BODY_TURN）。ひるんでいる間は遅く、伏せていればとても遅い
       player.turnSpeed = BODY_TURN.turn[me.weight] || BODY_TURN.turn.medium;
       player.turnScale = !me.alive ? 0 : (me.stun > 0 ? 0.3 : 1) * (me.stance === 'prone' ? 0.35 : me.stance === 'crouch' ? 0.75 : 1);
@@ -1287,7 +1324,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         const crit = running && me.alive ? combat.criticalTarget(me) : null;
         // 鎖童（2026-12-06）：走っていて氣力があれば「騎頸」（押すと飛びかかって肩に乗る。game/combat.js の creatureControl）
         const RD = beast?.moves?.ride, rideOk = RD && running && me.alive && me.gait === 'run' && !me.action && (me.energy || 0) >= RD.energy - 1e-6;
-        const want = crit ? (crit.type === 'back' ? 'back' : 'fatal') : rideOk ? 'ride' : '';
+        const want = crit ? (crit.type === 'back' ? 'back' : 'fatal') : rideOk ? 'ride' : me.under ? 'emerge' : '';
         if (want !== attackMode) refreshAttack(want);
         // 魔物を操作している間は、英雄のボタン（左手・替・迴避・疾驅・操・楯の技・姿勢・角燈）を出さない（誦屍の召喚は操ボタンの所に出す）
         if (beast) for (const b of [leftBtn, swapBtn, document.getElementById('btn-dodge'), sprintBtn, beastCtrl ? null : ctrlBtn, shieldBtn, stanceBtn, lanternBtn]) if (b) b.hidden = true;
@@ -1388,6 +1425,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       blood.update(frozenTime ? 0 : dt);
       curseFx.update(frozenTime ? 0 : dt);
       zealFx.update(frozenTime ? 0 : dt);
+      vineFx.update();
       if (tutor && tutor.update(dt, { insideHouse })) {
         tutorPanel.show(tutor.step);
         // 全部できた：少し見せてから、自動で大廳へ戻る（利用者の指示 2026-11-14）

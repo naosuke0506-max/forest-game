@@ -6,10 +6,11 @@
 | `preacher.glb` | 誦屍（教導師の成れの果て） | 利用者が Tripo AI で作成（骨付けも Tripo。2026-12-04） | 下記 |
 | `thrall.glb` | 鎖童（奴隷の子の成れの果て） | 同上 | 下記 |
 | `hatchet.glb` | 斧屍（手斧を持った村人の成れの果て。2026-12-05） | 利用者が Tripo AI で作成（骨付けも Tripo。2026-12-04） | 下記。手斧の技と待機は Claude が Blender で手と足の位置から作った（`tools/characters/hatchet_moves.py`） |
+| `thicket.glb` | 叢鬼（草に覆われた人の成れの果て。2026-12-06） | 利用者が Tripo AI で作成（骨付けも Tripo。2026-12-04） | 下記。歩き・走り・倒れる・起きるは耕屍の Meshy の動きを移した。連擊・強擊・抱擁・潜る・地中の待ち・飛び出す・發狂・待機は Claude が Blender で作った（`tools/characters/thicket_moves.py`） |
 | `ball_chain.glb` | 鎖童の足の鎖と鉄球 | 形と質感は利用者が Tripo AI で作成（2026-12-04）。足首の輪を外し、鎖を 1 本にして骨を入れたのは Claude（`tools/make_ball_chain.py`） | 揺れはゲームが付ける（`js/render/ball-chain.js`） |
 
 - 元の模型（送られたそのまま）は `source_models/creatures/`（体）と `source_models/weapons/`（道具。`tools/decimate_weapon.py` で 4 万三角形にした物）にある。
-  まだゲームに入れていない模型（處刑人 `headsman.glb`・叢鬼 `thicket.glb`・籠屍の籠 `cage.glb` と足 `cage_leg.glb`、チェーンソー `chainsaw.glb`）も同じ所に置いた（斧屍 `hatchet.glb` と手斧 `hand_axe.glb` は 2026-12-05 に入れた）
+  まだゲームに入れていない模型（處刑人 `headsman.glb`・籠屍の籠 `cage.glb` と足 `cage_leg.glb`、チェーンソー `chainsaw.glb`）も同じ所に置いた（斧屍 `hatchet.glb` と手斧 `hand_axe.glb` は 2026-12-05、叢鬼 `thicket.glb` は 2026-12-06 に入れた）
 - 動き：利用者が Meshy AI で耕屍に付けた動き（Meshy の動きの一覧から選んだ物。`farmer.glb` に入っている）を、
   `tools/characters/build_creature.py`（Blender）で 3 体の骨へ移した。どの動きを何に使ったかは `tools/characters/creatures.json`。
   被弾・よろめき（`hit`・`stagger`）だけは天啓聖者の模型の動き（`assets/characters/cleric.glb`。Claude が Blender で手で付けた動き）を移した。

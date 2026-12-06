@@ -1,0 +1,107 @@
+{
+ "scale": 1.7947,
+ "tris": 8000,
+ "group": "creature",
+ "clips": {
+  "walk": {
+   "duration": 5.5,
+   "loop": true,
+   "speed": 0.2726
+  },
+  "back": {
+   "duration": 5.5,
+   "loop": true,
+   "speed": 0.2726
+  },
+  "run": {
+   "duration": 0.6333,
+   "loop": true,
+   "speed": 2.2259
+  },
+  "hit": {
+   "duration": 0.4,
+   "loop": false,
+   "speed": 0
+  },
+  "stagger": {
+   "duration": 1.2667,
+   "loop": false,
+   "speed": 0
+  },
+  "death": {
+   "duration": 2.5667,
+   "loop": false,
+   "speed": 0
+  },
+  "prone_up": {
+   "duration": 1.8333,
+   "loop": false,
+   "speed": 0
+  },
+  "as_back_v": {
+   "duration": 2.2,
+   "loop": false,
+   "speed": 0
+  },
+  "as_blunt_v": {
+   "duration": 2.2,
+   "loop": false,
+   "speed": 0
+  },
+  "as_slide_v": {
+   "duration": 2.6,
+   "loop": false,
+   "speed": 0
+  },
+  "supine_up": {
+   "duration": 1.4667,
+   "loop": false,
+   "speed": 0
+  },
+  "idle": {
+   "duration": 3.0,
+   "loop": true,
+   "speed": 0
+  },
+  "gr_c1": {
+   "duration": 0.7333,
+   "loop": false,
+   "speed": 0
+  },
+  "gr_c2": {
+   "duration": 0.9333,
+   "loop": false,
+   "speed": 0
+  },
+  "gr_heavy": {
+   "duration": 1.7,
+   "loop": false,
+   "speed": 0
+  },
+  "gr_hug": {
+   "duration": 3.1,
+   "loop": false,
+   "speed": 0
+  },
+  "gr_burrow": {
+   "duration": 1.2,
+   "loop": false,
+   "speed": 0
+  },
+  "gr_under": {
+   "duration": 4.0,
+   "loop": true,
+   "speed": 0
+  },
+  "gr_emerge": {
+   "duration": 0.9,
+   "loop": false,
+   "speed": 0
+  },
+  "gr_frenzy": {
+   "duration": 1.5,
+   "loop": false,
+   "speed": 0
+  }
+ }
+}

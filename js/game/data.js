@@ -954,19 +954,53 @@ export const CREATURES = {
     crit: { clip: 'ax_crit', victim: 'crit_v', gap: 1.15, hit: 0.86, vhit: 0.0, time: 1.8, base: 16, end: { r: 0, f: 0, yaw: 0 } },
     ai: { cool: 0.8 },
     attack: { reach: 1.9, arc: 70, windup: 0.28, recovery: 0.49, damage: 9, power: 'l', cool: 0.8, clip: 'ax_c1' } },
+  // 叢鬼（そうき。2026-12-06。利用者の指示「草人間」。名前は Claude の案のまま。籠屍と一緒に、名前を替えるかをプルリクエストで聞く）：
+  //   全身が草に覆われた人の形。利用者の指示「大体地中に潜伏しており、姿を現しているのは頭部のみ。敵が近くを通ったら、地上に飛び出ます（その瞬間 50% カット）」。
+  //   技（利用者の指示）：連擊 1 段目＝右腕で殴る・2 段目＝振り払った右腕の側面から草が伸びて、ツルで叩く・強擊＝ツルを伸ばして叩きつける・
+  //   氣力 1 本＝抱擁（大きく両腕を広げて抱きしめ、全身の草でチクチクと刺す）。正面からの致命の一撃は入れられない（noFatal。利用者の指示）。
+  //   背刺は取れる（Claude の案。人の形で、地上に出ていれば背中がある。プルリクエストで聞く）。数・潜る仕組みは Claude の案。
+  //   動きは tools/characters/thicket_moves.py（gr_c1・gr_c2・gr_heavy・gr_hug・gr_burrow・gr_under・gr_emerge・gr_frenzy・待機 gr_idle）
+  thicket: { name: '叢鬼', era: '現代', kind: 'plant', backstab: true, noFatal: true, hp: 60, armor: 1.0, weight: 'medium', size: 1.0, speed: 0.55, run: 1.0, sight: 16, hear: 1.2, home: 3, give: 6,
+    look: { model: 'thicket', frenzy: 'gr_frenzy', eyes: [[0.0199, 0.1088, 0.0287], [-0.0199, 0.1132, -0.0287]] },
+    // 潜る（game/combat.js の burrowStep）：depth＝地中の見た目の高さ（m。f.lift。頭だけが地面の上に出る。模型の gr_under の首の高さから決めた）。
+    //   潜る動き（time 秒。sink の間に沈む）・飛び出す動き（emerge。rise の間に上がる）。飛び出す時と、地中にいる間に受けた傷は cut の割合だけ減る
+    //   （利用者の指示「その瞬間 50% カット」。地中で斬られると、驚いて飛び出す）。
+    //   near：AI の叢鬼が飛び出す近さ（m）・seen：地中の叢鬼に気づける近さ（m。頭しか出ていない）・crawl：操作している人が地中を這う速さ（歩きの何倍か）・
+    //   hide：見失ってからこの秒で、また潜る（AI）
+    burrow: { depth: -1.16, time: 1.2, sink: [0.30, 1.10], clip: 'gr_burrow', under: 'gr_under',
+      emerge: { clip: 'gr_emerge', time: 0.9, rise: [0.04, 0.40], cut: 0.5, cutTime: 0.5 }, near: 3.4, seen: 6, crawl: 0.45, hide: 4 },
+    energy: { max: 1, refill: 18 },
+    play: { hp: 130, icon: 'vine', ult: 'hug', ctrl: 'burrow', desc: '全身が草に覆われた人の形。地中に潜んで頭だけを出し、近づいた敵へ飛び出す。拳とツルで打ち、氣力が満ちると抱きしめて全身の草で刺す',
+      moves: [['潛地', '操ボタン：地中に潜る（頭だけが出る。ゆっくり這える）。もう一度押すか攻擊ボタンで飛び出す（飛び出す時は傷が半分）'],
+        ['連擊', '短く押す：右腕で殴る → 払った腕からツルが伸びて叩く'], ['強擊', '長く押す：深く溜めて、ツルを伸ばして遠くの相手へ叩きつける'],
+        ['抱擁', '必殺ボタン・氣力 1 つ：両腕を広げて抱きしめ、全身の草で何度も刺す（楯では防げない。回避で避けられる）']] },
+    // 技。c2・heavy の vine：ツルが伸びる [始め, 終わり]（秒。見た目は render/vine-fx.js）。hug（抱擁）：当たると下の hug の間、相手を抱えて刺す
+    moves: {
+      c1:    { clip: 'gr_c1', windup: 0.30, time: 0.75, link: 0.36, next: 'c2', reach: 1.7, arc: 70, damage: 8, power: 'l', chain: 0.55 },
+      c2:    { clip: 'gr_c2', windup: 0.44, time: 0.95, reach: 2.9, arc: 130, damage: 11, power: 'h', bleed: 12, vine: [0.30, 0.70] },
+      heavy: { clip: 'gr_heavy', windup: 1.02, time: 1.7, reach: 4.4, arc: 26, damage: 20, power: 'h', impact: 50, guardPierce: 0.2, drain: 30, bleed: 16, vine: [0.82, 1.42] },
+      hug:   { clip: 'gr_hug', windup: 0.52, time: 3.1, reach: 1.5, arc: 70, damage: 4, power: 'l', grab: true, hug: true, lunge: 1.2, lungeAt: [0.10, 0.50], pull: 0.7, energy: 1 },
+    },
+    // 抱擁（Claude の案の数）：抱えた相手を前 gap m に置き、hits の秒（動きの中の時刻）に刺す（damage・出血 bleed。楯では防げない）。
+    //   off 秒に突き放す（push m よろめいて下がる）。叢鬼が強くひるむ（stun が break 秒より長い一撃を受けた）か倒れると、その場で放す。空振りは windup + miss 秒で終える
+    hug: { gap: 0.62, hits: [0.80, 1.04, 1.28, 1.52, 1.76, 2.00, 2.24, 2.48], damage: 3, bleed: 10, off: 2.80, push: 1.6, break: 0.5, miss: 0.6 },
+    // 考え（AI の叢鬼。Claude の案）：hugFrom＝氣力があり、この間合いで前にいれば抱擁・heavyFrom＝この間合いで前にいればツルを叩きつける
+    ai: { cool: 1.0, heavyOdds: 0.2, guardOdds: 0.5, hugFrom: [0.8, 2.2], heavyFrom: [3.0, 4.2] },
+    attack: { reach: 1.7, arc: 70, windup: 0.30, recovery: 0.45, damage: 8, power: 'l', cool: 1.0, clip: 'gr_c1' } },
 };
-/** クリーチャーの種類の並び（出す順・圖鑑の順）。斧屍は森には出ない（誦屍の召喚だけ） */
-export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall', 'hatchet'];
+/** クリーチャーの種類の並び（出す順・圖鑑の順）。斧屍は森には出ない（誦屍の召喚だけ）。叢鬼は 2026-12-06 から */
+export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall', 'hatchet', 'thicket'];
 /**
  * 刻ごとに森にいるクリーチャーの数（Claude の案）。第 1 刻（朝）から順に。最後の行より後の刻は、最後の行のまま
  * 倒されると、CREATURE_RULES.respawn 秒の後に、誰にも見られていない所へまた出る
  */
+// 叢鬼（thicket。2026-12-06）：村の外の草地・畑の縁に、地中に潜んで出る（game/creatures.js の candidate。数は Claude の案）
 export const CREATURE_WAVES = [
-  { farmer: 3, preacher: 0, thrall: 1 },   // 第 1 刻（朝）
-  { farmer: 4, preacher: 1, thrall: 2 },   // 第 2 刻（昼）
-  { farmer: 5, preacher: 1, thrall: 2 },   // 第 3 刻（昼）
-  { farmer: 5, preacher: 2, thrall: 3 },   // 第 4 刻（夕日）
-  { farmer: 6, preacher: 2, thrall: 4 },   // 第 5 刻（夜）から
+  { farmer: 3, preacher: 0, thrall: 1, thicket: 1 },   // 第 1 刻（朝）
+  { farmer: 4, preacher: 1, thrall: 2, thicket: 1 },   // 第 2 刻（昼）
+  { farmer: 5, preacher: 1, thrall: 2, thicket: 2 },   // 第 3 刻（昼）
+  { farmer: 5, preacher: 2, thrall: 3, thicket: 2 },   // 第 4 刻（夕日）
+  { farmer: 6, preacher: 2, thrall: 4, thicket: 3 },   // 第 5 刻（夜）から
 ];
 /**
  * クリーチャーの決まり（Claude の案）

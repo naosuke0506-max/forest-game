@@ -27,6 +27,8 @@ const BUSY_ATTACKER = new Set(['critical', 'critted', 'dragged', 'downed', 'hide
 
 /** 背刺を取れる相手か：英雄はみな取れる。クリーチャーは CREATURES の backstab（耕屍・誦屍・斧屍・鎖童。2026-12-06 から鎖童も） */
 export const backstabbable = (t) => (t.creature ? !!t.backstab : true);
+/** 正面からの致命の一撃を入れられない相手（叢鬼。2026-12-06。利用者の指示「草人間に致命の一撃は不可能です」。CREATURES の noFatal） */
+export const fatalProof = (t) => !!(t.creature && CREATURES[t.creature]?.noFatal);
 
 /** 近接の武器（弓兵が弓を持っているときは、持ち替える短劍） */
 export const meleeWeapon = (f) => (WEAPONS[f.weapon]?.kind === 'bow' ? f.sidearm || 'dagger' : f.weapon);
@@ -53,6 +55,7 @@ export function createCritical({ fighters, yOf, move, wound, ready = null, sight
     if (t.action?.kind === 'dodge') return null;   // 転がっている相手は捕まえられない
     if (Math.abs(yOf(t) - yOf(f)) > 1.0) return null;
     if (f.creature && t.creature) return null;
+    if (t.under) return null;   // 叢鬼が地中にいる（頭しか出ていない）
     if (!reachable(f, t)) return null;
     const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
     const facing = Math.abs(wrap(yawToward(f, t) - f.yaw)) <= CRITICAL.face / 2;
@@ -67,7 +70,7 @@ export function createCritical({ fighters, yOf, move, wound, ready = null, sight
       return t.helpless > 0 && (Math.hypot(p.x - f.x, p.z - f.z) <= CRITICAL.reach || d <= CRITICAL.reach) ? 'down' : null;
     }
     // 無防備：前からでも後ろからでも
-    if (t.helpless > 0 && d <= CRITICAL.reach && facing) return 'fatal';
+    if (t.helpless > 0 && d <= CRITICAL.reach && facing && !fatalProof(t)) return 'fatal';
     // 背刺：相手の背中側から（相手がどんな状態でも）
     if (!backstabbable(t) || d > CRITICAL.backReach || !facing) return null;
     const behind = Math.abs(wrap(yawToward(t, f) - (t.yaw + 180))) <= CRITICAL.backArc / 2;

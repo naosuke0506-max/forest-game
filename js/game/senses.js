@@ -56,6 +56,7 @@ export function createSenses({ sight = null, heightAt }) {
     const reach = viewer.creature ? CREATURES[viewer.creature].sight : CHARACTERS[viewer.char]?.sight ?? 40;   // クリーチャーは種類ごとの見える距離（data.js の CREATURES）
     if (d > reach) return false;
     if (target.diving && (target.diveK || 0) > 0.6 && d > DIVE.seen) return false;   // 水の中に潜っている人は、近くでないと見えない
+    if (target.under && d > (CREATURES[target.creature]?.burrow?.seen ?? 6)) return false;   // 地中の叢鬼（頭だけ）は、近くでないと見えない（2026-12-06）
     if (d > 0.3) {
       const a = (viewer.yaw + (viewer.headYaw || 0)) * DEG;   // 見ている向き（体の向き＋首の向き）
       const cos = (-Math.sin(a) * dx - Math.cos(a) * dz) / d;   // 前（-Z を向きで回したもの）との角度

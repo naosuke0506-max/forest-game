@@ -81,7 +81,7 @@
     動きは耕屍の模型に入った Meshy の動き＋英雄の被弾・よろめきを骨ごとに移し、足を地面へそろえる。作り直したら、作業用の場所の `footz.py` で動きごとの足の高さを測る）。持つ道具（鍬・本）は `weapons.js` の `MODEL_FILES`、鎖童の鎖と鉄球は `js/render/ball-chain.js`
     （`tools/make_ball_chain.py`）。どの模型・道具・点かは `data.js` の `CREATURES` の `look`、動きの名前は `attack.clip`・`chant.clip`。作るのは `match-session.js` の `creatureView`。
     **クリーチャーを足すときは** `CREATURES`（`look`・背刺を取れるかの `backstab` も）・`CREATURE_WAVES`・`creature-ai.js` の `fight`・`creatures.js` の `candidate`（出る所）・音・ふりがな・`creatures.json` に足す。
-    處刑人・叢鬼・籠屍の模型（チェーンソー）は 2026-12-04 に届いて `source_models/` に置いた（動き・戦い方はまだ）。斧屍（手斧）は 2026-12-05 に入れた（誦屍の召喚だけで出る。動きは `tools/characters/hatchet_moves.py`。確かめは作業用の場所の `hatchettest.mjs`）。
+    處刑人・籠屍の模型（チェーンソー）は 2026-12-04 に届いて `source_models/` に置いた（動き・戦い方はまだ。叢鬼は 2026-12-06 に入れた＝下）。斧屍（手斧）は 2026-12-05 に入れた（誦屍の召喚だけで出る。動きは `tools/characters/hatchet_moves.py`。確かめは作業用の場所の `hatchettest.mjs`）。
     確かめは作業用の場所の `creaturetest.mjs`（計算だけ 31 項目）と `creatureshot.js`（本物のページ）・`nettest_cr.js`（2 つのタブでマルチ。この機械は 1 秒に 1 回ほどしか描けないので、決まった秒ではなく出来事を待つ）。`?creatures=0` で出さない
 - 大廳の背景は時代ごとにランダムで替わる予定（今は中世の城だけ）。時代を足すときは、広間の形・小物（`hall-room.js`・`hall-props.js`）を時代ごとに作り、
   曲は `music.js` の `HALL_MUSIC` に足す（曲は 8 小節を切り出して継ぎ目なく繰り返す。切り方は `assets/music/CREDITS.md` の大廳の行。切り出しは `tools/music/cut_hall_loop.py`＝
@@ -288,9 +288,15 @@
     乗られている人の bot・案山子は向きを変えない（`bot.js`・`tutorial.js` の `riddenBy`）。
     確かめは作業用の場所の `thralltest2.mjs`（計算だけ 58 項目）と `thtut2.js`（本物のページで教練「鎖童」を最後まで。撮る）・`rideshot.js`／`ridefp.js`（騎頸を三人称・一人称で撮る）。
     試験で `player.setPose`（観戦用）を使うとカメラが三人称になるので、一人称で撮る時は `player.setViewMode('first')` で戻す
+  - **叢鬼を操作できる**（2026-12-06。利用者の指示＝技の姿。数・地中で這う・潜るボタンは Claude の案。`docs/DESIGN.md` の「叢鬼」）：ふだんは地中（`f.under`。見た目の高さ `f.lift` が負＝体が沈み頭だけ出る。
+    `controller.js` の `setLift` は負も受ける）。潜る・飛び出すは `combat.js` の `burrowIn`・`burrowOut`・`burrowStep`（action 'burrow'・'emerge'）、地中と飛び出す瞬間の傷半分は `damage` の `BU`。
+    潜れる所は `match-session.js` の `soilAt`（createCombat・createCreatureDirector に渡す）。抱擁は `hugOn`・`holdHug`・`hugStep`・`hugOff`（抱えられた人は `t.huggedBy`）。
+    致命の一撃を受けないのは `CREATURES` の `noFatal`（`critical.js` の `fatalProof`）。ツルの見た目は `js/render/vine-fx.js`（技の `vine`＝[伸び始め, 戻り終わり] 秒）。
+    動きは `tools/characters/thicket_moves.py`。確かめは作業用の場所の `thickettest.mjs`（計算だけ 45 項目）と `grtut.js`（本物のページで教練「叢鬼」を最後まで）
 - **攻撃中の向き**（2026-12-06。利用者の指示「全キャラ共通：攻撃中、画面スクロールしても体の向きは変わらず入力した時の体の向きで攻撃」）：攻撃の行動は `movement.js` の `ATTACK_KINDS`、
   その間は `holdsFacing(f)` が true で、`moveFighter` は向きを写さない（bot・AI も同じ）。自分の画面はカメラだけ回る（`controller.js` の `holdYaw`。終わったら `CATCH_UP` で体が追いつく）。
-  **攻撃の行動の種類を足したら `ATTACK_KINDS` にも足す**。鎖童も背刺を取れる（同じ日。される動きは `creatures.json` の as_*_v）。確かめは作業用の場所の `r165test.mjs`・`bk165.js`（三人称）・`bk165c.js`（一人称）
+  **攻撃の行動の種類を足したら `ATTACK_KINDS` にも足す**。一人称の攻撃中は振る腕（肩から先）と、目のすぐ前を通る刃を描かない（`character-view.js` の `attackArms`。
+  利用者が選んだ案 (1)。撮り直すと、画面を埋めていたのは腕の鎧ではなく刃だった。確かめは作業用の場所の `bk169.js`）。鎖童も背刺を取れる（同じ日。される動きは `creatures.json` の as_*_v）。確かめは作業用の場所の `r165test.mjs`・`bk165.js`（三人称）・`bk165c.js`（一人称）
 - **歩きの動き**（2026-11-16。`js/render/character-view.js`）：脚の動きは進む向きで選ぶ（`legs`：歩き・走り・後ろ歩き・横歩き strafe_r/l）。
   斜めは腰から下をひねる（`twistLegs`）。楯を構える・弓を引く・横歩きの間は、上半身の層（背骨から上だけを上書き。`setUpper`）で、
   上半身と脚を別々に動かす。全身の動きを足すときは、歩きながらする物かどうかを考えて、上半身の層に入れるかを決める。
