@@ -200,7 +200,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
    */
   function armorOf(t) {
     const k = t.action?.kind;
-    if (k === 'ult' || k === 'critical' || k === 'critted' || firm(t) || t.zeal > 0 || t.toughness === 'super') return 'super';
+    if (k === 'ult' || k === 'critical' || k === 'critted' || k === 'ride' || firm(t) || t.zeal > 0 || t.toughness === 'super') return 'super';   // ride：鎖童が肩に乗っている間
     if (t.toughness === 'heavy' || t.heavyArmor > 0) return 'heavy';
     return null;
   }
@@ -954,7 +954,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   }
   // タンス・ベッドに隠れる・出る・探す動きと、見つけたら引きずり出して無防備に（game/hide-acts.js）
   const acts = hiding ? createHideActs({ hiding, emit }) : null;
-  const LOCKED = new Set(['critical', 'critted', 'downed', 'hideIn', 'hideOut', 'search', 'drag', 'dragged', 'ult', 'revive', 'getup']);   // している間はほかのことができない（必殺技の間も）
+  const LOCKED = new Set(['critical', 'critted', 'downed', 'hideIn', 'hideOut', 'search', 'drag', 'dragged', 'ult', 'revive', 'getup', 'ride']);   // している間はほかのことができない（必殺技の間も）
   /** 押されて動く（木や岩・壁を避け、歩ける範囲の中・床の高さへ）。実際に動いた分を返す */
   const shove = (f, dx, dz) => {
     const ox = f.x, oz = f.z;
@@ -1023,7 +1023,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     if (!r || r.broke) return;
     if (M.bleed && r.amount > 0 && t.alive) afflict(t, 'bleed', M.bleed * (r.guarded ? 0.5 : 1), f);
     if (!t.alive || r.guarded || r.steady || t.lying > 0) return;
-    if (M.grab) hookDown(f, t, M);
+    if (M.ride) rideOn(f, t);   // 鎖童の騎頸：肩に乗る
+    else if (M.grab) hookDown(f, t, M);
     else if (M.blow) blowDown(f, t, M);
     else if (M.slam) slamDown(f, t);
     else if (M.chain) { startReact(t, 'hit_h', f.x, f.z); t.stun = Math.max(t.stun, M.chain); }
@@ -1079,6 +1080,74 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     t.helpless = Math.max(t.helpless || 0, M.helpless);
     t.stun = Math.max(t.stun, REACT.hooked_v.stun);
     emit('hookedDown', { fighter: t, by: f, time: M.helpless });
+  }
+  /**
+   * 騎頸（鎖童。2026-12-06。利用者の指示「ダッシュしている状態からのみ派生可能で、敵に向かって飛びかかり、肩に乗っかり、頭を鉄球で何度も叩きつける」）：
+   * 飛びかかり（moves.ride）が当たったら、相手の肩に乗る（CREATURES の ride）。乗っている間、相手は動けない（叩かれるたびにひるむ）。
+   * 水の衣・岩の鎧・重い間の相手と、泳いでいる・梯子に掴まっている・落ちている相手には乗れない（飛びかかりの傷だけ）。
+   * 乗っている鎖童の行動は { kind: 'ride', target（乗った相手）, hits（叩いた数）, off（跳び降り始めた秒。まだなら -1） }
+   */
+  function rideOn(f, t) {
+    const R = CREATURES[f.creature]?.ride, a = f.action;
+    if (!R || a?.kind !== 'claw' || !a.move.ride || firm(t) || t.heavy > 0 || t.riddenBy || t.swimming || t.ladder || t.falling) return;
+    stopFor(t);
+    t.riddenBy = f;
+    t.stun = Math.max(t.stun, R.off[0] + 0.2);
+    f.action = { kind: 'ride', t: 0, clip: R.clip, time: R.time, target: t, hits: 0, off: -1, backed: 0, liftFrom: R.lift };
+    seatOn(f, t, R);
+    emit('rideOn', { fighter: f, target: t });
+  }
+  /** 相手の肩の上（相手と同じ向き・首の R.back m 後ろ・R.lift m の高さ）へ体を置く */
+  function seatOn(f, t, R) {
+    const rad = t.yaw * DEG;
+    f.x = t.x + Math.sin(rad) * R.back; f.z = t.z + Math.cos(rad) * R.back;
+    if (t.y !== undefined) f.y = t.y;
+    f.yaw = t.yaw;
+    f.lift = R.lift;
+  }
+  /** 乗っている間：相手に付いていき、決まった秒に頭を叩く。off[0] 秒（か、相手が倒れた・消えた）で跳び降りる。動きが終わったら true */
+  function rideStep(f, a) {
+    const R = CREATURES[f.creature].ride, t = a.target;
+    if (a.off < 0) {
+      if (!t.alive || t.hidden || t.riddenBy !== f || firm(t) || t.swimming) rideOff(f, a, false);
+      else {
+        seatOn(f, t, R);
+        t.stun = Math.max(t.stun, R.off[0] - a.t + 0.2);
+        while (a.hits < R.hits.length && a.t >= R.hits[a.hits] && t.alive) rideBash(f, t, a.hits++, R);
+        if (!t.alive) rideOff(f, a, false);
+        else if (a.t >= R.off[0]) rideOff(f, a, true);
+      }
+    }
+    if (a.off >= 0) {
+      // 跳び降りる：後ろ（相手の背中の側）へ offBack m、高さは落ちるように 0 へ
+      const u = Math.min(1, (a.t - a.off) / (R.off[1] - R.off[0]));
+      f.lift = a.liftFrom * (1 - u * u);
+      const goal = R.offBack * (1 - (1 - u) * (1 - u)), step = goal - a.backed;
+      a.backed = goal;
+      const rad = f.yaw * DEG;
+      if (step > 0) shove(f, Math.sin(rad) * step, Math.cos(rad) * step);
+    }
+    if (a.t >= a.time) { f.lift = 0; return true; }
+    return false;
+  }
+  /** 頭を鉄球で叩く（楯では防げない。最後の 1 回は重い） */
+  function rideBash(f, t, i, R) {
+    const last = i === R.hits.length - 1;
+    damage(t, R.damage[i], f, { fromX: f.x, fromZ: f.z, power: last ? 'h' : 'l', grab: true });
+    emit('rideBash', { fighter: f, target: t, last, hit: !!lastHit && !lastHit.broke });
+  }
+  /** 跳び降りる。kick：肩を蹴って（相手は前へよろめく）。そうでなければ、相手が倒れた・消えた（その場で落ちる） */
+  function rideOff(f, a, kick) {
+    const R = CREATURES[f.creature].ride, t = a.target;
+    if (t.riddenBy === f) t.riddenBy = null;
+    if (t.alive) {
+      t.stun = Math.min(t.stun, 0.2);
+      if (kick && !(t.lying > 0) && !firm(t)) startReact(t, 'stagger', f.x, f.z);   // 後ろから蹴られて、前へよろめく
+    }
+    a.off = a.t; a.liftFrom = f.lift; a.backed = 0;
+    // 途中で落ちた：残りは跳び降りる所からの動き（render/character-view.js が、動きを drop 秒から流し直す）
+    if (!kick) { a.time = a.t + (R.time - R.off[0]); a.drop = R.off[0]; }
+    emit('rideOff', { fighter: f, target: t, kick });
   }
   /**
    * 耕屍の技を始める。拘束攻撃はエネルギーを使い（足りなければ 'energyShort'）、前（左右 35 度）にいる一番近い相手の方を向いて、
@@ -1172,11 +1241,16 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     if (k.ctrlPressed && P.ctrl) { creatureMove(f, P.ctrl); return; }  // 操ボタン：召喚（誦屍）
     if (k.pressed && (!f.action || (f.action.kind === 'claw' && f.action.hit)) && tryCritical(f)) return;
     if (padHeavy && !f.action) { hold(); return; }
-    if (k.pressed) f._press = { at: clock, used: false };
+    if (k.pressed) f._press = { at: clock, used: false, run: f.gait === 'run' && !f.action };   // run：走りながら押した（鎖童の騎頸）
     const p = f._press;
     if (k.held && p && !p.used && clock - p.at >= TECH.hold && !f.action) { p.used = true; hold(); }
     if (k.released) {
-      if (p && !p.used) { const a = f.action; creatureMove(f, a?.kind === 'claw' && a.move.next ? a.move.next : 'c1'); }
+      if (p && !p.used) {
+        const a = f.action, R = T.moves?.ride;
+        // 走りながら短く押した：騎頸（氣力が足りなければ、ふつうの連擊）
+        if (p.run && R && !a && (f.energy || 0) >= R.energy - 1e-6) creatureMove(f, 'ride');
+        else creatureMove(f, a?.kind === 'claw' && a.move.next ? a.move.next : 'c1');
+      }
       f._press = null;
     }
   }
@@ -1643,6 +1717,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         }
         updateStance(f, dt);
         updateReact(f, dt, shove);   // 重い被弾・よろめきで押されて下がる
+        // 肩に乗っていた鎖童が倒れた・降りた：動けるようにする
+        const rb = f.riddenBy;
+        if (rb && (!rb.alive || rb.action?.kind !== 'ride' || rb.action.target !== f || rb.action.off >= 0)) { f.riddenBy = null; f.stun = Math.min(f.stun, 0.2); }
         f.stun = Math.max(0, f.stun - dt);
         f.hitFlash = Math.max(0, f.hitFlash - dt);
         if (f.helpless > 0) f.helpless = Math.max(0, f.helpless - dt);
@@ -1713,6 +1790,12 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
             // 耕屍の一撃目の途中で二撃目を押してあれば（next）、当たった後の link 秒で移る
             const M = a.move, T = M.time ?? (M.windup + M.recovery), L = a.lunge ?? M.lunge ?? 0;
             if (M.steps) clawSteps(f, a, M.steps);
+            // 跳ぶ（鎖童の擲球・騎頸。hop＝[始め, 終わり, 高さ m]）：見た目の高さ f.lift（当たり判定は地面のまま）
+            if (M.hop) {
+              const [h0, h1, H] = M.hop, u = (a.t - h0) / (h1 - h0);
+              f.lift = u > 0 && u < 1 ? 4 * H * u * (1 - u) : 0;
+              f._hop = true;
+            }
             if (L > 0 && a.moved < L) {
               const [l0, l1] = M.lungeAt || [0, M.windup];
               if (a.t > l0) {
@@ -1729,13 +1812,16 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
               else if (M.curse) curseWave(f);                       // 誦屍の呪詛：闇の衝撃波
               else meleeHit(f, M);
             }
-            if (a.next && a.hit && a.t >= (M.link ?? T)) startClaw(f, a.next);
+            if (f.action !== a) { /* 当たって別の行動に替わった（騎頸で肩に乗った） */ }
+            else if (a.next && a.hit && a.t >= (M.link ?? T)) startClaw(f, a.next);
             else if (a.t >= T) { if (M.next) { f._clawCombo = clock + CLAW_COMBO; f._clawNext = M.next; } f.action = null; }
           } else if (a.kind === 'chant') {
             // 誦屍の讀經：at 秒から読み終わるまで、まわりの仲間を狂信にする（game/creatures.js が毎フレーム見る）。time 秒で終わる
             if (a.t >= a.time) { f.action = null; emit('chantEnd', { fighter: f }); creatureFrenzy(f); }   // 読み終えたら、自分も發狂する
           } else if (a.kind === 'frenzy') {
             if (a.t >= a.time) f.action = null;
+          } else if (a.kind === 'ride') {
+            if (rideStep(f, a)) f.action = null;   // 鎖童の騎頸：肩に乗って頭を叩き、跳び降りる
           } else if (a.kind === 'release' && a.t >= 0.25) {
             f.action = null;
           } else if (a.kind === 'ult') {
@@ -1800,6 +1886,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
             if (a.t >= d.duration) f.action = null;
           }
         }
+        // 跳んでいた技（hop）が終わった・途切れた：高さを地面へ戻す（肩に乗った時は ride が決める）
+        if (f._hop && !(f.action?.kind === 'claw' && f.action.move.hop)) { f._hop = false; if (f.action?.kind !== 'ride') f.lift = 0; }
         // 動きの速さ：攻撃・溜め・弓を引く・回避・楯の技・技能の動き・ひるみなど、何かの動きをしている間は、移動スティックを倒していても
         // 止まる（利用者の指示 2026-11-14：動きながら滑って動くのはおかしい。回避はスティックの向きへ、動きそのものが体を運ぶ）。
         // 防禦の構えの間と、弓を引いている間（利用者の指示 2026-11-16）だけは、ゆっくり歩ける

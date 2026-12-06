@@ -330,6 +330,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   const knockV = new pc.Vec3();
   // snap：動き終わりに体の位置と向きが移った（滑斬・引きずり出されて起き上がるなど。fighter.snapPose）。次の動きへは混ぜずにすぐ移る（移った所で姿が合っている）
   let snap = false;
+  let rideDropped = null;   // 鎖童の騎頸で、肩から落ちた所から流し直した行動（combat.js の ride の drop）
   const play = (name, speed = 1, blend = BLEND) => {
     if (!has(name)) return;
     body.anim.speed = speed;
@@ -973,6 +974,11 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
         const name = fighter.weapon === 'dualsword' ? 'dw_ult' : has('ls_flash') ? 'ls_flash' : 'ls_ult';
         if (has(name)) restart(name, 1);
       }
+      // 鎖童の騎頸：相手が倒れた・消えて肩から落ちた（combat.js の rideOff。a.drop）：跳び降りる所から流し直す
+      if (a?.kind === 'ride' && a === lastAction && a.drop != null && rideDropped !== a) {
+        rideDropped = a;
+        if (has(a.clip)) restart(a.clip, 1, a.drop + Math.max(0, a.t - a.off));
+      }
       if (a && a !== lastAction) {
         lastAction = a;
         if (a.kind === 'claw') {
@@ -986,6 +992,11 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
         } else if (a.kind === 'frenzy') {
           // 發狂（誦屍の讀經で狂信になった屍・読み終えた誦屍。2026-12-06）：動きの長さに合わせて流す
           if (has(a.clip)) restart(a.clip, clip(a.clip).duration / a.time);
+        } else if (a.kind === 'ride') {
+          // 鎖童の騎頸（2026-12-06）：飛びかかって相手の肩に乗った。体の置き場所が相手の肩へ移るので、混ぜずにすぐ移る
+          snap = true;
+          if (has(a.clip)) restart(a.clip, 1, a.drop != null ? a.drop : 0);
+          if (a.drop != null) rideDropped = a;
         } else if (a.kind === 'attack' && a.tech) {
           // 技（片手劍・長劍・鎚矛・戰鎚・長柄鎚・短劍）：動きを作った速さのまま流す（data.js の TECHNIQUES の time が動きの長さ）
           const name = a.tech.clip;

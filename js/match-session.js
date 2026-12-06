@@ -509,6 +509,11 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     else if (by === me) hud.addFeed(`${fighter.name}${chain ? 'の足を鎖で縛って' : 'を'}引き倒した（正面から攻擊ボタンで致命攻撃）`);
   });
   combat.on('energyShort', ({ fighter }) => { if (fighter === me) hud.addFeed('氣力が足りない（時間で溜まる）'); });
+  // 鎖童の騎頸（2026-12-06）：肩に乗られた・乗った
+  combat.on('rideOn', ({ fighter, target }) => {
+    if (target === me) hud.centerMsg('騎頸', '鎖童に肩へ乗られた（頭を叩かれている間は動けない）', 2);
+    else if (fighter === me) hud.addFeed(`${target.name}の肩に乗った`);
+  });
   // 誦屍の技の知らせ（2026-12-05）：召喚・崩れる・呪詛・呪い
   combat.on('summoned', ({ creature, by }) => { if (by === me) hud.addFeed(`${CREATURES[creature.creature].name}が地面から這い出た（付いてくる）`); });
   combat.on('summonFail', ({ fighter }) => { if (fighter === me) hud.addFeed('呼べる屍がいない（氣力は戻った）'); });
@@ -620,9 +625,10 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const refreshAttack = (mode = attackMode) => {
     attackMode = mode;
     attackBtn.dataset.mode = mode;   // コントローラーの札（ui/pad-hud.js）が「致命」「背刺」を出すのに読む
-    attackBtn.classList.toggle('crit', !!mode);   // 致命攻撃・背刺を入れられる：赤く脈打つ（css/style.css）
+    attackBtn.classList.toggle('crit', mode === 'fatal' || mode === 'back');   // 致命攻撃・背刺を入れられる：赤く脈打つ（css/style.css）
     if (mode === 'fatal') setBtn(attackBtn, ICONS.skull, L.fatal);
     else if (mode === 'back') setBtn(attackBtn, ICONS.dagger, L.backstab);
+    else if (mode === 'ride') setBtn(attackBtn, ICONS[beast?.play?.icon] || ICONS.skull, L.ride);   // 鎖童：走っていて氣力がある（押すと騎頸）
     else if (beast) setBtn(attackBtn, ICONS[beast.play?.icon] || ICONS.skull, L.attack);   // 魔物（耕屍）：鍬の絵
     else setBtn(attackBtn, weaponIconOf(me.weapon), attackLabel());
   };
@@ -709,7 +715,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   let coverStick = null;   // 壁際を歩く向きの見方（スティックを倒し始めたときのカメラの右と前）
   const searchBtn = document.getElementById('btn-search');
   // 試合の計算が体を動かす行動（致命攻撃・背刺をする・される・引きずり出す・される・起き上がる）：その間はプレイヤーの操作の位置と向きを、戦う人の記録に合わせる
-  const SCRIPTED = new Set(['critical', 'critted', 'hideIn', 'hideOut', 'search', 'drag', 'dragged', 'downed', 'getup']);
+  const SCRIPTED = new Set(['critical', 'critted', 'hideIn', 'hideOut', 'search', 'drag', 'dragged', 'downed', 'getup', 'ride']);   // ride：鎖童の騎頸で相手の肩に乗っている
   /**
    * 試合の計算が体を動かしている間か（回避・必殺技・操・致命攻撃などの行動・押されて下がる・疾驅攻撃の踏み込み）。
    * マルチ（2026-12-03）：この間は、子の iPad が送る位置ではなく、親の計算の位置を使う（子は親から届いた位置に合わせる）
@@ -1183,6 +1189,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       showBuffs();
       showBlind();
       player.setEyeHeight((config.player.eyeHeight * stanceShape(me).eye) / STANCES.stand.eye);
+      player.setLift(me.alive ? me.lift || 0 : 0);   // 体が浮いている見た目の高さ（鎖童の騎頸で肩に乗っている・跳んでいる・打ち上げられた）：目とカメラも上げる
       me.gait = (player.moving > 0.75 || me.sprinting) && canRun(me) ? 'run' : player.moving > 0.05 ? 'walk' : 'still';   // 足音の大きさ（bot の耳）
       refreshStance();
       // あなたの位置を、試合の記録へ写す（いずれ人間も試合の計算で動かす）
@@ -1266,7 +1273,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         { const c = ctxChoice(); useBtn.classList.toggle('pad-ctx', c === 'use'); doorBtn?.classList.toggle('pad-ctx', c === 'door'); }
         // 攻撃ボタン：致命攻撃（無防備な相手）・背刺（背後を取った）を入れられれば「致命」「背刺」（game/critical.js。押すと入れる）
         const crit = running && me.alive ? combat.criticalTarget(me) : null;
-        const want = crit ? (crit.type === 'back' ? 'back' : 'fatal') : '';
+        // 鎖童（2026-12-06）：走っていて氣力があれば「騎頸」（押すと飛びかかって肩に乗る。game/combat.js の creatureControl）
+        const RD = beast?.moves?.ride, rideOk = RD && running && me.alive && me.gait === 'run' && !me.action && (me.energy || 0) >= RD.energy - 1e-6;
+        const want = crit ? (crit.type === 'back' ? 'back' : 'fatal') : rideOk ? 'ride' : '';
         if (want !== attackMode) refreshAttack(want);
         // 魔物を操作している間は、英雄のボタン（左手・替・迴避・疾驅・操・楯の技・姿勢・角燈）を出さない（誦屍の召喚は操ボタンの所に出す）
         if (beast) for (const b of [leftBtn, swapBtn, document.getElementById('btn-dodge'), sprintBtn, beastCtrl ? null : ctrlBtn, shieldBtn, stanceBtn, lanternBtn]) if (b) b.hidden = true;

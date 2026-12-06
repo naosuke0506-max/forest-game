@@ -98,7 +98,14 @@
         "th_crit": { "from": "moves:thrall_moves", "clip": "th_crit" },
         "hit": { "from": "moves:thrall_moves", "clip": "th_hit" },
         "stagger": { "from": "moves:thrall_moves", "clip": "th_stagger" },
-        "th_frenzy": { "from": "moves:thrall_moves", "clip": "th_frenzy" }
+        "th_frenzy": { "from": "moves:thrall_moves", "clip": "th_frenzy" },
+        "th_spin": { "from": "moves:thrall_moves", "clip": "th_spin" },
+        "th_spin_l": { "from": "moves:thrall_moves", "clip": "th_spin_l" },
+        "th_c3": { "from": "moves:thrall_moves", "clip": "th_c3" },
+        "th_c4": { "from": "moves:thrall_moves", "clip": "th_c4" },
+        "th_throw": { "from": "moves:thrall_moves", "clip": "th_throw" },
+        "th_pounce": { "from": "moves:thrall_moves", "clip": "th_pounce" },
+        "th_ride": { "from": "moves:thrall_moves", "clip": "th_ride" }
       }
     },
     "hatchet": {

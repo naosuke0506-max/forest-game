@@ -21,8 +21,14 @@ const yawTo = (f, x, z) => Math.atan2(-(x - f.x), -(z - f.z)) / DEG;
 const TURN = 200;          // 向きを変える速さ（度/秒）
 const TRACK = 1.5;         // 見失ってからも、この秒の間は居場所が分かる
 const LOOK = 3;            // 最後に分かった所に着いてから、見回す秒
-const SCRIPTED = new Set(['critted', 'dragged', 'downed', 'getup']);   // 試合の計算が体を動かしている間は、動かさない
+const SCRIPTED = new Set(['critted', 'dragged', 'downed', 'getup', 'ride']);   // 試合の計算が体を動かしている間は、動かさない（ride：鎖童が肩に乗っている）
 /** 技が当たるまでに踏み込む m（耕屍の連擊の steps のうち、当たる時刻より前の分。前に人がいれば手前で止まるので 8 割） */
+/** 連擊を全部の段までつないだ長さ（秒。段は move.next でつながる。最後の段は time、ほかは link で次へ移る） */
+function comboTime(M) {
+  let t = 0, k = 'c1', n = 0;
+  while (k && M[k] && n++ < 8) { t += M[k].next ? (M[k].link ?? M[k].time) : M[k].time; k = M[k].next; }
+  return t;
+}
 const stepIn = (M) => (M.steps || []).reduce((sum, [t0, , dist]) => sum + (t0 < M.windup ? dist * 0.8 : 0), 0);
 
 /**
@@ -154,18 +160,29 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       const AI = T.ai, M = T.moves;
       if (m.cool <= 0 && facing < 30 && t.helpless > 0 && combat.tryCritical(c)) { m.cool = AI.cool; return true; }
       const gk = M.hook ? 'hook' : M.bind ? 'bind' : null, G = gk && M[gk];
-      if (G && AI.hookFrom) {
+      // 氣力を使う技が 2 つある（鎖童の騎頸と縛鎖）：氣力が満ちるたびに、どちらを使うかを決める（rideOdds の割合で騎頸）
+      const full = (c.energy || 0) >= 1 - 1e-6;
+      if (!full) m.pick = null;
+      else if (!m.pick) m.pick = M.ride && G ? (rng.next() < (AI.rideOdds ?? 0.5) ? 'ride' : gk) : M.ride ? 'ride' : gk;
+      // 騎頸（鎖童）：追って走っている間に、rideFrom の間合いで前にいれば飛びかかって肩に乗る（ほかの鎖童が乗っている相手には乗らない）
+      if (M.ride && AI.rideFrom && m.pick === 'ride') {
+        const [r0, r1] = AI.rideFrom, RD = M.ride;
+        if (m.cool <= 0 && m.seen && (c.energy || 0) >= RD.energy - 1e-6 && d >= r0 && d <= r1 && facing < 15 && !(t.helpless > 0) && !t.riddenBy) {
+          if (combat.creatureMove(c, 'ride', Math.max(0, d - RD.pull))) { m.cool = AI.cool + RD.time; m.pick = null; return true; }
+        }
+      }
+      if (G && AI.hookFrom && m.pick !== 'ride') {
         const [h0, h1] = AI.hookFrom;
         if (m.cool <= 0 && m.seen && (c.energy || 0) >= G.energy && d >= h0 && d <= h1 && facing < 15 && !(t.helpless > 0)) {
           // 待ち時間は、縛った相手が無防備な間に終わるように（無防備の半ばまで）。終われば上の致命攻撃に移れる
-          if (combat.creatureMove(c, gk, d - G.pull)) { m.cool = Math.min(AI.cool + G.time, G.windup + G.helpless * 0.5); return true; }
+          if (combat.creatureMove(c, gk, d - G.pull)) { m.cool = Math.min(AI.cool + G.time, G.windup + G.helpless * 0.5); m.pick = null; return true; }
         }
       }
       if (M.heavy?.lunge && AI.leapFrom) {
         const [l0, l1] = AI.leapFrom;
         if (m.seen && d >= l0 && d <= l1) {
-          if (m.cool <= 0 && facing < 15) {   // 跳びかかる（届く分だけ。相手の手前 1.25 m で止まる）
-            if (combat.creatureMove(c, 'heavy', Math.max(0, d - 1.25))) { m.cool = AI.cool + M.heavy.time; return true; }
+          if (m.cool <= 0 && facing < 15) {   // 跳ぶ（届く分だけ。相手の手前 pull m で止まる。鎖童の擲球は、そこから鉄球を投げつける）
+            if (combat.creatureMove(c, 'heavy', Math.max(0, d - (M.heavy.pull ?? 1.25)))) { m.cool = AI.cool + M.heavy.time; return true; }
           }
           if (m.cool <= (AI.crouch || 0)) return true;   // もうすぐ跳べる：その間合いで身構えて待つ（寄りすぎない）
         }
@@ -173,7 +190,7 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       if (d <= M.c1.reach * 0.9 + stepIn(M.c1)) {   // 一撃目は踏み込んでから当たるので、その分遠くから振り始める
         if (m.cool <= 0 && facing < 25) {
           const heavy = !!M.heavy && rng.next() < (t.guarding ? AI.guardOdds : AI.heavyOdds);
-          if (combat.creatureMove(c, heavy ? 'heavy' : 'c1')) { m.combo = !heavy; m.cool = AI.cool + (heavy ? M.heavy.time : M.c1.time + M.c2.time); }
+          if (combat.creatureMove(c, heavy ? 'heavy' : 'c1')) { m.combo = !heavy; m.cool = AI.cool + (heavy ? M.heavy.time : comboTime(M)); }
         }
         return true;
       }

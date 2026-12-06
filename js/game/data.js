@@ -902,28 +902,43 @@ export const CREATURES = {
   //   攻める時だけ立ち上がる。技は Claude の案を利用者が選んだ（「この案で」。docs/DESIGN.md「鎖童」）：連擊（立ってまわり、鉄球を振り回す。まわり全部）・
   //   跳躍（長押し。前へ跳んで、着いてすぐ振り回す）・縛鎖（必殺ボタン・氣力 1 つ。駆け寄って鉄球を蹴り投げ、鎖で足を縛って引き倒す。楯では防げない・回避で避けられる）・
   //   致命（鉄球を頭の上から叩きつける）。動きは tools/characters/thrall_moves.py。数は Claude の案。背刺は取れない（小さい）
+  // 2026-12-06（利用者の指示）：連擊を 4 段（上から・上から叩きつけ・下から振り上げ・まわり全部）、強攻撃を擲球（深く溜めて大きく跳び、鉄球を投げつける）、
+  //   走りながらの攻擊を騎頸（氣力 1。飛びかかって肩に乗り、頭を叩く）にした。前の跳躍（th_leap）と、まわる連擊（th_spin・th_spin_l）の動きは模型に残している
   thrall: { name: '鎖童', era: '古代', kind: 'dead', hp: 45, armor: 1.1, weight: 'heavy', size: 0.66, speed: 0.7, run: 1.3, amble: 0.4, sight: 26, hear: 1.4, home: 6, give: 12, rattle: 16,
     look: { model: 'thrall', chain: true, fp: { aim: 0.25 }, frenzy: 'th_frenzy',   // fp：一人称（四つ足なので、見上げ・見下ろしで上体を少しだけ傾ける。render/character-view.js）
       eyes: [[0.0514, 0.1121, 0.0356], [-0.0180, 0.1121, -0.0338]] },
     energy: { max: 1, refill: 15 },   // 氣力：1 つだけ。溜まるのに refill 秒
-    play: { hp: 90, icon: 'ball', ult: 'bind', desc: '鎖で重りを付けられた奴隷の子の成れの果て。小さく、四つ足で這い回る。立ち上がって鉄球を振り回し、跳びかかる。氣力が満ちると鎖で足を縛る',
-      moves: [['連擊', '短く押す：立ち上がってまわり、鉄球を振り回す（まわり全部に当たる。2 回目は逆にまわって吹き飛ばす）'], ['跳躍', '長く押す：前へ 3 m 跳び、着いてすぐ振り回す'],
+    play: { hp: 90, icon: 'ball', ult: 'bind', desc: '鎖で重りを付けられた奴隷の子の成れの果て。小さく、四つ足で這い回る。立ち上がって鉄球を振るい、跳びかかる。走りながら飛びかかって肩に乗り、頭を叩く。氣力が満ちると鎖で足を縛る',
+      moves: [['連擊', '短く押す：立ち上がって鉄球を振るう。1 段目は上から振りかぶり、2 段目も上から叩きつけ、3 段目は下から振り上げ、4 段目はまわって、まわり全部を巻き込む（吹き飛ばす）'],
+        ['擲球', '長く押す：深く溜めてから大きく跳び、鉄球を相手へ投げつけて吹き飛ばす'],
+        ['騎頸', '走りながら攻擊・氣力 1 つ：相手へ飛びかかって肩に乗り、頭を鉄球で何度も叩きつける（楯では防げない。回避で避けられる。氣力が無ければ連擊）'],
         ['縛鎖', '必殺ボタン・氣力 1 つ：駆け寄って鉄球を蹴り投げ、鎖で足を縛って引き倒す（楯では防げない。回避で避けられる）'], ['致命', '無防備な相手へ、正面から（鉄球を頭の上から叩きつける）']] },
-    // 技。どれも立ち上がってから当たり、四つ足へ戻って終わる。c1・c2 はまわる途中（0.26〜0.66 秒）の真ん中で、まわり全部（arc 360）に当たる。
-    //   c1 の chain：まともに当たると、この秒の間ひるむ（二撃目がつながる）。c2 の blow：吹き飛ばして仰向けに倒す（m）。
-    //   heavy（跳躍）：lungeAt の間に lunge m 跳ぶ（前に人がいれば手前で止まる）。着いて 1 回まわって振り回す。
+    // 技（2026-12-06。利用者の指示で作り直した）。どれも立ち上がってから当たり、四つ足へ戻って終わる。鉄球は両手で持つ（render/ball-chain.js の hold）。
+    //   連擊 c1〜c4：c1 上から振りかぶって振り下ろす → c2 もう一度上から叩きつける → c3 下から振り上げる → c4 まわって鉄球を振り回し、まわり全部（arc 360）。
+    //     c1〜c3 の chain：まともに当たると、この秒の間ひるむ（次の段がつながる）。c4 の blow：吹き飛ばして仰向けに倒す（m）。
+    //   heavy（擲球）：深く溜めて（身震い）、lungeAt の間に lunge m 大きく跳び（hop＝[始め, 終わり, 高さ m]。見た目の高さ f.lift）、宙で鉄球を投げつけて吹き飛ばす。
+    //     前に人がいれば、その pull m 手前で跳ぶのをやめる（鎖の長さの分、鉄球が届く）。
+    //   ride（騎頸。走りながら攻擊・氣力 1）：前の人へ飛びかかり（hop）、当たれば肩に乗る（下の ride。楯では防げない grab。回避はできる）。外れたら着地する。
     //   bind（縛鎖）：lungeAt の間に lunge m 四つ足で駆け寄り、立って鉄球を蹴り投げる。grab＝楯では防げない（回避はできる）。
-    //   当たると相手を pull m の所まで引き寄せて膝をつかせ（英雄の hooked_v の動き。耕屍の拘束と同じ）、helpless 秒無防備にする
+    //     当たると相手を pull m の所まで引き寄せて膝をつかせ（英雄の hooked_v の動き。耕屍の拘束と同じ）、helpless 秒無防備にする
     moves: {
-      c1:    { clip: 'th_c1', windup: 0.45, time: 1.0, link: 0.62, next: 'c2', reach: 2.0, arc: 360, damage: 9, power: 'l', chain: 0.7 },
-      c2:    { clip: 'th_c2', windup: 0.45, time: 1.05, reach: 2.0, arc: 360, damage: 12, power: 'h', blow: 2.2 },
-      heavy: { clip: 'th_leap', windup: 1.23, time: 1.86, reach: 2.0, arc: 360, damage: 15, power: 'h', guardPierce: 0.1, lunge: 3.0, lungeAt: [0.40, 0.78] },
+      c1:    { clip: 'th_c1', windup: 0.46, time: 1.0, link: 0.62, next: 'c2', reach: 1.5, arc: 110, damage: 8, power: 'l', chain: 0.7 },
+      c2:    { clip: 'th_c2', windup: 0.40, time: 1.0, link: 0.55, next: 'c3', reach: 1.5, arc: 100, damage: 9, power: 'l', chain: 0.7 },
+      c3:    { clip: 'th_c3', windup: 0.40, time: 1.0, link: 0.55, next: 'c4', reach: 1.5, arc: 110, damage: 10, power: 'l', chain: 0.8 },
+      c4:    { clip: 'th_c4', windup: 0.42, time: 1.0, reach: 2.0, arc: 360, damage: 12, power: 'h', blow: 2.2 },
+      heavy: { clip: 'th_throw', windup: 1.18, time: 1.9, reach: 1.8, arc: 90, damage: 18, power: 'h', guardPierce: 0.1, blow: 3.5, lunge: 2.2, lungeAt: [0.76, 1.28], pull: 1.3, hop: [0.74, 1.30, 1.1] },
+      ride:  { clip: 'th_pounce', windup: 0.32, time: 0.85, reach: 1.0, arc: 70, damage: 4, power: 'l', grab: true, ride: true, lunge: 2.6, lungeAt: [0.04, 0.30], pull: 0.6, hop: [0.04, 0.52, 0.85], energy: 1 },
       bind:  { clip: 'th_bind', windup: 0.92, time: 1.66, reach: 1.9, arc: 70, damage: 6, power: 'l', lunge: 2.2, lungeAt: [0.02, 0.44], grab: true, pull: 1.3, helpless: 2.0, energy: 1 },
     },
+    // 騎頸で肩に乗った後（game/combat.js の ride）：相手と同じ向きで、相手の首の back m 後ろ・lift m の高さ（見た目だけ。当たり判定は地面）に座り、
+    //   hits の秒に頭を叩く（damage。楯では防げない。叩かれる間、相手は動けない）。off[0] 秒に肩を蹴って後ろへ跳び降り（相手はよろめいて前へ）、
+    //   off[1] 秒に着地（offBack m 後ろへ）。乗っている間、鎖童はひるまない（スーパーアーマー）。相手か鎖童が倒れたら、その場で落ちる
+    ride: { clip: 'th_ride', time: 2.73, hits: [0.62, 1.02, 1.42, 1.85], damage: [6, 6, 6, 10], lift: 1.3, back: 0.12, off: [2.02, 2.40], offBack: 1.2 },
     crit: { clip: 'th_crit', victim: 'crit_v', gap: 1.15, hit: 0.95, vhit: 0.0, time: 1.8, base: 14, end: { r: 0, f: 0, yaw: 0 } },
-    // 考え（AI の鎖童）：leapFrom＝この間合いで前にいれば跳躍（待ち時間が crouch 秒より短くなったら、その間合いで身構えて待つ）・hookFrom＝氣力があればこの間合いで縛鎖・近いと連擊（heavyOdds の割合で、その場で跳躍）
-    ai: { cool: 1.4, heavyOdds: 0.1, guardOdds: 0.1, leapFrom: [2.6, 4.4], hookFrom: [2.4, 4.0] , crouch: 1.2 },
-    attack: { reach: 2.0, arc: 360, windup: 0.45, recovery: 0.55, damage: 9, power: 'l', cool: 1.4, clip: 'th_c1' } },
+    // 考え（AI の鎖童）：leapFrom＝この間合いで前にいれば擲球（待ち時間が crouch 秒より短くなったら、その間合いで身構えて待つ）・hookFrom＝氣力があればこの間合いで縛鎖・近いと連擊（heavyOdds の割合で、その場で擲球）
+    // rideFrom＝氣力があり、騎頸を選んだ（rideOdds の割合。残りは縛鎖）時に、この間合いで前にいれば飛びかかる
+    ai: { cool: 1.4, heavyOdds: 0.1, guardOdds: 0.1, leapFrom: [2.8, 4.0], hookFrom: [2.4, 4.0], rideFrom: [1.6, 3.2], rideOdds: 0.5, crouch: 1.2 },
+    attack: { reach: 1.5, arc: 110, windup: 0.46, recovery: 0.54, damage: 8, power: 'l', cool: 1.4, clip: 'th_c1' } },
   // 斧屍：手斧を持った村人の成れの果て（今の作業着。2026-12-05。利用者の指示「耕屍以外にも斧屍も召喚できる」＝誦屍の召喚で、耕屍か斧屍が出る）。
   //   森には出ない（CREATURE_WAVES に無い。召喚だけ）。技・数は Claude の案（docs/DESIGN.md「クリーチャーとボス（案）」の「近くでは手斧で素早く 2 回叩く」）：
   //   耕屍より体力が少なく少し速い。手斧で素早く 2 回叩く（一撃目は短くひるませ、二撃目につながる）。正面から致命攻撃。背刺を取れる。
