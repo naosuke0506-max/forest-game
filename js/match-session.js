@@ -510,21 +510,15 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   });
   combat.on('energyShort', ({ fighter }) => { if (fighter === me) hud.addFeed('氣力が足りない（時間で溜まる）'); });
   // 鎖童の騎頸（2026-12-06）：肩に乗られた・乗った
-  // 一人称で自分が乗った時は、下にある相手の頭（鉄球を叩きつける所）が見えるよう、視線を RIDE_LOOK 度まで下げ、跳び降りる時に元の高さへ戻す
-  //  （前を見たままだと、高い所から景色が見えるだけで、叩いている所が画面に入らなかった。乗っている間も自分で見上げられる）
-  const RIDE_LOOK = -45;
-  let rideLookFrom = null;
+  // 一人称で自分が肩に乗った時は、乗っている間（跳び降りて着くまで）だけ三人称のカメラで映す（致命攻撃・必殺技のカメラと同じ考え。refreshMyView の rideThird）。
+  //  一人称のままだと、相手の頭が目のすぐ下（0.3 m ほど）にあり、前を見れば景色だけ、下を向けば兜が目の前をふさいで、叩いている所が見えなかった
+  let rideThird = false;
   combat.on('rideOn', ({ fighter, target }) => {
     if (target === me) hud.centerMsg('騎頸', '鎖童に肩へ乗られた（頭を叩かれている間は動けない）', 2);
     else if (fighter === me) {
       hud.addFeed(`${target.name}の肩に乗った`);
-      if (player.viewMode !== 'third') { rideLookFrom = player.pitch; player.setLook(me.yaw, Math.min(player.pitch, RIDE_LOOK)); }
+      if (player.viewMode !== 'third') { rideThird = true; player.setViewMode('third'); }
     }
-  });
-  combat.on('rideOff', ({ fighter }) => {
-    if (fighter !== me || rideLookFrom === null) return;
-    if (player.viewMode !== 'third') player.setLook(player.yaw, rideLookFrom);
-    rideLookFrom = null;
   });
   // 誦屍の技の知らせ（2026-12-05）：召喚・崩れる・呪詛・呪い
   combat.on('summoned', ({ creature, by }) => { if (by === me) hud.addFeed(`${CREATURES[creature.creature].name}が地面から這い出た（付いてくる）`); });
@@ -868,7 +862,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   /** 自分の見え方を、今の状態（一人称・三人称・壁裏・隠れている・観戦）に合わせる（毎フレーム） */
   function refreshMyView() {
     const v = views.get(me);
-    const third = thirdPerson || ultShow.active || critShow.active;   // 三人称（確認用）。壁裏隠れも一人称。必殺技・致命攻撃のカメラの間は体を全部映す
+    // 騎頸で肩に乗っていた間だけの三人称：降りて着いたら一人称へ戻す（乗っている間に視點を三人称へ切り替えた時は、そのまま）
+    if (rideThird && me.action?.kind !== 'ride') { rideThird = false; if (!thirdPerson && !spectating && player.viewMode === 'third') player.setViewMode('first'); }
+    const third = thirdPerson || rideThird || ultShow.active || critShow.active;   // 三人称（確認用）。壁裏隠れも一人称。必殺技・致命攻撃・騎頸のカメラの間は体を全部映す
     // 隠れている・観戦している・一人称で泳いでいる（体が水平になり、目の前をふさぐ）：自分の体は出さない
     const gone = !!me.hidden || !!spectating || (!!me.swimming && !third);
     const body = !gone && (third || (fpBody && me.alive));   // 倒れた後は（観戦に移るまで）一人称で自分の体を出さない
