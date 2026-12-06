@@ -285,7 +285,9 @@
     2026-12-06 に技を作り直した（利用者の指示。`docs/DESIGN.md` の「鎖童の技の作り直し」）：連擊 4 段（th_c1〜th_c4。4 段目だけまわり全部）・擲球（長押し。th_throw・跳ぶ高さは `moves.heavy.hop`）・
     騎頸（走りながら攻擊・氣力 1。飛びかかり th_pounce → 肩に乗って叩く th_ride。数は `moves.ride` と `ride`、計算は `combat.js` の `rideOn`・`rideStep`・`rideBash`・`rideOff`、乗られた人は `riddenBy`）。
     連擊・擲球・騎頸の間は鉄球を両手の間に持つ（`DRIVES` の `hold`）。体が浮く見た目の高さ（`f.lift`）の分、カメラも上がる（`controller.js` の `setLift`）。前の th_spin・th_spin_l・th_leap は使わずに残している。
-    確かめは作業用の場所の `thralltest2.mjs`（計算だけ 55 項目）と `thtut2.js`（本物のページで教練「鎖童」を最後まで。撮る）
+    乗られている人の bot・案山子は向きを変えない（`bot.js`・`tutorial.js` の `riddenBy`）。
+    確かめは作業用の場所の `thralltest2.mjs`（計算だけ 58 項目）と `thtut2.js`（本物のページで教練「鎖童」を最後まで。撮る）・`rideshot.js`／`ridefp.js`（騎頸を三人称・一人称で撮る）。
+    試験で `player.setPose`（観戦用）を使うとカメラが三人称になるので、一人称で撮る時は `player.setViewMode('first')` で戻す
 - **歩きの動き**（2026-11-16。`js/render/character-view.js`）：脚の動きは進む向きで選ぶ（`legs`：歩き・走り・後ろ歩き・横歩き strafe_r/l）。
   斜めは腰から下をひねる（`twistLegs`）。楯を構える・弓を引く・横歩きの間は、上半身の層（背骨から上だけを上書き。`setUpper`）で、
   上半身と脚を別々に動かす。全身の動きを足すときは、歩きながらする物かどうかを考えて、上半身の層に入れるかを決める。

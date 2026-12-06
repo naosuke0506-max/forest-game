@@ -345,7 +345,8 @@ export function createTutorBot(f, role, me) {
     fighter: f,
     alert() {}, knowSpot() {}, forget() {},
     update(dt, world) {
-      if (!f.alive || f.hidden || f.helpless > 0 || (f.action && ['critical', 'critted', 'downed', 'getup', 'dragged', 'hideIn', 'hideOut'].includes(f.action.kind))) return 0;
+      // riddenBy：鎖童の騎頸で肩に乗られている間は動かない（上の鎖童の方へ向き直ろうとして回り続けないように。2026-12-06）
+      if (!f.alive || f.hidden || f.helpless > 0 || f.riddenBy || (f.action && ['critical', 'critted', 'downed', 'getup', 'dragged', 'hideIn', 'hideOut'].includes(f.action.kind))) return 0;
       cd -= dt;
       input.forward = 0; input.strafe = 0; input.run = false;
       let want = f.yaw;
