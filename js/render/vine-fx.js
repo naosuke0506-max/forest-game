@@ -9,8 +9,8 @@ import { CREATURES } from '../game/data.js';
 const MAX = 6;            // 同時に描くツルの数
 const SEG = 10, SIDES = 4;
 const FAR = 40;           // 描く遠さ（m）
-const R0 = 0.05, R1 = 0.014;   // 根元と先の太さ（m）
-const GREEN = [0.16, 0.30, 0.08];
+const R0 = 0.07, R1 = 0.024;   // 根元と先の太さ（m。2026-12-06：細いと草に紛れて見えなかったので太く）
+const GREEN = [0.24, 0.42, 0.10];   // 草より少し明るい黄緑（暗い緑は草むらに溶けた）
 
 /**
  * @param {pc.AppBase} app
