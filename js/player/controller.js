@@ -45,7 +45,8 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
   // 攻撃の後：攻撃の間に見回した分（首の向き headYaw）へ、体が追いつくように回っている（2026-12-06。api.holdYaw）
   let catching = false;
   let coverHead = 0;                    // 壁裏隠れの首の向きの元（覗く向きへ 62 度。覗く向きが変わるとなめらかに振り向く）
-  const turn = { target: null, keyHeld: false };   // 体が向かっている向き（PC の Z・C で回すとき）。keyHeld：Z・C を押している
+  const turn = { target: null, keyHeld: false, after: 0 };   // 体が向かっている向き（PC の Z・C で回すとき）。keyHeld：Z・C を押している
+  // turn.after：一人称で攻撃の間になぞった分（度。体の向きから左が正）。攻撃の後に、体ごと（目も一緒に）その向きへ回る（2026-12-06）
   const qHead = new pc.Quat(), qPitch = new pc.Quat(), qEye = new pc.Quat();
   let viewMode = 'first';               // first / third
   let areaRadius = config.world.playRadius;
@@ -167,7 +168,18 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
     //   （首の向き headYaw。一人称は首の回る範囲まで、三人称はカメラが体のまわりをどこまでも回る）。捕捉している間は、カメラだけが相手を追う。
     //   攻撃が終わると、体が見ている向きへ回って追いつく（下の catching）
     if (api.holdYaw != null) {
-      const view0 = yaw + headYaw;
+      // 一人称（捕捉していない時）：目は体に付けたまま、なぞった分は覚えておき、攻撃の後に体ごと回る（turn.after）。
+      //   首だけを横へ向けると、振りかぶった腕や肩の鎧が画面いっぱいに映った（2026-12-06。本物のページで撮って見つけた）
+      if (viewMode === 'first' && !L) {
+        yaw = api.holdYaw;
+        turn.after = clamp(wrapDeg(turn.after + headYaw - input.lookX), -180, 180);
+        headYaw = 0; catching = false;
+        turn.target = null; turn.keyHeld = !!input.turnX;
+        look = yaw;
+        return;
+      }
+      const view0 = yaw + headYaw + turn.after;
+      turn.after = 0;
       yaw = api.holdYaw;
       let view = view0 - input.lookX;
       if (L && Math.hypot(L.x - pos.x, L.z - pos.z) > 0.25) {
@@ -198,7 +210,7 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
         const sp = (api.turnSpeed || BODY_TURN.turn.medium) * (api.turnScale ?? 1) * dt;
         yaw += Math.sign(rem) * Math.min(Math.abs(rem), sp);
       }
-      turn.target = null; turn.keyHeld = !!input.turnX;
+      turn.target = null; turn.keyHeld = !!input.turnX; turn.after = 0;
       if (catching) { headYaw *= Math.max(0, 1 - dt * 8); if (Math.abs(headYaw) < 0.5) { headYaw = 0; catching = false; } }   // 攻撃の間に相手を追ったカメラを、体の向きへ戻す
       else headYaw = 0;
       look = yaw + headYaw;
@@ -214,6 +226,13 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
       const sp = (api.turnSpeed || BODY_TURN.turn.medium) * (api.turnScale ?? 1) * dt;
       yaw += Math.sign(rem) * Math.min(Math.abs(rem), sp);
       if (Math.abs(wrapDeg(turn.target - yaw)) < 0.5) turn.target = null;
+    }
+    // 一人称の攻撃の後：攻撃の間になぞった分だけ、体ごと回る（目も一緒。速さは追いつく速さと同じ）
+    if (turn.after) {
+      const sp = (api.turnSpeed || BODY_TURN.turn.medium) * (api.turnScale ?? 1) * CATCH_UP * dt;
+      const step = Math.sign(turn.after) * Math.min(Math.abs(turn.after), sp);
+      yaw += step; turn.after -= step;
+      if (Math.abs(turn.after) < 0.5) { yaw += turn.after; turn.after = 0; }
     }
     catchUp();
     look = yaw + headYaw;
@@ -457,7 +476,7 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
         pitchMin: -55, pitchMax: 8,
         fpMin: bed ? -10 : -40, fpMax: bed ? 14 : 25 };   // 一人称：ベッドの下は床すれすれなので、上下はほとんど見られない
       pos.x = spot.x; pos.z = spot.z; pos.y = spot.y; groundY = spot.y;
-      yaw = spot.yaw + 180; pitch = viewMode === 'first' ? (bed ? 2 : -6) : -20; headYaw = 0; twist = 0; look = yaw;   // 首と体のねじれは使わない（外を見る向きだけ）
+      yaw = spot.yaw + 180; pitch = viewMode === 'first' ? (bed ? 2 : -6) : -20; headYaw = 0; twist = 0; turn.after = 0; look = yaw;   // 首と体のねじれは使わない（外を見る向きだけ）
       update(0, { moveX: 0, moveY: 0, lookX: 0, lookY: 0 });
     },
     /** 隠れ場所から出た：x, z, y に立ち、yaw を向く */
@@ -465,7 +484,7 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
       hide = null; fall.falling = false;
       pos.x = x; pos.z = z; pos.y = y; groundY = y;
       if (faceYaw !== undefined) yaw = faceYaw;
-      headYaw = 0; turn.target = null; look = yaw;
+      headYaw = 0; turn.target = null; turn.after = 0; look = yaw;
       pitch = -2;   // 隠れている間は家具の上から見下ろしていたので、出たら正面を見る
       update(0, { moveX: 0, moveY: 0, lookX: 0, lookY: 0 });
     },
@@ -478,7 +497,7 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
         if (!cover) return;
         const was = cover; cover = null;
         pos.x = was.x + was.nx * 0.2; pos.z = was.z + was.nz * 0.2;
-        yaw = (Math.atan2(-was.nx, -was.nz) * 180) / Math.PI; pitch = -2; headYaw = 0; turn.target = null; look = yaw;
+        yaw = (Math.atan2(-was.nx, -was.nz) * 180) / Math.PI; pitch = -2; headYaw = 0; turn.target = null; turn.after = 0; look = yaw;
         update(0, { moveX: 0, moveY: 0, lookX: 0, lookY: 0 });
         return;
       }
@@ -512,10 +531,10 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
       if (viewMode !== 'third') { viewMode = 'third'; thirdDist = THIRD_DIST * thirdScale; }
     },
     /** 向きと上下の角度を直接決める（確認用） */
-    setLook(faceYaw, facePitch) { yaw = faceYaw; headYaw = 0; turn.target = null; look = yaw; pitch = Math.max(-p.pitchLimit, Math.min(p.pitchLimit, facePitch)); },
+    setLook(faceYaw, facePitch) { yaw = faceYaw; headYaw = 0; turn.target = null; turn.after = 0; look = yaw; pitch = Math.max(-p.pitchLimit, Math.min(p.pitchLimit, facePitch)); },
     /** 出現する場所と向き。y を渡すと、その高さの近くの床に立つ（地面の下の洞窟の中に出るとき） */
     spawn(x, z, faceYaw, y = null) {
-      pos.x = x; pos.z = z; yaw = faceYaw; pitch = -2; headYaw = 0; turn.target = null; look = yaw;
+      pos.x = x; pos.z = z; yaw = faceYaw; pitch = -2; headYaw = 0; turn.target = null; turn.after = 0; look = yaw;
       fall.falling = false; fall.fallV = 0; ladder = null;
       pos.y = groundAt(x, z, y);
       groundY = pos.y;
