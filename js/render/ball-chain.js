@@ -2,7 +2,9 @@
 //（assets/creatures/ball_chain.glb と .json）。
 //   鎖の根もと（seg0 の頭）は、鎖童の左の足首の点（模型の socket_chain）にくっつく。そこから先の 8 つの点（鎖の節 7 つの先と鉄球の真ん中）を、
 //   重さ・地面・摩擦で動かす（Verlet。マントの render/cape.js と同じ作り）。鉄球は重い（つなぎで動きにくい）。地面に着いた点は横に滑りにくい（引きずる）。
-//   鎖童の攻撃（th_lunge。腰を 1 回まわす）の間は、まわる向きへ鉄球を振り回す（腰がまわる間だけ、体のまわりの円の上へ引っぱる）。
+//   鎖童の技の間は、技ごとの動かし方（DRIVES）で鉄球を引っぱる（2026-12-05）：
+//     spin＝腰が 1 回まわる間、体のまわりの円の上へ（まわる向きの少し後ろ。向きは足首の動きから測る。連擊 th_c1・th_c2・跳躍 th_leap・前の th_lunge）、
+//     path＝鎖童の前・上の決まった道すじの上へ（縛鎖 th_bind＝蹴り上げて前の地面＝相手の足もとへ投げ、引き戻すまで留める・致命 th_crit＝後ろから頭の上を通して前へ叩きつける）
 //   大きさは世界の m のまま（鎖 約 0.9 m・鉄球の直径 約 0.29 m）。体の大きさ（size）では縮めない
 //   重さ：描画命令 1（影を落とすともう 1）・約 3700 三角形・質感の画像 512
 import * as pc from 'playcanvas';
@@ -35,8 +37,21 @@ const SIM = {
   iterations: 6,
   step: 1 / 60,
 };
-// 攻撃（th_lunge）で振り回す：動きの中の腰がまわる秒（tools/characters/creatures.json の spin と同じ）・遅れる角度・円の大きさ・持ち上がる高さ
-const SPIN = { clip: 'th_lunge', from: 0.55, to: 1.05, lag: 40, reach: 0.85, lift: 0.35, pull: 0.45 };
+// 振り回す（spin）：遅れる角度・円の大きさ（鎖の長さの割合）・持ち上がる高さ・1 歩ごとに引く割合
+const SPIN = { lag: 40, reach: 0.85, lift: 0.35, pull: 0.45 };
+// 道すじ（path）：1 歩ごとに引く割合
+const PATH = { pull: 0.5 };
+// 技ごとの動かし方（動きの名前 → 秒）。spin：腰がまわる秒（tools/characters/thrall_moves.py の spin_keys・creatures.json の th_lunge の spin と同じ）。
+//   path：[秒, 前 m, 上 m] の並び（鎖童の地面の所から。鎖の付いた左へ少しずらす）。その間を、なめらかにつないで引く
+const DRIVES = {
+  th_lunge: { spin: [0.55, 1.05] },
+  th_c1: { spin: [0.26, 0.66] },
+  th_c2: { spin: [0.26, 0.66] },
+  th_leap: { spin: [1.04, 1.44] },
+  th_bind: { path: [[0.74, -0.55, 0.30], [0.84, 0.35, 0.80], [0.92, 1.12, 0.12], [1.22, 1.12, 0.12], [1.40, 0.45, 0.10]] },
+  th_crit: { path: [[0.60, -0.70, 0.35], [0.72, -0.45, 1.0], [0.82, 0.30, 1.35], [0.95, 0.95, 0.15], [1.30, 0.95, 0.15]] },
+};
+const SIDE = -0.1;   // 道すじを左（鎖の付いた足の側）へずらす m
 
 const _v = new pc.Vec3(), _v2 = new pc.Vec3(), _q = new pc.Quat(), _q2 = new pc.Quat();
 
@@ -93,14 +108,44 @@ export function createBallChain(root, body, data, size, fighter) {
     }
     ready = true;
   }
-  /** 攻撃で振り回す強さ（0〜1）と、まわる所（0〜1）。まわっていなければ null */
-  function spinNow() {
+  /** 今の技の動かし方：{ spin（0〜1。まわる所）} か { path（引っぱる先。世界）} か null */
+  let turnSign = 1, prevAng = null;
+  const pathAt = new pc.Vec3();
+  function driveNow() {
     const layer = body.anim?.baseLayer;
-    if (!layer || layer.activeState !== SPIN.clip || !fighter.alive) return null;
-    const u = (layer.activeStateCurrentTime - SPIN.from) / (SPIN.to - SPIN.from);
-    return u > 0 && u < 1.15 ? Math.min(1, u) : null;
+    const D = layer && fighter.alive ? DRIVES[layer.activeState] : null;
+    if (!D) return null;
+    const t = layer.activeStateCurrentTime;
+    if (D.spin) {
+      const u = (t - D.spin[0]) / (D.spin[1] - D.spin[0]);
+      return u > 0 && u < 1.15 ? { spin: Math.min(1, u) } : null;
+    }
+    const P = D.path;
+    if (t < P[0][0] || t > P[P.length - 1][0]) return null;
+    let i = 0;
+    while (i < P.length - 2 && t > P[i + 1][0]) i++;
+    const a = P[i], b = P[i + 1], k = Math.max(0, Math.min(1, (t - a[0]) / (b[0] - a[0]))), e = k * k * (3 - 2 * k);
+    const f = a[1] + (b[1] - a[1]) * e, u = a[2] + (b[2] - a[2]) * e;
+    // 鎖童の前と右（向きの角度は左回りが正・前は -z）
+    const r = (fighter.yaw || 0) * Math.PI / 180, fx = -Math.sin(r), fz = -Math.cos(r), rx = Math.cos(r), rz = -Math.sin(r);
+    const o = root.getPosition();
+    pathAt.set(o.x + fx * f + rx * SIDE, o.y + meta.ballR + u, o.z + fz * f + rz * SIDE);
+    return { path: pathAt };
   }
-  function step(h, floor, spin) {
+  /** 足首が腰のまわりをまわる向き（上から見て。1 か -1）を測る：振り回す鉄球を、その少し後ろへ遅らせる */
+  function measureTurn() {
+    if (!hipBone) return;
+    hip.copy(hipBone.getPosition());
+    const ang = Math.atan2(now.x - hip.x, now.z - hip.z);
+    if (prevAng !== null) {
+      let d = ang - prevAng;
+      if (d > Math.PI) d -= 2 * Math.PI; else if (d < -Math.PI) d += 2 * Math.PI;
+      if (Math.abs(d) > 0.01) turnSign = d > 0 ? 1 : -1;
+    }
+    prevAng = ang;
+  }
+  function step(h, floor, drive) {
+    const spin = drive && drive.spin !== undefined ? drive.spin : null;
     const g = SIM.gravity * h * h, k = 1 - SIM.damping;
     for (let i = 1; i < N; i++) {
       _v.sub2(p[i], prev[i]).mulScalar(k);
@@ -114,14 +159,15 @@ export function createBallChain(root, body, data, size, fighter) {
       const r0 = _v.length();
       if (r0 > 1e-3) {
         _v.mulScalar(1 / r0);
-        const lag = -SPIN.lag * Math.PI / 180, c = Math.cos(lag), s = Math.sin(lag);
-        const dx = _v.x * c + _v.z * s, dz = -_v.x * s + _v.z * c;   // +Y まわりに lag 回す
+        const lag = -turnSign * SPIN.lag * Math.PI / 180, c = Math.cos(lag), s = Math.sin(lag);
+        const dx = _v.x * c + _v.z * s, dz = -_v.x * s + _v.z * c;   // まわる向きと逆へ lag だけ回す（遅れて付いてくる）
         const R = r0 + SPIN.reach * (meta.length + lens[N - 2]);
         const w = Math.sin(Math.PI * Math.min(1, spin));
         target.set(hip.x + dx * R, floor + meta.ballR + SPIN.lift * w, hip.z + dz * R);
         p[N - 1].lerp(p[N - 1], target, SPIN.pull * w);
       }
     }
+    if (drive?.path) p[N - 1].lerp(p[N - 1], drive.path, PATH.pull);   // 決まった道すじ（縛鎖・致命）
     for (let it = 0; it < SIM.iterations; it++) {
       p[0].copy(anchor);
       for (let i = 0; i < N - 1; i++) {
@@ -162,11 +208,12 @@ export function createBallChain(root, body, data, size, fighter) {
       // 初めて・遠くへ飛んだ（出た・天坑に落ちた）：寝かせた形から
       if (!ready || now.distance(last) > 1.5) reset();
       const floor = root.getPosition().y;
-      const spin = spinNow();
+      const drive = driveNow();
+      if (drive?.spin !== undefined) measureTurn(); else prevAng = null;
       acc += Math.min(dt, 0.1);
       const n = Math.min(6, Math.floor(acc / SIM.step));
       acc -= n * SIM.step;
-      for (let i = 0; i < n; i++) { anchor.lerp(last, now, (i + 1) / n); step(SIM.step, floor, spin); }
+      for (let i = 0; i < n; i++) { anchor.lerp(last, now, (i + 1) / n); step(SIM.step, floor, drive); }
       if (n > 0) last.copy(now);
       p[0].copy(last);
       apply();

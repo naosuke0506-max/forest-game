@@ -33,10 +33,12 @@ import { createUltDust } from './render/ult-dust.js';
 import { createUltFx } from './render/ult-fx.js';
 import { createUltShow, mixColor } from './render/ult-show.js';
 import { createCritShow } from './render/crit-show.js';
+import { createBlinkScreen } from './ui/blink.js';
 import { createUltHeroFx } from './render/ult-hero-fx.js';
 import { crestSvg } from './ui/crests.js';
 import { createMiracleFx } from './render/miracle-fx.js';
 import { createBloodMarks } from './render/blood.js';
+import { createCurseFx } from './render/curse-fx.js';
 import { createArrowHoles } from './world/arrow-holes.js';
 import { LESSONS, createTutorBot, createTutorState } from './game/tutorial.js';
 import { createTutorPanel } from './ui/tutor-panel.js';
@@ -121,8 +123,10 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     if (loadout?.creature && CREATURES[loadout.creature]?.play) becomeCreature(me, loadout.creature);
   }
   const match = createMatch({ fighters, rng, phaseDuration });
-  // クリーチャー（2026-12-04。game/creatures.js）：教練には出さない。入れ物は親と子で同じ物を作る（子は親の様子を写すだけ）
-  if (creaturesOn && !lesson) addCreaturePool(match);
+  // クリーチャー（2026-12-04。game/creatures.js）：教練には出さない。入れ物は親と子で同じ物を作る（子は親の様子を写すだけ）。
+  // 誦屍を操作している人がいれば、その人が呼ぶ屍の入れ物も作る（教練でも。2026-12-05）
+  const summoners = fighters.filter((f) => f.creature && CREATURES[f.creature].summon).length;
+  if ((creaturesOn && !lesson) || summoners) addCreaturePool(match, { waves: creaturesOn && !lesson, summoners });
 
   // 出現する場所：最初の範囲の中で、互いに 80m 以上離れ、木や岩から離れた所（子は、親が決めた場所）
   const spots = [];
@@ -207,7 +211,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const charIds = [...new Set(fighters.filter((f) => !f.creature).map((f) => CHARACTERS[f.char].model))];   // 魔物を操作している人は、英雄の模型を読まない
   // クリーチャーの模型（2026-12-04。assets/creatures/。data.js の CREATURES の look）・手に持つ道具・鎖童の鎖と鉄球。
   // 試合に出るかもしれない種類だけ読む（出る数は刻ごとに変わるので、入れ物のある種類は全部）
-  const creatureTypes = [...new Set([...match.creatures, ...fighters.filter((f) => f.creature)].map((c) => c.creature))];
+  // 誦屍が出るなら、呼ぶ屍（耕屍・斧屍）も読む（召喚の入れ物は、呼ぶ時に種類が決まる）
+  const creatureTypes = [...new Set([...match.creatures, ...fighters.filter((f) => f.creature)].flatMap((c) => [c.creature, ...(CREATURES[c.creature].summon?.kinds || [])]))];
   const creatureModels = new Map();
   const creatureTools = creatureTypes.flatMap((t) => (CREATURES[t].look?.tools || []).map((x) => x.id));
   const chainLoaded = creatureTypes.some((t) => CREATURES[t].look?.chain) ? loadBallChain(app) : Promise.resolve(null);
@@ -276,24 +281,34 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     ultBtn.style.setProperty('--c3', myEl.deep); ultBtn.style.setProperty('--uc', myEl.color);
   }
   let ultShown = '';
-  // 魔物を操作している（2026-12-05。教練の耕屍。③ で 1 號藥）：必殺ボタンの所は「拘束」（氣力を使う技）。画面の下に氣力の棒
-  const beast = me.creature ? CREATURES[me.creature] : null, hookMove = beast?.moves?.hook || null;
-  if (beast) {
-    ultBtn.classList.add('beast');
-    ultBtn.style.setProperty('--c1', '#c0405a'); ultBtn.style.setProperty('--c2', '#7a1830');
-    ultBtn.style.setProperty('--c3', '#2c0610'); ultBtn.style.setProperty('--uc', '#ff6a86');
-  }
-  const showHook = () => {
-    const need = hookMove.energy || 1, e = me.energy || 0, ready = e >= need - 1e-6;
-    const on = me.action?.kind === 'claw' && me.action.key === 'hook';
-    setCd(ultBtn, ready ? 0 : 1 - e / need);   // 溜まるまでの影（時計回りに減る）
-    const key = `${ready}|${on}`;
-    if (key === ultShown) return;
-    ultShown = key;
-    setBtn(ultBtn, ICONS.hook, L.hook);
-    ultBtn.classList.toggle('ready', ready && !on);
-    ultBtn.classList.toggle('spent', !ready && !on);
-    ultBtn.classList.toggle('on', on);
+  // 魔物を操作している（2026-12-05。教練の耕屍・誦屍・鎖童。③ で 1 號藥）：必殺ボタンの所は氣力を使う技（耕屍＝拘束・誦屍＝呪詛・鎖童＝縛鎖）、
+  //   誦屍は操ボタンの所に「召喚」（氣力 1 つ）。どれも CREATURES の play.ult・play.ctrl。画面の下に氣力の棒
+  const beast = me.creature ? CREATURES[me.creature] : null;
+  const beastUlt = beast?.play?.ult && beast.moves?.[beast.play.ult] ? beast.play.ult : null;
+  const beastCtrl = beast?.play?.ctrl && beast.moves?.[beast.play.ctrl] ? beast.play.ctrl : null;
+  // ボタンの色（技ごと）：拘束＝血の赤・呪詛＝闇の紫・召喚＝土と骨・縛鎖＝鉄の鎖
+  const BEAST_COLORS = { hook: ['#c0405a', '#7a1830', '#2c0610', '#ff6a86'], curse: ['#8a4ad0', '#45187a', '#160626', '#c890ff'],
+    summon: ['#8a7a5a', '#4a3e26', '#1a140a', '#d8c08a'], bind: ['#7d8794', '#3c434c', '#111519', '#cfdbe8'] };
+  const paintBeast = (btn, key) => {
+    const c = BEAST_COLORS[key] || BEAST_COLORS.hook;
+    btn.classList.add('beast');
+    btn.style.setProperty('--c1', c[0]); btn.style.setProperty('--c2', c[1]);
+    btn.style.setProperty('--c3', c[2]); btn.style.setProperty('--uc', c[3]);
+  };
+  if (beastUlt) paintBeast(ultBtn, beastUlt);
+  const beastShown = new Map();
+  /** 氣力を使う技のボタン：足りるまで影（時計回りに減る）。技の間は明るく光る */
+  const showBeastBtn = (btn, key) => {
+    const M = beast.moves[key], need = M.energy || 1, e = me.energy || 0, ready = e >= need - 1e-6;
+    const on = me.action?.kind === 'claw' && me.action.key === key;
+    setCd(btn, ready ? 0 : 1 - e / need);
+    const k = `${ready}|${on}`;
+    if (k === beastShown.get(btn)) return;
+    beastShown.set(btn, k);
+    setBtn(btn, ICONS[key] || ICONS.skill, L[key] || key);
+    btn.classList.toggle('ready', ready && !on);
+    btn.classList.toggle('spent', !ready && !on);
+    btn.classList.toggle('on', on);
   };
   // 氣力の棒（利用者の指示「画面下側に、エネルギーバー」）：最大の数だけ区切り、1 つずつ時間で溜まる。満ちた区切りは明るく脈打つ
   const energyEl = document.getElementById('energy'), segsEl = document.getElementById('en-segs'), enNote = document.getElementById('en-note');
@@ -319,7 +334,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     enNote.textContent = `${Math.floor(e + 1e-6)}/${enMax}`;
   };
   const showUlt = () => {
-    if (beast) { if (hookMove) showHook(); return; }
+    if (beast) { if (beastUlt) showBeastBtn(ultBtn, beastUlt); return; }
     if (!myUlt) return;
     const n = ultLeft(me), on = me.action?.kind === 'ult';
     const key = `${n}|${on}`;
@@ -341,7 +356,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     ctrlBtn.style.setProperty('--c3', myEl.deep); ctrlBtn.style.setProperty('--uc', myEl.color);
   }
   let ctrlShown = '';
+  if (beastCtrl) paintBeast(ctrlBtn, beastCtrl);
   const showCtrl = (canShow) => {
+    if (beast) { ctrlBtn.hidden = !canShow || !beastCtrl; if (!ctrlBtn.hidden) showBeastBtn(ctrlBtn, beastCtrl); return; }   // 誦屍の召喚
     ctrlBtn.hidden = !canShow || !hasControl(me);
     if (ctrlBtn.hidden || !myCtrl) return;
     const cool = controlCool(me), on = me.action?.kind === 'control';
@@ -466,6 +483,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       if (ail && ail.wind >= 1 && !(me.broken > 0)) list.push(['gauge wind', crestSvg('wing', { ring: false }), '風', ail.wind, true]);
       if (ail && ail.holy >= 1 && !(me.blind > 0)) list.push(['gauge holy', crestSvg('halo', { ring: false }), '聖', ail.holy, true]);
       if (ail && ail.bleed >= 1) list.push(['gauge bleed', ICONS.blood, '血', ail.bleed, true]);   // 出血（耕屍の鍬。2026-12-05）：100% で体力の上限の 4 分の 1
+      if (ail && ail.curse >= 1) list.push(['gauge curse', ICONS.curse, '呪', ail.curse, true]);   // 呪い（誦屍の呪詛。2026-12-05）：100% で即死
     }
     const key = list.map((b) => `${b[2]}${b[4] ? Math.round(b[3] / 5) : Math.ceil(b[3])}`).join('|');
     if (key === buffsShown) return;
@@ -481,14 +499,31 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     else if (by === me) hud.addFeed(`${fighter.name}が出血した`);
   });
   combat.on('hookedDown', ({ fighter, by }) => {
+    const chain = by?.creature === 'thrall';   // 鎖童の縛鎖（2026-12-05）：鎖で足を縛られて引き倒される
     if (fighter === me) {
-      hud.centerMsg('拘束', '鍬で引き倒された（しばらく動けない）', 2);
+      hud.centerMsg(chain ? '縛鎖' : '拘束', chain ? '鎖で足を縛られ、引き倒された（しばらく動けない）' : '鍬で引き倒された（しばらく動けない）', 2);
       // 耕屍の方を向いて膝をつく（体の向きは試合の計算が決めた。操作の向きで上書きしないよう、操作の向きも合わせる）
       if (!isGuest && by) player.follow(player.position.x, player.position.y, player.position.z, Math.atan2(-(by.x - me.x), -(by.z - me.z)) * 180 / Math.PI);
     }
-    else if (by === me) hud.addFeed(`${fighter.name}を引き倒した（正面から攻擊ボタンで致命攻撃）`);
+    else if (by === me) hud.addFeed(`${fighter.name}${chain ? 'の足を鎖で縛って' : 'を'}引き倒した（正面から攻擊ボタンで致命攻撃）`);
   });
   combat.on('energyShort', ({ fighter }) => { if (fighter === me) hud.addFeed('氣力が足りない（時間で溜まる）'); });
+  // 誦屍の技の知らせ（2026-12-05）：召喚・崩れる・呪詛・呪い
+  combat.on('summoned', ({ creature, by }) => { if (by === me) hud.addFeed(`${CREATURES[creature.creature].name}が地面から這い出た（付いてくる）`); });
+  combat.on('summonFail', ({ fighter }) => { if (fighter === me) hud.addFeed('呼べる屍がいない（氣力は戻った）'); });
+  combat.on('crumble', ({ creature, why }) => {
+    if (match.bodies.find((b) => b.id === creature.master) !== me) return;
+    hud.addFeed(why === 'many' ? `古い${CREATURES[creature.creature].name}が崩れた（付いてくるのは ${CREATURES[me.creature]?.summon?.max ?? 3} 体まで）` : `${CREATURES[creature.creature].name}が崩れた`);
+  });
+  combat.on('curseHit', ({ fighter, by, amount }) => {
+    if (fighter === me) { if ((me.ail?.curse || 0) >= 60) hud.addFeed('呪いが溜まっている（100% で死ぬ。治癒か光の纏で消える）'); }
+    else if (by === me) hud.addFeed(`${fighter.name}に呪いが溜まった（${Math.round(fighter.ail?.curse || 0)}%）`);
+  });
+  combat.on('cursed', ({ fighter, by }) => {
+    if (fighter === me) hud.centerMsg('呪死', '呪いが満ちて、体から闇の輝石が突き出た', 3);
+    else if (by === me) hud.addFeed(`${fighter.name}を呪い殺した`);
+  });
+  combat.on('curseCleansed', ({ fighter, how }) => { if (fighter === me) hud.addFeed(how === 'heal' ? '治癒で呪いが消えた' : '光の纏で呪いが消えた'); });
   // 属性と状態異常の知らせ（利用者の指示 2026-11-18）
   combat.on('blaze', ({ fighter, by }) => {
     if (fighter === me) hud.centerMsg('火炎', `回避を続けて ${ELEMENTS.fire.dodges} 回転がるか、水に入ると消える（消せないと焦げて倒れる）`, 3);
@@ -786,6 +821,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   // 致命攻撃・背刺のカメラ演出（2026-12-05。自分が入れる・受ける時。render/crit-show.js）：2 人を横から映し、一撃で閃光・揺れ・ヒットストップ
   const critShow = createCritShow({ camera: player.camera, player, views, me, heightAt: terrain.heightAt });
   combat.on('critical', (e) => { if (!ultShow.active) critShow.play(e); });
+  const blinkScreen = createBlinkScreen();   // 自分のまばたき：一瞬画面が真っ暗（ui/blink.js。bot・クリーチャーは game/combat.js で）
   combat.on('hit', (e) => { if (e.kind === 'fatal' || e.kind === 'backstab') critShow.impact(e); });     // 傷が入った・倒した
   combat.on('spared', (e) => { if (e.how === 'fatal' || e.how === 'backstab') critShow.impact(e); });   // 教練の自分（倒れない）
   // 英雄ごとの必殺技の見た目（水の竜巻と波・稲妻・嵐の大矢など。render/ult-hero-fx.js）
@@ -802,6 +838,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const miracleFx = createMiracleFx(app, { combat, fighters, views, camera: player.camera, firstPerson: () => !thirdPerson && !spectating, me });
   // 血の跡（耕屍の鍬で出血が 100% になった所。2026-12-05。render/blood.js）
   const blood = createBloodMarks(app, { combat, groundAt: groundAt || ((x, z) => terrain.heightAt(x, z)) });
+  // 誦屍の呪詛・召喚の見た目（2026-12-05。render/curse-fx.js）：溜めの闇と捲れる頁・衝撃波・呪いの靄・闇の輝石・割れる地面
+  const curseFx = createCurseFx(app, { combat, camera: player.camera, bodies: match.bodies, viewOf: (f) => views.get(f) || null, groundAt: groundAt || ((x, z) => terrain.heightAt(x, z)) });
   // 一人称でも自分の体（模型）を映す：手・腕・盾・脚が見える（頭は隠す。render/character-view.js）。
   // 模型が読めなかったとき（仮の人形）だけ、画面の手前に武器だけを出す（render/viewmodel.js）
   const fpBody = !!views.get(me).setFirstPerson;
@@ -896,7 +934,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
 
   // クリーチャー（2026-12-04。game/creatures.js・game/creature-ai.js）：出す・消す・考えるのは親か一人の試合だけ（子は親の様子を写す）
   const creatureDirector = match.creatures.length && !isGuest ? createCreatureDirector({ match, rng: createRandom(config.seed + 7000), plan, obstacles, zones,
-    insideHouse, heightAt: terrain.heightAt, groundAt, sight }) : null;
+    insideHouse, heightAt: terrain.heightAt, groundAt, sight, combat }) : null;
   if (creatureDirector) creatureMinds = createCreatureMinds({ match, combat, senses, world, rng: createRandom(config.seed + 7100), doors });
   // 見た目：出ている間（倒れた体が消えるまで）だけ作り、消えたら片付ける。カメラから CREATURE_RULES.cull m より遠いものは描かない（iPad の重さ）
   function creatureView(c) {
@@ -912,8 +950,10 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     for (const c of match.creatures) {
       let v = views.get(c);
       const want = begun && !c.dormant;
+      if (v && want && v._type !== c.creature) { v.destroy?.(); views.delete(c); v = null; }   // 召喚の入れ物：前と違う種類の屍が入った
       if (want && !v) {
         v = creatureView(c);
+        v._type = c.creature;
         views.set(c, v);
       } else if (!want && v) { v.destroy?.(); views.delete(c); continue; }
       if (!v) continue;
@@ -996,6 +1036,10 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     creatureDirector,
     /** 血の跡（確かめ用。render/blood.js） */
     blood,
+    /** 呪詛・召喚の見た目（確かめ用。render/curse-fx.js） */
+    curseFx,
+    /** クリーチャーの出し入れ（確かめ用。誦屍の召喚。game/creatures.js） */
+    get creatureDirector() { return creatureDirector; },
     me,
     /** 棺桶から出た：試合を始める（staged のとき。相手の体を出し、始まりの知らせを出す） */
     begin() {
@@ -1009,6 +1053,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     /** 三人称のときは自分の体を見せ、手元の武器を隠す */
     /** 魔物を操作している間は三人称だけ（一人称の目の位置・手元が無い。main.js の applyWorld が見る） */
     get forceThird() { return !!me.creature; },
+    /** 三人称のカメラの大きさ：小さい魔物（鎖童 0.66 倍）を操作する時は、その大きさ（0.65 より小さくはしない）。英雄は 1 */
+    get cameraScale() { const s = me.creature ? CREATURES[me.creature]?.size ?? 1 : 1; return Math.max(0.65, Math.min(1, s)); },
     showMyBody(v) {
       thirdPerson = v || !!me.creature;
       v = thirdPerson;
@@ -1045,7 +1091,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         } else if (!beast) stanceButton(me, input.stance);   // 魔物はしゃがめない（動きが無い）
       }
       player.diveK = me.diveK || 0;
-      player.speedScale = me.stats.speed * (me.moveScale ?? 1) * stanceSpeed(me);
+      player.speedScale = me.stats.speed * (me.moveScale ?? 1) * stanceSpeed(me) * (me.zeal > 0 ? CREATURE_RULES.zealSpeed : 1);   // 狂信（讀經）の間は速い
       // その場で回る速さ：鎧の重さで決まる（data.js の BODY_TURN）。ひるんでいる間は遅く、伏せていればとても遅い
       player.turnSpeed = BODY_TURN.turn[me.weight] || BODY_TURN.turn.medium;
       player.turnScale = !me.alive ? 0 : (me.stun > 0 ? 0.3 : 1) * (me.stance === 'prone' ? 0.35 : me.stance === 'crouch' ? 0.75 : 1);
@@ -1126,7 +1172,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       me.sprinting = sprintOn && player.moving > 0.12;   // 全速力で走っている（攻擊ボタンが疾驅攻撃になる。game/combat.js）
       sprintBtn.hidden = !running || !me.alive || !!me.hidden || !!me.cover || !!beast;   // 魔物（耕屍）は走れない
       showSprint();
-      ultBtn.hidden = !(myUlt || hookMove) || !running || !me.alive || !!me.hidden;
+      ultBtn.hidden = !(myUlt || beastUlt) || !running || !me.alive || !!me.hidden;
       showUlt();
       showEnergy(running && me.alive && !spectating);
       showCtrl(running && me.alive && !me.hidden && !spectating);
@@ -1219,8 +1265,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         const crit = running && me.alive ? combat.criticalTarget(me) : null;
         const want = crit ? (crit.type === 'back' ? 'back' : 'fatal') : '';
         if (want !== attackMode) refreshAttack(want);
-        // 魔物を操作している間は、英雄のボタン（左手・替・迴避・疾驅・操・楯の技・姿勢・角燈）を出さない
-        if (beast) for (const b of [leftBtn, swapBtn, document.getElementById('btn-dodge'), sprintBtn, ctrlBtn, shieldBtn, stanceBtn, lanternBtn]) if (b) b.hidden = true;
+        // 魔物を操作している間は、英雄のボタン（左手・替・迴避・疾驅・操・楯の技・姿勢・角燈）を出さない（誦屍の召喚は操ボタンの所に出す）
+        if (beast) for (const b of [leftBtn, swapBtn, document.getElementById('btn-dodge'), sprintBtn, beastCtrl ? null : ctrlBtn, shieldBtn, stanceBtn, lanternBtn]) if (b) b.hidden = true;
       }
       if (usePressed && running && me.alive && !isGuest) {
         if (me.hidden) combat.hideOut(me);                // 出る動きをしてから出る（game/hide-acts.js）
@@ -1308,10 +1354,12 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       if (!frozenTime) { dust.update(dt); holes.update(combat.projectiles); }
       ultShow.update(frozenTime ? 0 : dt); // 必殺技の寄るカメラ・揺れ（プレイヤーの操作がカメラを置いた後。時間が止まっている間は、技と一緒に止まる）
       critShow.update(frozenTime ? 0 : dt);   // 致命攻撃・背刺のカメラ・揺れ
+      blinkScreen.update(dt, running && me.alive && !spectating && !ultShow.active && !critShow.active, me);   // まばたき（演出の間・観戦・時間が止まっている間はしない）
       ultFx.update(frozenTime ? 0 : dt);   // 必殺技の光・衝撃波・粒（板は、動かした後のカメラへ向ける）
       heroFx.update(frozenTime ? 0 : dt);  // 英雄ごとの必殺技の見た目
       miracleFx.update(frozenTime ? 0 : dt);   // 時間が止まっている間は、光も炎も止まる
       blood.update(frozenTime ? 0 : dt);
+      curseFx.update(frozenTime ? 0 : dt);
       if (tutor && tutor.update(dt, { insideHouse })) {
         tutorPanel.show(tutor.step);
         // 全部できた：少し見せてから、自動で大廳へ戻る（利用者の指示 2026-11-14）
@@ -1410,6 +1458,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     ultFx,   // 確認用（必殺技の見た目の数）
     ultShow, // 確認用（必殺技の寄るカメラ）
     critShow, // 確認用（致命攻撃・背刺のカメラ）
+    blinkScreen, // 確認用（自分のまばたき）
     get heroFx() { return heroFx; },   // 確認用（英雄ごとの必殺技の見た目）
     lanterns,   // 確認用（角燈）
     /** 確認用：捕捉している相手（無ければ null）と、捕まえられる相手がいるか */

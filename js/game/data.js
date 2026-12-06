@@ -417,6 +417,13 @@ export const DIVE = { depth: 1.5, rate: 1.6, speed: 0.85, breath: 20, recover: 2
  *   落ちた先は池なので、傷は負わない（陸に落ちても、今は傷を付けない）
  */
 export const FALL = { start: 1.2, gravity: 13, max: 26, air: 0.35 };
+/**
+ * まばたき（2026-12-05。利用者の指示「全キャラ共通でまばたきを追加し、一瞬画面が真っ暗になるように」「自動で相手の目にも、疲れると多い」）。
+ *   every：ふだんの間（秒。この間のどこか）、tired：疲れきった時の間（秒）。time：閉じている秒（tiredTime：疲れきった時）。
+ *   fresh：スタミナがこの割合より多ければふだん、spent：この割合より少なければ疲れきり（間は 2 つの間で混ぜる）。
+ *   自分の画面は一瞬真っ暗（ui/blink.js）。bot・クリーチャーは閉じている間、目で気づけない（game/senses.js の canSee）。計算は game/blink.js
+ */
+export const BLINK = { every: [6, 10], tired: [2, 4], time: 0.12, tiredTime: 0.16, fresh: 0.5, spent: 0.1 };
 /** 梯子（教会の隠し扉の縦穴。2026-11-22）：上り下りする速さ（m/秒）。動き（ladder_up・ladder_down）はこの速さに合わせて流す */
 export const LADDER = { speed: 1.25 };
 
@@ -697,9 +704,13 @@ export const ELEMENTS = {
   // 出血（2026-12-05。利用者の指示：耕屍の鍬で溜まる）：100% で体力の上限の burst の割合の傷（楯・鎧では減らない）。地面に血の跡が残る（render/blood.js）。
   //   属性ではない（纏・刻の報酬には出ない）。数は Claude の案
   bleed: { decay: 6, decayDelay: 5, burst: 0.25 },
+  // 呪い（2026-12-05。利用者の指示「呪いは100%に達すると即死する状態異常」「100%に達したら、体から闇の輝石が突き出てきて即死するように」）：
+  //   誦屍の呪詛の衝撃波 1 つで wave 溜まる（楯で受けると半分・回避で避ける）。英雄だけに溜まる。治癒と光の纏で消える。
+  //   属性ではない（纏・刻の報酬には出ない）。数は Claude の案
+  curse: { decay: 5, decayDelay: 4, wave: 35 },
 };
 /** 状態異常の名前（溜まりの棒・知らせ。属性 → 状態異常） */
-export const AILMENTS = { fire: '火炎', thunder: '雷痺', water: '濡', earth: '重', wind: '崩', holy: '眩', bleed: '出血' };
+export const AILMENTS = { fire: '火炎', thunder: '雷痺', water: '濡', earth: '重', wind: '崩', holy: '眩', bleed: '出血', curse: '呪' };
 /**
  * 属性強化（刻の報酬。2026-11-27。利用者が決めた：報酬の 3 枚のうち 1 枚はいつも属性強化。纏 → 操 → 従の順に 1 段ずつ）
  *   纏（enchant）：試合の終わりまで、武器に自分の属性を纏う。近接・矢が当たるたびに、属性の傷（武器の傷の damage 倍。楯でも半分通る）と、
@@ -819,7 +830,7 @@ export const CREATURES = {
     till: { clip: 'fm_till', stay: [6, 14] },   // 畑に出た耕屍は、立ち止まると耕す（stay 秒の間。その後、畑の別の所へ）
     energy: { max: 1, refill: 20 },             // エネルギー：max 本まで。1 本溜まるのに refill 秒
     // 操作する時（教練。③ で 1 號藥）：体力・体力の板と攻擊ボタンの絵（ui/icons.js）・大廳の教練で出す説明と技
-    play: { hp: 150, icon: 'hoe', desc: '畑を耕していた村人の成れの果て。遅く、走れないが、鍬は重く当たり、出血させる。氣力が満ちると拘束攻撃',
+    play: { hp: 150, icon: 'hoe', ult: 'hook', desc: '畑を耕していた村人の成れの果て。遅く、走れないが、鍬は重く当たり、出血させる。氣力が満ちると拘束攻撃',
       moves: [['連擊', '短く押す：踏み込んで振り下ろす → 踏み込んで薙ぎ払う（当たると吹き飛ばす）'], ['強擊', '長く押す：遅いが、重い鎧の相手でも地面に叩きつけて突っ伏させる'],
         ['拘束', '氣力を使う：踏み込んで鍬を肩へ打ち下ろし、引き倒して無防備に'], ['致命', '無防備な相手へ、正面から']] },
     // 技（tools/characters/farmer_moves.py。fm_heavy は Meshy の動き）。windup：当たる時刻（動きの中の秒）・time：動きの長さ。
@@ -832,7 +843,7 @@ export const CREATURES = {
     //   hook（拘束攻撃・エネルギー energy 本）：lungeAt の間に lunge m 踏み込み、楯では受けられない（grab。回避はできる）。
     //   当たると相手を pull m の所まで引き寄せ（英雄の hooked_v の動き）、helpless 秒無防備にする（致命攻撃を受ける）
     moves: {
-      c1:    { clip: 'fm_c1', windup: 0.34, time: 1.07, link: 0.48, reach: 2.2, arc: 70, damage: 12, power: 'l', bleed: 18, chain: 0.8, steps: [[0.02, 0.30, 0.5], [0.66, 0.98, 0.5]] },
+      c1:    { clip: 'fm_c1', windup: 0.34, time: 1.07, link: 0.48, next: 'c2', reach: 2.2, arc: 70, damage: 12, power: 'l', bleed: 18, chain: 0.8, steps: [[0.02, 0.30, 0.5], [0.66, 0.98, 0.5]] },
       c2:    { clip: 'fm_c2', windup: 0.48, time: 1.27, reach: 2.3, arc: 150, damage: 18, power: 'h', bleed: 22, blow: 3.0, steps: [[0.16, 0.42, 0.5]] },
       heavy: { clip: 'fm_heavy', windup: 1.28, time: 2.0, reach: 2.4, arc: 50, damage: 30, power: 'h', bleed: 34, impact: 60, slam: true, guardPierce: 0.2, drain: 45 },
       hook:  { clip: 'fm_hook', windup: 0.62, time: 1.5, reach: 1.9, arc: 80, damage: 10, power: 'h', bleed: 30, lunge: 4.0, lungeAt: [0.15, 0.60], grab: true, pull: 1.5, helpless: 2.2, energy: 1 },
@@ -844,20 +855,81 @@ export const CREATURES = {
     attack: { reach: 2.2, arc: 70, windup: 0.34, recovery: 0.73, damage: 12, power: 'l', cool: 1.0, clip: 'fm_c1' } },
   // 誦屍：本を持った教導師の成れの果て（近世の法衣）。相手から離れて本を読み（讀經）、まわりの仲間を「狂信」にする（速く・強く・ひるまない）。
   // 近づかれると本で打って押し返す。讀經の途中で斬られると途切れる
-  preacher: { name: '誦屍', era: '近世', kind: 'dead', backstab: true, hp: 60, armor: 1.05, weight: 'light', size: 1.0, speed: 0.75, run: 1.3, sight: 38, hear: 1.25, home: 8, give: 10,
+  // 2026-12-05（利用者の指示「誦屍は走れない。エネルギーは2ゲージ。1ゲージを消費してランダムに農民を召喚する（永遠に追従する）。2ゲージを消費して呪いを発動し…」）：
+  //   走れない（run 1）・氣力 2 つ。技は Claude の案を利用者が選んだ（「この案で」。docs/DESIGN.md「誦屍・鎖童を操作できる」）：
+  //   連擊（本で 3 回。c1 → c2 → c3。3 回目で押し返す）・讀經（長押し。自分と仲間が狂信）・召喚（氣力 1 つ）・呪詛（氣力 2 つ）・致命（本の角で頭を打つ）。
+  //   動きは tools/characters/preacher_moves.py（pr_c1〜c3・pr_summon・pr_curse・pr_crit）。数は Claude の案
+  preacher: { name: '誦屍', era: '近世', kind: 'dead', backstab: true, hp: 60, armor: 1.05, weight: 'light', size: 1.0, speed: 0.75, run: 1.0, sight: 38, hear: 1.25, home: 8, give: 10,
     look: { model: 'preacher', tools: [{ id: 'book', socket: 'socket_book' }] },
     keep: [7, 13],   // 相手との間合い（m）：近いと下がり、遠いと寄る
-    chant: { time: 3.2, at: 0.8, radius: 14, zeal: 7, cool: 8, clip: 'pr_chant' },   // 讀經：at 秒から読み終わるまで、radius m の仲間に zeal 秒の狂信。cool 秒ごと
+    chant: { time: 3.2, at: 0.8, radius: 14, zeal: 7, cool: 8, clip: 'pr_chant' },   // 讀經：at 秒から読み終わるまで、radius m の仲間（と自分）に zeal 秒の狂信。cool 秒ごと
+    energy: { max: 2, refill: 15 },   // 氣力：2 つまで。1 つ溜まるのに refill 秒
+    play: { hp: 120, icon: 'book', ult: 'curse', ctrl: 'summon', desc: '本を持った教導師の成れの果て。遅く、走れない。屍を呼んで従え、氣力が満ちると闇の呪詛を放つ',
+      moves: [['連擊', '短く押す：本で 3 回打つ（3 回目で押し返す）'], ['讀經', '長く押す：3 秒読む。自分とまわりの屍が狂信（速く・強く・ひるまない）'],
+        ['召喚', '操ボタン・氣力 1 つ：耕屍か斧屍が地面から這い出て、ずっと付いてくる（3 体まで）'],
+        ['呪詛', '必殺ボタン・氣力 2 つ：本から闇の衝撃波。吹き飛ばして呪いを溜める。付いてくる屍に当たると、屍からも衝撃波'], ['致命', '無防備な相手へ、正面から']] },
+    // 技。c1・c2 の next：当たった後の link 秒で次の段へ移れる（押してあれば）。c3 の push：押し返す m
+    moves: {
+      c1:     { clip: 'pr_c1', windup: 0.30, time: 0.80, link: 0.34, next: 'c2', reach: 1.8, arc: 90, damage: 7, power: 'l', chain: 0.5 },
+      c2:     { clip: 'pr_c2', windup: 0.34, time: 0.86, link: 0.40, next: 'c3', reach: 1.8, arc: 60, damage: 9, power: 'l', chain: 0.55 },
+      c3:     { clip: 'pr_c3', windup: 0.42, time: 1.10, reach: 1.9, arc: 70, damage: 10, power: 'h', push: 2.2 },
+      summon: { clip: 'pr_summon', windup: 0.95, time: 1.8, energy: 1, summon: true },
+      curse:  { clip: 'pr_curse', windup: 1.35, time: 2.4, energy: 2, curse: true },
+    },
+    crit: { clip: 'pr_crit', victim: 'crit_v', gap: 1.15, hit: 0.86, vhit: 0.0, time: 1.8, base: 14, end: { r: 0, f: 0, yaw: 0 } },
+    // 召喚（Claude の案）：kinds から 1 つを選んで、前 dist m の地面から這い出させる（prone_up）。付いてくるのは max 体まで（多いと古いものから崩れる）。
+    //   付いてくる屍は、主の follow m のあたりを歩き、主から leash m の内の英雄を狙う。主が倒れると崩れる。遅れると catchUp 倍まで速く歩く
+    summon: { kinds: ['farmer', 'hatchet'], max: 3, dist: 2.2, follow: [2.2, 3.6], leash: 14, catchUp: 2.2, warp: 30 },
+    // 呪詛（利用者の指示）：前へ闇の衝撃波。range m まで speed m/秒で広がる（左右 half 度）。当たると damage の傷（闇＝楯で受けても半分通る）・
+    //   吹き飛ばして（push m・仰向け）・呪いを ELEMENTS.curse.wave 溜める。付いてくる屍に当たると、その屍から chain の衝撃波（まわり全部）が出る（連鎖）。
+    //   1 回の呪詛で、1 人に当たるのは 1 度だけ
+    curse: { range: 10, half: 34, speed: 13, damage: 8, push: 3.0, chain: { range: 5, speed: 10 } },
+    // 考え（AI の誦屍。Claude の案）：summonAt＝この近さに相手を見つけたら呼ぶ・curseFrom＝この間合いで前にいれば呪詛
+    ai: { cool: 1.2, summonAt: 18, curseFrom: [3, 9] },
     attack: { reach: 1.8, arc: 90, windup: 0.4, recovery: 0.5, damage: 9, power: 'l', cool: 1.4, push: 1.6, clip: 'pr_strike' } },
   // 鎖童：鎖で重りを付けられた奴隷の子の成れの果て（古代のぼろ）。小さく、背の高い草に隠れる。重りを引きずる音が遠くまで聞こえる（rattle m）。
-  // 歩くのは遅いが、近づくと跳びかかり（lunge m）、鎖の重りを振り回す（まわり全部に当たる）
-  // 歩き（うろつく・探す・帰る）は amble 倍に遅い（2026-12-04。模型の足の運びに合わせた）。重りの届く所（reach）は鎖と鉄球の模型の長さに合わせて 2.0 m
+  // 歩き（うろつく・探す・帰る）は amble 倍に遅い（2026-12-04）。重りの届く所（reach）は鎖と鉄球の模型の長さに合わせて 2.0 m
+  // 2026-12-05（利用者の指示「鎖童：基本的に四足歩行だが攻撃時などは二足歩行に一時的になることもある」）：ふだんは四つ足で這い（待機・歩き・走り・ひるみ）、
+  //   攻める時だけ立ち上がる。技は Claude の案を利用者が選んだ（「この案で」。docs/DESIGN.md「鎖童」）：連擊（立ってまわり、鉄球を振り回す。まわり全部）・
+  //   跳躍（長押し。前へ跳んで、着いてすぐ振り回す）・縛鎖（必殺ボタン・氣力 1 つ。駆け寄って鉄球を蹴り投げ、鎖で足を縛って引き倒す。楯では防げない・回避で避けられる）・
+  //   致命（鉄球を頭の上から叩きつける）。動きは tools/characters/thrall_moves.py。数は Claude の案。背刺は取れない（小さい）
   thrall: { name: '鎖童', era: '古代', kind: 'dead', hp: 45, armor: 1.1, weight: 'heavy', size: 0.66, speed: 0.7, run: 1.3, amble: 0.4, sight: 26, hear: 1.4, home: 6, give: 12, rattle: 16,
     look: { model: 'thrall', chain: true },
-    attack: { reach: 2.0, arc: 360, windup: 0.6, recovery: 0.9, damage: 18, power: 'h', guardPierce: 0.1, cool: 1.6, lunge: 3.2, from: [2.6, 6.5], clip: 'th_lunge' } },
+    energy: { max: 1, refill: 15 },   // 氣力：1 つだけ。溜まるのに refill 秒
+    play: { hp: 90, icon: 'ball', ult: 'bind', desc: '鎖で重りを付けられた奴隷の子の成れの果て。小さく、四つ足で這い回る。立ち上がって鉄球を振り回し、跳びかかる。氣力が満ちると鎖で足を縛る',
+      moves: [['連擊', '短く押す：立ち上がってまわり、鉄球を振り回す（まわり全部に当たる。2 回目は逆にまわって吹き飛ばす）'], ['跳躍', '長く押す：前へ 3 m 跳び、着いてすぐ振り回す'],
+        ['縛鎖', '必殺ボタン・氣力 1 つ：駆け寄って鉄球を蹴り投げ、鎖で足を縛って引き倒す（楯では防げない。回避で避けられる）'], ['致命', '無防備な相手へ、正面から（鉄球を頭の上から叩きつける）']] },
+    // 技。どれも立ち上がってから当たり、四つ足へ戻って終わる。c1・c2 はまわる途中（0.26〜0.66 秒）の真ん中で、まわり全部（arc 360）に当たる。
+    //   c1 の chain：まともに当たると、この秒の間ひるむ（二撃目がつながる）。c2 の blow：吹き飛ばして仰向けに倒す（m）。
+    //   heavy（跳躍）：lungeAt の間に lunge m 跳ぶ（前に人がいれば手前で止まる）。着いて 1 回まわって振り回す。
+    //   bind（縛鎖）：lungeAt の間に lunge m 四つ足で駆け寄り、立って鉄球を蹴り投げる。grab＝楯では防げない（回避はできる）。
+    //   当たると相手を pull m の所まで引き寄せて膝をつかせ（英雄の hooked_v の動き。耕屍の拘束と同じ）、helpless 秒無防備にする
+    moves: {
+      c1:    { clip: 'th_c1', windup: 0.45, time: 1.0, link: 0.62, next: 'c2', reach: 2.0, arc: 360, damage: 9, power: 'l', chain: 0.7 },
+      c2:    { clip: 'th_c2', windup: 0.45, time: 1.05, reach: 2.0, arc: 360, damage: 12, power: 'h', blow: 2.2 },
+      heavy: { clip: 'th_leap', windup: 1.23, time: 1.86, reach: 2.0, arc: 360, damage: 15, power: 'h', guardPierce: 0.1, lunge: 3.0, lungeAt: [0.40, 0.78] },
+      bind:  { clip: 'th_bind', windup: 0.92, time: 1.66, reach: 1.9, arc: 70, damage: 6, power: 'l', lunge: 2.2, lungeAt: [0.02, 0.44], grab: true, pull: 1.3, helpless: 2.0, energy: 1 },
+    },
+    crit: { clip: 'th_crit', victim: 'crit_v', gap: 1.15, hit: 0.95, vhit: 0.0, time: 1.8, base: 14, end: { r: 0, f: 0, yaw: 0 } },
+    // 考え（AI の鎖童）：leapFrom＝この間合いで前にいれば跳躍（待ち時間が crouch 秒より短くなったら、その間合いで身構えて待つ）・hookFrom＝氣力があればこの間合いで縛鎖・近いと連擊（heavyOdds の割合で、その場で跳躍）
+    ai: { cool: 1.4, heavyOdds: 0.1, guardOdds: 0.1, leapFrom: [2.6, 4.4], hookFrom: [2.4, 4.0] , crouch: 1.2 },
+    attack: { reach: 2.0, arc: 360, windup: 0.45, recovery: 0.55, damage: 9, power: 'l', cool: 1.4, clip: 'th_c1' } },
+  // 斧屍：手斧を持った村人の成れの果て（今の作業着。2026-12-05。利用者の指示「耕屍以外にも斧屍も召喚できる」＝誦屍の召喚で、耕屍か斧屍が出る）。
+  //   森には出ない（CREATURE_WAVES に無い。召喚だけ）。技・数は Claude の案（docs/DESIGN.md「クリーチャーとボス（案）」の「近くでは手斧で素早く 2 回叩く」）：
+  //   耕屍より体力が少なく少し速い。手斧で素早く 2 回叩く（一撃目は短くひるませ、二撃目につながる）。正面から致命攻撃。背刺を取れる。
+  //   動きは tools/characters/hatchet_moves.py（ax_c1・ax_c2・ax_crit・待機 ax_idle）。手斧を投げる技は、まだ無い
+  hatchet: { name: '斧屍', era: '現代', kind: 'dead', backstab: true, hp: 55, armor: 1.0, weight: 'medium', size: 1.0, speed: 0.5, run: 1.0, sight: 30, hear: 1.1, home: 8, give: 8,
+    look: { model: 'hatchet', tools: [{ id: 'hand_axe', socket: 'socket_R', rot: [90, 0, 0] }] },
+    moves: {
+      c1: { clip: 'ax_c1', windup: 0.28, time: 0.77, link: 0.34, next: 'c2', reach: 1.9, arc: 70, damage: 9, power: 'l', bleed: 14, chain: 0.55 },
+      c2: { clip: 'ax_c2', windup: 0.26, time: 0.80, reach: 2.0, arc: 120, damage: 11, power: 'l', bleed: 18 },
+    },
+    crit: { clip: 'ax_crit', victim: 'crit_v', gap: 1.15, hit: 0.86, vhit: 0.0, time: 1.8, base: 16, end: { r: 0, f: 0, yaw: 0 } },
+    ai: { cool: 0.8 },
+    attack: { reach: 1.9, arc: 70, windup: 0.28, recovery: 0.49, damage: 9, power: 'l', cool: 0.8, clip: 'ax_c1' } },
 };
-/** クリーチャーの種類の並び（出す順・圖鑑の順） */
-export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall'];
+/** クリーチャーの種類の並び（出す順・圖鑑の順）。斧屍は森には出ない（誦屍の召喚だけ） */
+export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall', 'hatchet'];
 /**
  * 刻ごとに森にいるクリーチャーの数（Claude の案）。第 1 刻（朝）から順に。最後の行より後の刻は、最後の行のまま
  * 倒されると、CREATURE_RULES.respawn 秒の後に、誰にも見られていない所へまた出る

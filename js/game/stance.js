@@ -3,7 +3,7 @@
 //   長押し（hold）：伏せる（少し時間がかかり、その間は動けない）。起き上がるのも同じ
 //   しゃがんでいて攻撃・左手・回避を押すと、すぐ立って、そのまま動く。伏せているときは、まず起き上がる（その押下では何もしない）
 //   隠れる・見つかる・倒れるなどで、立った姿勢に戻る
-import { STANCES, STANCE_TIME, SWIM } from './data.js';
+import { STANCES, STANCE_TIME, SWIM, CREATURES } from './data.js';
 
 /** 戦う人に姿勢の記録を付ける */
 export function initStance(f) {
@@ -51,7 +51,9 @@ export const canMove = (f) => !(f.stanceT > 0);
 export const stanceSpeed = (f) => (f.stanceT > 0 ? 0 : STANCES[f.stance || 'stand'].speed);
 /** 走れるか（立っていて、息が切れていない。川の深めの所では走れない。息切れは game/combat.js のスタミナ） */
 // 重（地の状態異常）の間は走れない。クリーチャーを操作している間（教練の耕屍・③ の 1 號藥）も走れない（2026-12-05。利用者の指示：耕屍は走れない）
-export const canRun = (f) => (f.stance || 'stand') === 'stand' && !(f.stanceT > 0) && !f.winded && !(f.waterDepth > SWIM.noRun) && !(f.heavy > 0) && !f.creature;
+// 魔物（2026-12-05）：走れるのは run が 1 より大きいもの（鎖童＝四つ足で這い走る）だけ。耕屍・誦屍・斧屍は走れない（利用者の指示）
+export const canRun = (f) => (f.stance || 'stand') === 'stand' && !(f.stanceT > 0) && !f.winded && !(f.waterDepth > SWIM.noRun) && !(f.heavy > 0)
+  && !(f.creature && !(CREATURES[f.creature]?.run > 1));
 
 /**
  * 目と体の高さ（伏せる・起き上がる途中は、間を取る）

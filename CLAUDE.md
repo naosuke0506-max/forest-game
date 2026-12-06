@@ -81,7 +81,7 @@
     動きは耕屍の模型に入った Meshy の動き＋英雄の被弾・よろめきを骨ごとに移し、足を地面へそろえる。作り直したら、作業用の場所の `footz.py` で動きごとの足の高さを測る）。持つ道具（鍬・本）は `weapons.js` の `MODEL_FILES`、鎖童の鎖と鉄球は `js/render/ball-chain.js`
     （`tools/make_ball_chain.py`）。どの模型・道具・点かは `data.js` の `CREATURES` の `look`、動きの名前は `attack.clip`・`chant.clip`。作るのは `match-session.js` の `creatureView`。
     **クリーチャーを足すときは** `CREATURES`（`look`・背刺を取れるかの `backstab` も）・`CREATURE_WAVES`・`creature-ai.js` の `fight`・`creatures.js` の `candidate`（出る所）・音・ふりがな・`creatures.json` に足す。
-    斧屍・處刑人・叢鬼・籠屍の模型（手斧・チェーンソー）は 2026-12-04 に届いて `source_models/` に置いた（動き・戦い方はまだ）。
+    處刑人・叢鬼・籠屍の模型（チェーンソー）は 2026-12-04 に届いて `source_models/` に置いた（動き・戦い方はまだ）。斧屍（手斧）は 2026-12-05 に入れた（誦屍の召喚だけで出る。動きは `tools/characters/hatchet_moves.py`。確かめは作業用の場所の `hatchettest.mjs`）。
     確かめは作業用の場所の `creaturetest.mjs`（計算だけ 31 項目）と `creatureshot.js`（本物のページ）・`nettest_cr.js`（2 つのタブでマルチ。この機械は 1 秒に 1 回ほどしか描けないので、決まった秒ではなく出来事を待つ）。`?creatures=0` で出さない
 - 大廳の背景は時代ごとにランダムで替わる予定（今は中世の城だけ）。時代を足すときは、広間の形・小物（`hall-room.js`・`hall-props.js`）を時代ごとに作り、
   曲は `music.js` の `HALL_MUSIC` に足す（曲は 8 小節を切り出して継ぎ目なく繰り返す。切り方は `assets/music/CREDITS.md` の大廳の行。切り出しは `tools/music/cut_hall_loop.py`＝
@@ -218,6 +218,8 @@
 - **太陽・月のさえぎり**（2026-11-22。利用者の指示：全ての時間帯で、建物や障害物越しに太陽が見えないように）：まぶしさ（`sun-glare.js`）と太陽・月の円盤（`sky-lights.js`）は、
   `sun-glare.js` の `createSkyOcclusion`（地面の起伏・`game/sight.js` の視線をさえぎる物・木の葉）で隠す。新しい建物や大きな物を足すときは、`sight` にも登録する
   （bot の目・三人称のカメラ・太陽が同じ形を使う）。確かめは作業用の場所の `sunshot.js`（朝・昼・夕暮れ・夜に、家の中・家の陰・教会の塔の陰から太陽の方を撮る）
+- **まばたき**（2026-12-05。利用者の指示「全キャラ共通」・選んだ「自動で・相手の目にも・疲れると多い」）：決まりは `js/game/blink.js`（数は `data.js` の `BLINK`）、自分の画面は `js/ui/blink.js`
+  （まぶたで一瞬真っ暗。画面の部品は見えたまま）、bot・クリーチャーは `combat.js` の毎フレームで閉じ、その間は `senses.js` の `canSee` が見えない。撮る試験は `?blink=0` で画面のまばたきを止める
 - **角燈**（2026-11-15。`js/render/lantern.js`）：弱い光（届く 7.5 m・強さ 0.62・影なし）。洞窟の奥は岩の色が暗い分、光を強める（最大 3 倍）。
   利用者の指示は「明るすぎず、むしろ弱いくらい」なので、強くするときは先に聞く
 - **2026-11-16 の依頼（済み）**：扉を開ける動き・潜る（息 20 秒）・洞窟の登れない坂と太さ・棺桶は自動で出る・時間が止まる時は鉄の壁・
@@ -256,7 +258,7 @@
     氣力は `CREATURES` の `energy`（時間で溜まる）。英雄の記録を魔物に替えるのは `creatures.js` の `becomeCreature`（`loadout.creature` → `main.js` → `startPracticeMatch`）。
     魔物の画面は `match-session.js` の `beast`（下の氣力の棒 `#energy`・拘束ボタン `showHook`・英雄のボタンを隠す・いつも三人称 `forceThird`・拘束の踏み込みを操作側へ写す `clawLunge`）、血の跡は `js/render/blood.js`（描画命令 1 つ）。
     大廳の教練の「英雄」「魔物」の札は `lobby.js` の `renderSide`（魔物の時は `LESSONS` の `creature` の教練だけ。大廳に魔物の模型を立てるのは `hall.js` の `show`）。
-    AI の耕屍は畑を耕す（`creature-ai.js` の tilling・fm_till）。**操作できる魔物を足すときは** `CREATURES` に `play`・`moves`・`energy`、`creatureControl`、その魔物の教練、`icons.js` の絵を足す。
+    AI の耕屍は畑を耕す（`creature-ai.js` の tilling・fm_till）。**操作できる魔物を足すときは** `CREATURES` に `play`（必殺・操ボタンの技は `play.ult`・`play.ctrl`）・`moves`・`energy`、`creatureControl`、その魔物の教練、`icons.js` の絵、ボタンの色（`match-session.js` の `BEAST_COLORS`）を足す。
     確かめは作業用の場所の `farmertest.mjs`（計算だけ 60 項目）と `farmtut.js`（本物のページで教練「耕屍」を最後まで）。今はクリーチャー同士は当たらず、AI は操作する耕屍を狙わない（③ で決める）
   - **耕屍の直しと致命攻撃のカメラ**（2026-12-05。利用者の指示。2 回に分けた 1 回目。`docs/DESIGN.md` の「耕屍の直しと致命攻撃のカメラ」）：連擊は踏み込む（`CREATURES.farmer.moves` の `steps`＝[始め, 終わり, m]。
     体を運ぶのは `combat.js` の `clawSteps`。前の人の手前 1.1 m で止まる。動きの足は同じ速さで後ろへ流す＝`farmer_moves.py` の `plant`）。強擊は叩きつけ（英雄の slam_v → うつ伏せから起きる。`REACT.slam_v`・`slamDown`・
@@ -264,6 +266,17 @@
     致命攻撃・背刺のカメラは `js/render/crit-show.js`（自分が入れる・受ける時。2 人を横から・黒い帯・字・一撃の閃光。置き場所は壁・岩のほか、手前の茂み・若木＝`main.js` の `player.leafy` と背の高い草＝`player.grassAt` も避ける）。その間は入れる人も受ける人も無敵（`combat.js` の `critGuard`。
     入れている本人の一撃だけ通す＝`criticalWound`・`lethal`）。英雄の動きを足したら 6 人とも作り直し、前の模型と `animdiff.mjs` で比べる（作業用の場所の `before_slam/`）。
     耕屍の動きの姿は `clipsheet.py` に `TOOL=鍬の GLB`・`STEPS=` を付けて撮る。② 誦屍・鎖童を操作できるようにして教練を足すのは、利用者が技の案を見て足してから
+  - **誦屍を操作できる**（2026-12-05。利用者の指示。技の一覧は Claude の案を利用者が「この案で」。`docs/DESIGN.md` の「誦屍」）：連擊 3 段（`moves` の c1 → c2 → c3。段のつながりは `next`）・讀經（長押し）・
+    召喚（操ボタン・氣力 1）・呪詛（必殺ボタン・氣力 2）・致命。魔物の必殺・操ボタンが出す技は `CREATURES` の `play.ult`・`play.ctrl`（耕屍は ult＝hook）。
+    呼んだ屍は `c.master`（主の番号）・`mood: 'follow'` で付いてくる（`creature-ai.js` の follow。3 体まで・主が倒れると崩れる＝`creatures.js` の `crumble`）。召喚の入れ物は `addCreaturePool` の `summoners`（`slot: 'summon'`。種類は呼んだ時に決め、`syncCreatures` が見た目を作り直す）。
+    呪い（`ELEMENTS.curse`。英雄だけ・100% で `curseDeath` → 即死）と衝撃波（`combat.js` の `waves`・`curseWave`・連鎖）。見た目は `js/render/curse-fx.js`（本のページは `view.tool(socket)`、闇の輝石は `view.mount(骨, 物)`）。
+    **試合の計算の外（`creatures.js` など）で起きた出来事を子へ届けるときは `combat.notify(名前, 中身)`**。教練で氣力を速く溜めるのは `f.energyFast`。
+    確かめは作業用の場所の `preachertest.mjs`（計算だけ 45 項目）と `prtut.js`（本物のページで教練「誦屍」を最後まで）。動きは `tools/characters/preacher_moves.py`
+  - **鎖童を操作できる**（2026-12-05。利用者の指示「基本的に四足歩行だが攻撃時などは二足歩行に一時的になることもある」。技の一覧は Claude の案を利用者が「この案で」。`docs/DESIGN.md` の「鎖童」）：
+    ふだんの動き（idle・walk・back・run・hit・stagger）は四つ足、技（th_c1・th_c2・th_leap・th_bind・th_crit）の間だけ立つ。動きは `tools/characters/thrall_moves.py`（前の 2 本足の動きは `*_up`・`th_lunge` の名前で残している）。
+    連擊（まわり全部）・跳躍（長押し）・縛鎖（必殺ボタン・氣力 1。`moves.bind`＝耕屍の拘束と同じ `grab`）・致命。走れるクリーチャーは `run` が 1 より大きい物だけ（`stance.js` の `canRun`）。
+    鉄球の引き方は技の動きごとに `ball-chain.js` の `DRIVES`（spin＝振り回す・path＝決めた所へ）。動きを作り直したら、`DRIVES` の秒も合わせる。AI の跳躍の前の身構えは `ai.crouch`。小さい魔物の三人称のカメラは体の大きさで縮める（`match-session.js` の `cameraScale` → `player.setThirdScale`）。
+    確かめは作業用の場所の `thralltest.mjs`（計算だけ 36 項目）と `thtut.js`（本物のページで教練「鎖童」を最後まで）
 - **歩きの動き**（2026-11-16。`js/render/character-view.js`）：脚の動きは進む向きで選ぶ（`legs`：歩き・走り・後ろ歩き・横歩き strafe_r/l）。
   斜めは腰から下をひねる（`twistLegs`）。楯を構える・弓を引く・横歩きの間は、上半身の層（背骨から上だけを上書き。`setUpper`）で、
   上半身と脚を別々に動かす。全身の動きを足すときは、歩きながらする物かどうかを考えて、上半身の層に入れるかを決める。

@@ -47,7 +47,9 @@ const WEAPONS = {
   // クリーチャーの道具（2026-12-04。利用者が Tripo で作った模型。元は decimate_weapon.py で 4 万、ここへ渡す前に 3000 三角形にした物）
   book:        { kind: 'book', length: 0.46, tris: 2000, tex: 512, error: 0.06 },   // 誦屍の本：開いた本。手のひらに載せる（+Y が頁の側、X が背の向き、原点は下の面の真ん中）
   ball_chain:  { kind: 'asis', tris: 3000, tex: 512, error: 0.01, out: 'creatures' },   // 鎖童の鎖と鉄球：tools/make_ball_chain.py が骨を入れて向きをそろえた物。三角形と画像だけ減らす（出力は assets/creatures/）
-  hoe:         { kind: 'hammer', length: 1.45, grip: 0.3, tris: 2500, tex: 512, error: 0.06, face: -1 },   // 耕屍の鍬：両手。右手は柄頭から 3 割。刃は頭の片側だけに出ている（その側を +X＝打つ向き）
+  hoe:         { kind: 'hammer', length: 1.45, grip: 0.3, tris: 2500, tex: 512, error: 0.06, face: -1 },
+  // 斧屍の手斧（2026-12-05。利用者が Tripo で作った模型。元は decimate_weapon.py で 4 万、ここへ渡す前に 3000 三角形にした物）：片手。持ち手は柄頭から 2 割。刃の側を +X（打つ向き）
+  hand_axe:    { kind: 'hammer', length: 0.48, grip: 0.2, tris: 2500, tex: 512, error: 0.06, face: -1 },   // 耕屍の鍬：両手。右手は柄頭から 3 割。刃は頭の片側だけに出ている（その側を +X＝打つ向き）
 };
 
 const [srcDir, outDir, ...only] = process.argv.slice(2);   // only：名前を渡すと、その武器だけ作り直す

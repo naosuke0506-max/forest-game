@@ -13,6 +13,7 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 // 三人称のカメラ：頭の少し上を中心に、後ろへ THIRD_DIST、右へ THIRD_SIDE
 const THIRD_DIST = 3.4, THIRD_SIDE = 0.55, THIRD_PIVOT = 1.7;
+// 小さい体（鎖童 0.66 倍）を操作する時は、高さ・距離・横へのずれを体の大きさに合わせて縮める（thirdScale。2026-12-05）
 
 export function createPlayer(app, config, terrain, obstacles, fogColor) {
   const p = config.player;
@@ -48,6 +49,7 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
   let hide = null;                      // 隠れている所（ベッドの下・タンスの中）。動けず、家具の上の少し後ろから見る（三人称）
   let cover = null;                     // 壁裏隠れ：{ x, y, z（足もと）, nx, nz（壁から外への向き）, px, pz（覗く向き） }。三人称で壁に沿って見る
   let coverYaw = 0, coverPitch = 0;     // 壁裏隠れの間に見回した分（度）
+  let thirdScale = 1;                   // 三人称のカメラの大きさ（体の大きさ。setThirdScale）
   let thirdDist = THIRD_DIST;           // 三人称のカメラの距離（地面に当たると縮める）
 
   let eyeH = p.eyeHeight, eyeWant = p.eyeHeight;   // 目の高さ（しゃがむ・伏せると低い。なめらかに変える）
@@ -108,22 +110,22 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
     }
     // 三人称：見ている向き（上下）に合わせて、後ろ上・下へ回り込む
     const pr = (pitch * Math.PI) / 180;
-    const want = THIRD_DIST;
+    const want = THIRD_DIST * thirdScale;
     // 地面や洞窟の岩に当たらない距離まで縮める（カメラの来る所の地面の高さと、api.cameraClear で確かめる）。
     // 2026-11-14：洞窟の中でカメラが壁や天井の外へ出て、外の地面が見えていた（利用者の指摘）。横へずらす分も、近いほど小さくする
     let d = want;
     const yr = (yaw * Math.PI) / 180, h = (headYaw * Math.PI) / 180;
-    const sideAt = (dist) => THIRD_SIDE * Math.min(1, dist / (THIRD_DIST * 0.6));
+    const sideAt = (dist) => THIRD_SIDE * thirdScale * Math.min(1, dist / (want * 0.6));
     const localAt = (dist) => {
       const lx = sideAt(dist), lz = Math.cos(pr) * dist;
-      return [lx * Math.cos(h) + lz * Math.sin(h), THIRD_PIVOT - Math.sin(pr) * dist, -lx * Math.sin(h) + lz * Math.cos(h)];
+      return [lx * Math.cos(h) + lz * Math.sin(h), THIRD_PIVOT * thirdScale - Math.sin(pr) * dist, -lx * Math.sin(h) + lz * Math.cos(h)];
     };
     // 地面の下（洞窟の中）にいるときは、上の地面とは比べない（洞窟の岩は api.cameraClear が確かめる）
     // 利用者の指示（2026-11-17）：三人称のカメラは、建物や障害物を貫通せず、その中に留まる。
     //   api.cameraClear は、頭からカメラまでの線と、カメラのまわり（後ろ・左右・上へ少し出た所）まで、壁・床・屋根・家具・木の幹・岩に
     //   当たらないかを確かめる（カメラが壁にぴったり付くと、画面の端から壁の向こうが見えるため）。当たれば近づける
     const under = groundY < terrain.heightAt(pos.x, pos.z) - 1.5;
-    const pivot = [pos.x, groundY + THIRD_PIVOT, pos.z];
+    const pivot = [pos.x, groundY + THIRD_PIVOT * thirdScale, pos.z];
     for (let k = 0; k < 12; k++) {
       const [ex, ey, ez] = localAt(d);
       const wx = pos.x + Math.cos(yr) * ex + Math.sin(yr) * ez;
@@ -386,8 +388,10 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
     get viewMode() { return viewMode; },
     /** 三人称のカメラの、今の頭からの距離（m。壁などに押されると縮む） */
     get thirdDistance() { return thirdDist; },
+    /** 三人称のカメラの大きさ（操作する体の大きさ。1＝英雄）。高さ・距離・横へのずれに掛ける */
+    setThirdScale(s) { thirdScale = s > 0 ? s : 1; },
     setViewMode(mode) {
-      viewMode = mode === 'third' ? 'third' : 'first'; thirdDist = THIRD_DIST;
+      viewMode = mode === 'third' ? 'third' : 'first'; thirdDist = THIRD_DIST * thirdScale;
       if (hide) update(0, { moveX: 0, moveY: 0, lookX: 0, lookY: 0 });   // 隠れている間に切り替えた：目の位置を置き直す
       else placeCamera(0);
     },
@@ -465,7 +469,7 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
     /** 観戦：見ている人の位置と向きにカメラを合わせる（三人称にする） */
     setPose(x, z, faceYaw, y) {
       pos.x = x; pos.z = z; yaw = faceYaw; if (y !== undefined) pos.y = y;
-      if (viewMode !== 'third') { viewMode = 'third'; thirdDist = THIRD_DIST; }
+      if (viewMode !== 'third') { viewMode = 'third'; thirdDist = THIRD_DIST * thirdScale; }
     },
     /** 向きと上下の角度を直接決める（確認用） */
     setLook(faceYaw, facePitch) { yaw = faceYaw; headYaw = 0; turn.target = null; look = yaw; pitch = Math.max(-p.pitchLimit, Math.min(p.pitchLimit, facePitch)); },

@@ -1,11 +1,12 @@
 // bot の目と耳（計算だけ。PlayCanvas に依存しない）
-//   目：前の 120 度の中で、キャラの見える距離（data.js の CHARACTERS の sight）まで。
+//   目：前の 120 度の中で、キャラの見える距離（data.js の CHARACTERS の sight）まで。まばたきの間（game/blink.js）は見えない。
 //       相手の体の点（立つ・しゃがむ・伏せるで形が変わる）へ、目から線を引き、半分以上が直接見えれば気づく
 //       （家の壁・家具・木の幹・岩・柵・丘・大草原の背の高い草など、間に物があればその点は見えない。game/sight.js）
 //   耳：音が届く距離の中にいれば聞こえる。足音（走る＞歩く。しゃがむ・伏せると小さい。鎧が重いほど大きい）と、
 //       振る・当たる・回避・弓・探す・隠れる の音
 import { CHARACTERS, SENSES, STANCES, DIVE, CREATURES } from './data.js';
 import { stanceShape } from './stance.js';
+import { blinking } from './blink.js';
 
 const DEG = Math.PI / 180;
 // 立った体・しゃがんだ体の点：[高さの割合, 横幅（片側 m）]。横幅 0 は真ん中だけ、それ以外は真ん中と左右
@@ -50,6 +51,7 @@ export function createSenses({ sight = null, heightAt }) {
    */
   function canSee(viewer, target, { ignoreHidden = false, visible = SENSES.visible } = {}) {
     if (!target.alive || (target.hidden && !ignoreHidden) || target === viewer) return false;
+    if (blinking(viewer)) return false;   // まばたきの間は見えない（game/blink.js。2026-12-05）
     const dx = target.x - viewer.x, dz = target.z - viewer.z, d = Math.hypot(dx, dz);
     const reach = viewer.creature ? CREATURES[viewer.creature].sight : CHARACTERS[viewer.char]?.sight ?? 40;   // クリーチャーは種類ごとの見える距離（data.js の CREATURES）
     if (d > reach) return false;
