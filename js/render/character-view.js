@@ -539,11 +539,14 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   }
   // 振りかぶった刃が目のすぐ前を通る間も、刃を描かない（2026-12-06。撮り直して分かった：画面を埋めていたのは腕の鎧ではなく、
   //   蒼牙のような大きな刃が目の前を通る所だった）。2 つを組み合わせる：
-  //   ① 握りから先の刃の芯（握り → 先）が目から BLADE_NEAR m より近い間は、武器ごと隠す（大きな刃は、目に近い所だけ消しても遠い所が画面を埋めるため）
+  //   ① 握りから先の刃が画面を大きく覆う間は、武器ごと隠す（大きな刃は、目に近い所だけ消しても遠い所が画面を埋めるため）。
+  //      覆う広さは、刃の芯（握り → 先）をカメラの画面へ写した長さ × 見かけの幅で測り、画面の BLADE_COVER より広いか、
+  //      芯が目から BLADE_NEAR m より近ければ隠す（距離だけで決めると、構えた時に右下に見える刃（目から 0.41〜0.43 m）まで消えた。
+  //      画面を埋めたのは、振りかぶった刃が画面の真ん中を 0.4 m ほどで横切る所）
   //   ② 握りより後ろは、目から CLIP_NEAR m より近い点だけ描かない（質感の色を決める所 NEAR_PS。巖嶽槍王の穿嶽の石突きのように、握りの後ろへ出て
   //      目の横を通る所。①に入れると、突きの間に穂先まで消えたため。刃の側まで点で消すと、鍔だけが宙に浮いて見えた）。
   //      質感は同じ武器の人どうしで共有なので、決まりは質感に付け（強さ 0＝何もしない）、強さと目・握りの位置は自分の武器の形（meshInstance）にだけ渡す
-  const BLADE_NEAR = 0.35, CLIP_NEAR = 0.45;
+  const BLADE_NEAR = 0.3, BLADE_COVER = 0.15, BLADE_HALF = 0.045, CLIP_NEAR = 0.45;   // BLADE_HALF：刃の見かけの幅の半分（m）
   const bladeLen = new Map();   // 武器の模型 → 握りから先の長さ（m。初めて要る時に測る）
   const segA = new pc.Vec3(), segD = new pc.Vec3(), eyeW = new pc.Vec3(), tmpV = new pc.Vec3(), eyeArr = new Float32Array(3);
   const gripOf = new Map();   // 武器の模型 → 握りの位置と向き（形に渡す入れ物。右手と左手で別々に持つ）
@@ -559,12 +562,33 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     }
     return Math.max(0.3, len);
   }
-  function bladeNearEye(model) {
+  const camInv = new pc.Mat4(), camP = new pc.Vec3();
+  function bladeBlocks(model) {
     if (!bladeLen.has(model)) bladeLen.set(model, measureBlade(model));
+    const len = bladeLen.get(model);
     segA.copy(model.getPosition()); segD.copy(model.forward);
-    const t = Math.max(0, Math.min(bladeLen.get(model), tmpV.sub2(eyeW, segA).dot(segD)));
+    const t = Math.max(0, Math.min(len, tmpV.sub2(eyeW, segA).dot(segD)));
     tmpV.copy(segD).mulScalar(t).add(segA);
-    return tmpV.distance(eyeW) < BLADE_NEAR;
+    if (tmpV.distance(eyeW) < BLADE_NEAR) { fighter._bladeCover = 1; return true; }
+    // 画面を覆う広さ（画面の広さを 1 とする）。カメラの向きの座標で、芯を 12 に分けて写す
+    const cam = app.systems.camera.cameras.find((c) => c.enabled && c.entity.enabled && !c.renderTarget);
+    if (!cam) return false;
+    camInv.copy(cam.entity.getWorldTransform()).invert();
+    const dev = app.graphicsDevice, aspect = dev.width / Math.max(1, dev.height);
+    const tf = Math.tan((cam.fov * Math.PI) / 360);
+    const tv = cam.horizontalFov ? tf / aspect : tf, th = cam.horizontalFov ? tf : tf * aspect;
+    let cover = 0, px = 0, py = 0, prev = false;
+    for (let i = 0; i <= 12; i++) {
+      tmpV.copy(segD).mulScalar((len * i) / 12).add(segA);
+      camInv.transformPoint(tmpV, camP);
+      if (camP.z > -0.05) { prev = false; continue; }   // カメラの後ろ
+      const sx = camP.x / -camP.z, sy = camP.y / -camP.z;
+      if (prev && Math.abs(sx) < th * 1.1 && Math.abs(sy) < tv * 1.1) cover += Math.hypot(sx - px, sy - py) * ((2 * BLADE_HALF) / -camP.z);
+      px = sx; py = sy; prev = true;
+    }
+    cover /= 4 * th * tv;
+    fighter._bladeCover = cover;   // 確認用（自動テストが読む。この iPad だけの覚え）
+    return cover > BLADE_COVER;
   }
   const nearMis = new Map();   // 武器の模型 → その形（meshInstance）の並び
   function nearClipOf(model) {
@@ -595,7 +619,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       mi.setParameter('uFpNear', look ? CLIP_NEAR : 0);
       if (look) { mi.setParameter('uFpEye', eyeArr); mi.setParameter('uFpGrip', gp.grip); mi.setParameter('uFpAxis', gp.axis); }
     }
-    const hide = look && bladeNearEye(model);
+    const hide = look && bladeBlocks(model);
     if (!hide) { if (bladeHidden.delete(model)) model.enabled = true; }
     else if (!bladeHidden.has(model)) { bladeHidden.add(model); model.enabled = false; }
   }
