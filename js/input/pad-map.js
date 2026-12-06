@@ -28,7 +28,7 @@ export const ACTIONS = [
   { id: 'context', name: '動作・搜索', sub: '短く押す＝隠れる・扉・梯子など・長く押す＝探す', kind: 'taphold' },
   { id: 'stance', name: '屈身', sub: '押す＝しゃがむ・長く押す＝伏せる', kind: 'stance' },
   { id: 'control', name: '操', sub: '属性を操る技・誦屍の召喚', kind: 'held' },
-  { id: 'ult', name: '必殺', sub: '必殺技を出す・耕屍の拘束・誦屍の呪詛（同時押しにもできる）', kind: 'press', chord: true },
+  { id: 'ult', name: '必殺', sub: '必殺技を出す・耕屍の拘束・誦屍の呪詛・鎖童の縛鎖（同時押しにもできる）', kind: 'press', chord: true },
   { id: 'lock', name: '捕捉', sub: '近くの敵に狙いを合わせる', kind: 'press' },
   { id: 'lantern', name: '點燈', sub: '腰の角灯を灯す・消す', kind: 'press' },
   { id: 'switchW', name: '持替', sub: '天翔弓聖の弓と短劍を持ち替える', kind: 'press' },

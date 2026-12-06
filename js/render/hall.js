@@ -11,6 +11,7 @@ import { becomeCreature } from '../game/creatures.js';
 import { CREATURES } from '../game/data.js';
 import { loadCharacterModel, createCharacterView } from './character-view.js';
 import { loadWeaponModels, createWeaponModel, createShieldModel } from './weapons.js';
+import { loadBallChain } from './ball-chain.js';
 import { buildRoom, DAIS, FIRE, TORCHES, BRAZIERS } from './hall-room.js';
 import { createHallFire } from './hall-fire.js';
 import { loadHallProps } from './hall-props.js';
@@ -252,13 +253,14 @@ export function createHall(app, config) {
     if (T) becomeCreature(f, loadout.creature);
     figure = f;
     const toolIds = (T?.look.tools || []).map((t) => t.id);
-    const [model] = await Promise.all([
+    const [model, , chain] = await Promise.all([
       T ? loadCharacterModel(app, T.look.model, 'creatures') : loadCharacterModel(app, char),
       loadWeaponModels(app, T ? toolIds : [f.primary, ...(f.sidearm ? [f.sidearm] : []), ...(f.shield ? ['shield'] : []), ...(f.left === 'miracle' ? ['talisman'] : [])]),
+      T?.look.chain ? loadBallChain(app) : null,   // 鎖童の足首の鎖と鉄球（2026-12-05）
     ]);
     if (my !== token) return;   // 読み込む間に別の人物が選ばれた
     view?.destroy();
-    view = T ? createCharacterView(app, f, null, { ...model, cape: null, size: T.size, tools: (T.look.tools || []).map((t) => ({ socket: t.socket, rot: t.rot, model: createWeaponModel(t.id) })) })
+    view = T ? createCharacterView(app, f, null, { ...model, cape: null, size: T.size, tools: (T.look.tools || []).map((t) => ({ socket: t.socket, rot: t.rot, model: createWeaponModel(t.id) })), chain: chain || null })
       : createCharacterView(app, f, null, model);
     view.update(0);
     view.root.reparent(root);

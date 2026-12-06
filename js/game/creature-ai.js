@@ -148,27 +148,26 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       if (m.chantCool <= 0 && combat.creatureChant(c, T.chant)) m.chantCool = T.chant.cool + T.chant.time;   // 間合いにいる：讀經
       return true;
     }
-    if (c.creature === 'thrall') {
-      const [lo, hi] = A.from;
-      if (m.cool <= 0 && m.seen && facing < 15 && d >= lo && d <= hi) {   // 跳びかかる（届く分だけ）
-        if (combat.creatureAttack(c, { ...A, lunge: Math.max(0, Math.min(A.lunge, d - 1.1)) })) m.cool = A.cool + A.windup + A.recovery;
-        return true;
-      }
-      if (m.cool <= 0 && d < lo) {   // 近い：その場で重りを振り回す（まわり全部）
-        if (combat.creatureAttack(c, { ...A, lunge: 0 })) m.cool = A.cool + A.windup + A.recovery;
-        return true;
-      }
-      return d < lo * 0.6 ? true : null;
-    }
-    // 技（moves）を持つもの（耕屍・斧屍）：寄って、届けば一撃目（二撃目は step が続ける）か強攻撃。エネルギーがあれば拘束攻撃。
-    //   無防備な相手には致命攻撃。強攻撃・拘束攻撃は、持っているものだけ（斧屍は持たない）
+    // 技（moves）を持つもの（耕屍・斧屍・鎖童）：寄って、届けば一撃目（二撃目は step が続ける）か強攻撃。エネルギーがあれば拘束攻撃（耕屍）・縛鎖（鎖童）。
+    //   鎖童は少し離れた所から跳躍で跳びかかる（leapFrom）。無防備な相手には致命攻撃。強攻撃・拘束攻撃は、持っているものだけ（斧屍は持たない）
     if (T.moves) {
       const AI = T.ai, M = T.moves;
       if (m.cool <= 0 && facing < 30 && t.helpless > 0 && combat.tryCritical(c)) { m.cool = AI.cool; return true; }
-      if (M.hook && AI.hookFrom) {
+      const gk = M.hook ? 'hook' : M.bind ? 'bind' : null, G = gk && M[gk];
+      if (G && AI.hookFrom) {
         const [h0, h1] = AI.hookFrom;
-        if (m.cool <= 0 && m.seen && (c.energy || 0) >= M.hook.energy && d >= h0 && d <= h1 && facing < 15 && !(t.helpless > 0)) {
-          if (combat.creatureMove(c, 'hook', d - M.hook.pull)) { m.cool = AI.cool + M.hook.time; return true; }
+        if (m.cool <= 0 && m.seen && (c.energy || 0) >= G.energy && d >= h0 && d <= h1 && facing < 15 && !(t.helpless > 0)) {
+          // 待ち時間は、縛った相手が無防備な間に終わるように（無防備の半ばまで）。終われば上の致命攻撃に移れる
+          if (combat.creatureMove(c, gk, d - G.pull)) { m.cool = Math.min(AI.cool + G.time, G.windup + G.helpless * 0.5); return true; }
+        }
+      }
+      if (M.heavy?.lunge && AI.leapFrom) {
+        const [l0, l1] = AI.leapFrom;
+        if (m.seen && d >= l0 && d <= l1) {
+          if (m.cool <= 0 && facing < 15) {   // 跳びかかる（届く分だけ。相手の手前 1.25 m で止まる）
+            if (combat.creatureMove(c, 'heavy', Math.max(0, d - 1.25))) { m.cool = AI.cool + M.heavy.time; return true; }
+          }
+          if (m.cool <= (AI.crouch || 0)) return true;   // もうすぐ跳べる：その間合いで身構えて待つ（寄りすぎない）
         }
       }
       if (d <= M.c1.reach * 0.9 + stepIn(M.c1)) {   // 一撃目は踏み込んでから当たるので、その分遠くから振り始める

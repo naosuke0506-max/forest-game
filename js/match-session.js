@@ -281,14 +281,14 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     ultBtn.style.setProperty('--c3', myEl.deep); ultBtn.style.setProperty('--uc', myEl.color);
   }
   let ultShown = '';
-  // 魔物を操作している（2026-12-05。教練の耕屍・誦屍。③ で 1 號藥）：必殺ボタンの所は氣力を使う技（耕屍＝拘束・誦屍＝呪詛）、
+  // 魔物を操作している（2026-12-05。教練の耕屍・誦屍・鎖童。③ で 1 號藥）：必殺ボタンの所は氣力を使う技（耕屍＝拘束・誦屍＝呪詛・鎖童＝縛鎖）、
   //   誦屍は操ボタンの所に「召喚」（氣力 1 つ）。どれも CREATURES の play.ult・play.ctrl。画面の下に氣力の棒
   const beast = me.creature ? CREATURES[me.creature] : null;
   const beastUlt = beast?.play?.ult && beast.moves?.[beast.play.ult] ? beast.play.ult : null;
   const beastCtrl = beast?.play?.ctrl && beast.moves?.[beast.play.ctrl] ? beast.play.ctrl : null;
-  // ボタンの色（技ごと）：拘束＝血の赤・呪詛＝闇の紫・召喚＝土と骨
+  // ボタンの色（技ごと）：拘束＝血の赤・呪詛＝闇の紫・召喚＝土と骨・縛鎖＝鉄の鎖
   const BEAST_COLORS = { hook: ['#c0405a', '#7a1830', '#2c0610', '#ff6a86'], curse: ['#8a4ad0', '#45187a', '#160626', '#c890ff'],
-    summon: ['#8a7a5a', '#4a3e26', '#1a140a', '#d8c08a'] };
+    summon: ['#8a7a5a', '#4a3e26', '#1a140a', '#d8c08a'], bind: ['#7d8794', '#3c434c', '#111519', '#cfdbe8'] };
   const paintBeast = (btn, key) => {
     const c = BEAST_COLORS[key] || BEAST_COLORS.hook;
     btn.classList.add('beast');
@@ -499,12 +499,13 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     else if (by === me) hud.addFeed(`${fighter.name}が出血した`);
   });
   combat.on('hookedDown', ({ fighter, by }) => {
+    const chain = by?.creature === 'thrall';   // 鎖童の縛鎖（2026-12-05）：鎖で足を縛られて引き倒される
     if (fighter === me) {
-      hud.centerMsg('拘束', '鍬で引き倒された（しばらく動けない）', 2);
+      hud.centerMsg(chain ? '縛鎖' : '拘束', chain ? '鎖で足を縛られ、引き倒された（しばらく動けない）' : '鍬で引き倒された（しばらく動けない）', 2);
       // 耕屍の方を向いて膝をつく（体の向きは試合の計算が決めた。操作の向きで上書きしないよう、操作の向きも合わせる）
       if (!isGuest && by) player.follow(player.position.x, player.position.y, player.position.z, Math.atan2(-(by.x - me.x), -(by.z - me.z)) * 180 / Math.PI);
     }
-    else if (by === me) hud.addFeed(`${fighter.name}を引き倒した（正面から攻擊ボタンで致命攻撃）`);
+    else if (by === me) hud.addFeed(`${fighter.name}${chain ? 'の足を鎖で縛って' : 'を'}引き倒した（正面から攻擊ボタンで致命攻撃）`);
   });
   combat.on('energyShort', ({ fighter }) => { if (fighter === me) hud.addFeed('氣力が足りない（時間で溜まる）'); });
   // 誦屍の技の知らせ（2026-12-05）：召喚・崩れる・呪詛・呪い
@@ -1052,6 +1053,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     /** 三人称のときは自分の体を見せ、手元の武器を隠す */
     /** 魔物を操作している間は三人称だけ（一人称の目の位置・手元が無い。main.js の applyWorld が見る） */
     get forceThird() { return !!me.creature; },
+    /** 三人称のカメラの大きさ：小さい魔物（鎖童 0.66 倍）を操作する時は、その大きさ（0.65 より小さくはしない）。英雄は 1 */
+    get cameraScale() { const s = me.creature ? CREATURES[me.creature]?.size ?? 1 : 1; return Math.max(0.65, Math.min(1, s)); },
     showMyBody(v) {
       thirdPerson = v || !!me.creature;
       v = thirdPerson;

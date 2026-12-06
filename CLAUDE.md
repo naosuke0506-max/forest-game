@@ -272,6 +272,11 @@
     呪い（`ELEMENTS.curse`。英雄だけ・100% で `curseDeath` → 即死）と衝撃波（`combat.js` の `waves`・`curseWave`・連鎖）。見た目は `js/render/curse-fx.js`（本のページは `view.tool(socket)`、闇の輝石は `view.mount(骨, 物)`）。
     **試合の計算の外（`creatures.js` など）で起きた出来事を子へ届けるときは `combat.notify(名前, 中身)`**。教練で氣力を速く溜めるのは `f.energyFast`。
     確かめは作業用の場所の `preachertest.mjs`（計算だけ 45 項目）と `prtut.js`（本物のページで教練「誦屍」を最後まで）。動きは `tools/characters/preacher_moves.py`
+  - **鎖童を操作できる**（2026-12-05。利用者の指示「基本的に四足歩行だが攻撃時などは二足歩行に一時的になることもある」。技の一覧は Claude の案を利用者が「この案で」。`docs/DESIGN.md` の「鎖童」）：
+    ふだんの動き（idle・walk・back・run・hit・stagger）は四つ足、技（th_c1・th_c2・th_leap・th_bind・th_crit）の間だけ立つ。動きは `tools/characters/thrall_moves.py`（前の 2 本足の動きは `*_up`・`th_lunge` の名前で残している）。
+    連擊（まわり全部）・跳躍（長押し）・縛鎖（必殺ボタン・氣力 1。`moves.bind`＝耕屍の拘束と同じ `grab`）・致命。走れるクリーチャーは `run` が 1 より大きい物だけ（`stance.js` の `canRun`）。
+    鉄球の引き方は技の動きごとに `ball-chain.js` の `DRIVES`（spin＝振り回す・path＝決めた所へ）。動きを作り直したら、`DRIVES` の秒も合わせる。AI の跳躍の前の身構えは `ai.crouch`。小さい魔物の三人称のカメラは体の大きさで縮める（`match-session.js` の `cameraScale` → `player.setThirdScale`）。
+    確かめは作業用の場所の `thralltest.mjs`（計算だけ 36 項目）と `thtut.js`（本物のページで教練「鎖童」を最後まで）
 - **歩きの動き**（2026-11-16。`js/render/character-view.js`）：脚の動きは進む向きで選ぶ（`legs`：歩き・走り・後ろ歩き・横歩き strafe_r/l）。
   斜めは腰から下をひねる（`twistLegs`）。楯を構える・弓を引く・横歩きの間は、上半身の層（背骨から上だけを上書き。`setUpper`）で、
   上半身と脚を別々に動かす。全身の動きを足すときは、歩きながらする物かどうかを考えて、上半身の層に入れるかを決める。

@@ -888,11 +888,32 @@ export const CREATURES = {
     ai: { cool: 1.2, summonAt: 18, curseFrom: [3, 9] },
     attack: { reach: 1.8, arc: 90, windup: 0.4, recovery: 0.5, damage: 9, power: 'l', cool: 1.4, push: 1.6, clip: 'pr_strike' } },
   // 鎖童：鎖で重りを付けられた奴隷の子の成れの果て（古代のぼろ）。小さく、背の高い草に隠れる。重りを引きずる音が遠くまで聞こえる（rattle m）。
-  // 歩くのは遅いが、近づくと跳びかかり（lunge m）、鎖の重りを振り回す（まわり全部に当たる）
-  // 歩き（うろつく・探す・帰る）は amble 倍に遅い（2026-12-04。模型の足の運びに合わせた）。重りの届く所（reach）は鎖と鉄球の模型の長さに合わせて 2.0 m
+  // 歩き（うろつく・探す・帰る）は amble 倍に遅い（2026-12-04）。重りの届く所（reach）は鎖と鉄球の模型の長さに合わせて 2.0 m
+  // 2026-12-05（利用者の指示「鎖童：基本的に四足歩行だが攻撃時などは二足歩行に一時的になることもある」）：ふだんは四つ足で這い（待機・歩き・走り・ひるみ）、
+  //   攻める時だけ立ち上がる。技は Claude の案を利用者が選んだ（「この案で」。docs/DESIGN.md「鎖童」）：連擊（立ってまわり、鉄球を振り回す。まわり全部）・
+  //   跳躍（長押し。前へ跳んで、着いてすぐ振り回す）・縛鎖（必殺ボタン・氣力 1 つ。駆け寄って鉄球を蹴り投げ、鎖で足を縛って引き倒す。楯では防げない・回避で避けられる）・
+  //   致命（鉄球を頭の上から叩きつける）。動きは tools/characters/thrall_moves.py。数は Claude の案。背刺は取れない（小さい）
   thrall: { name: '鎖童', era: '古代', kind: 'dead', hp: 45, armor: 1.1, weight: 'heavy', size: 0.66, speed: 0.7, run: 1.3, amble: 0.4, sight: 26, hear: 1.4, home: 6, give: 12, rattle: 16,
     look: { model: 'thrall', chain: true },
-    attack: { reach: 2.0, arc: 360, windup: 0.6, recovery: 0.9, damage: 18, power: 'h', guardPierce: 0.1, cool: 1.6, lunge: 3.2, from: [2.6, 6.5], clip: 'th_lunge' } },
+    energy: { max: 1, refill: 15 },   // 氣力：1 つだけ。溜まるのに refill 秒
+    play: { hp: 90, icon: 'ball', ult: 'bind', desc: '鎖で重りを付けられた奴隷の子の成れの果て。小さく、四つ足で這い回る。立ち上がって鉄球を振り回し、跳びかかる。氣力が満ちると鎖で足を縛る',
+      moves: [['連擊', '短く押す：立ち上がってまわり、鉄球を振り回す（まわり全部に当たる。2 回目は逆にまわって吹き飛ばす）'], ['跳躍', '長く押す：前へ 3 m 跳び、着いてすぐ振り回す'],
+        ['縛鎖', '必殺ボタン・氣力 1 つ：駆け寄って鉄球を蹴り投げ、鎖で足を縛って引き倒す（楯では防げない。回避で避けられる）'], ['致命', '無防備な相手へ、正面から（鉄球を頭の上から叩きつける）']] },
+    // 技。どれも立ち上がってから当たり、四つ足へ戻って終わる。c1・c2 はまわる途中（0.26〜0.66 秒）の真ん中で、まわり全部（arc 360）に当たる。
+    //   c1 の chain：まともに当たると、この秒の間ひるむ（二撃目がつながる）。c2 の blow：吹き飛ばして仰向けに倒す（m）。
+    //   heavy（跳躍）：lungeAt の間に lunge m 跳ぶ（前に人がいれば手前で止まる）。着いて 1 回まわって振り回す。
+    //   bind（縛鎖）：lungeAt の間に lunge m 四つ足で駆け寄り、立って鉄球を蹴り投げる。grab＝楯では防げない（回避はできる）。
+    //   当たると相手を pull m の所まで引き寄せて膝をつかせ（英雄の hooked_v の動き。耕屍の拘束と同じ）、helpless 秒無防備にする
+    moves: {
+      c1:    { clip: 'th_c1', windup: 0.45, time: 1.0, link: 0.62, next: 'c2', reach: 2.0, arc: 360, damage: 9, power: 'l', chain: 0.7 },
+      c2:    { clip: 'th_c2', windup: 0.45, time: 1.05, reach: 2.0, arc: 360, damage: 12, power: 'h', blow: 2.2 },
+      heavy: { clip: 'th_leap', windup: 1.23, time: 1.86, reach: 2.0, arc: 360, damage: 15, power: 'h', guardPierce: 0.1, lunge: 3.0, lungeAt: [0.40, 0.78] },
+      bind:  { clip: 'th_bind', windup: 0.92, time: 1.66, reach: 1.9, arc: 70, damage: 6, power: 'l', lunge: 2.2, lungeAt: [0.02, 0.44], grab: true, pull: 1.3, helpless: 2.0, energy: 1 },
+    },
+    crit: { clip: 'th_crit', victim: 'crit_v', gap: 1.15, hit: 0.95, vhit: 0.0, time: 1.8, base: 14, end: { r: 0, f: 0, yaw: 0 } },
+    // 考え（AI の鎖童）：leapFrom＝この間合いで前にいれば跳躍（待ち時間が crouch 秒より短くなったら、その間合いで身構えて待つ）・hookFrom＝氣力があればこの間合いで縛鎖・近いと連擊（heavyOdds の割合で、その場で跳躍）
+    ai: { cool: 1.4, heavyOdds: 0.1, guardOdds: 0.1, leapFrom: [2.6, 4.4], hookFrom: [2.4, 4.0] , crouch: 1.2 },
+    attack: { reach: 2.0, arc: 360, windup: 0.45, recovery: 0.55, damage: 9, power: 'l', cool: 1.4, clip: 'th_c1' } },
   // 斧屍：手斧を持った村人の成れの果て（今の作業着。2026-12-05。利用者の指示「耕屍以外にも斧屍も召喚できる」＝誦屍の召喚で、耕屍か斧屍が出る）。
   //   森には出ない（CREATURE_WAVES に無い。召喚だけ）。技・数は Claude の案（docs/DESIGN.md「クリーチャーとボス（案）」の「近くでは手斧で素早く 2 回叩く」）：
   //   耕屍より体力が少なく少し速い。手斧で素早く 2 回叩く（一撃目は短くひるませ、二撃目につながる）。正面から致命攻撃。背刺を取れる。

@@ -3,37 +3,37 @@
  "tris": 6000,
  "group": "creature",
  "clips": {
-  "idle": {
+  "idle_up": {
    "duration": 3.0,
    "loop": true,
    "speed": 0
   },
-  "walk": {
+  "walk_up": {
    "duration": 5.5,
    "loop": true,
-   "speed": 0.2735
+   "speed": 0
   },
-  "back": {
+  "back_up": {
    "duration": 5.5,
    "loop": true,
-   "speed": 0.2735
+   "speed": 0
   },
-  "run": {
+  "run_up": {
    "duration": 0.4667,
    "loop": true,
-   "speed": 2.2331
+   "speed": 0
   },
   "th_lunge": {
    "duration": 1.6333,
    "loop": false,
    "speed": 0
   },
-  "hit": {
+  "hit_up": {
    "duration": 0.4,
    "loop": false,
    "speed": 0
   },
-  "stagger": {
+  "stagger_up": {
    "duration": 1.2667,
    "loop": false,
    "speed": 0
@@ -55,6 +55,61 @@
   },
   "supine_up": {
    "duration": 1.4667,
+   "loop": false,
+   "speed": 0
+  },
+  "idle": {
+   "duration": 3.0,
+   "loop": true,
+   "speed": 0
+  },
+  "walk": {
+   "duration": 0.6667,
+   "loop": true,
+   "speed": 0.5436
+  },
+  "back": {
+   "duration": 0.6667,
+   "loop": true,
+   "speed": 0.5436
+  },
+  "run": {
+   "duration": 0.5667,
+   "loop": true,
+   "speed": 1.1454
+  },
+  "th_c1": {
+   "duration": 1.0,
+   "loop": false,
+   "speed": 0
+  },
+  "th_c2": {
+   "duration": 1.0667,
+   "loop": false,
+   "speed": 0
+  },
+  "th_leap": {
+   "duration": 1.8667,
+   "loop": false,
+   "speed": 0
+  },
+  "th_bind": {
+   "duration": 1.6667,
+   "loop": false,
+   "speed": 0
+  },
+  "th_crit": {
+   "duration": 1.8,
+   "loop": false,
+   "speed": 0
+  },
+  "hit": {
+   "duration": 0.4,
+   "loop": false,
+   "speed": 0
+  },
+  "stagger": {
+   "duration": 1.2667,
    "loop": false,
    "speed": 0
   }

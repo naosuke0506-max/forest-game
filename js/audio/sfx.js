@@ -350,6 +350,14 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
       noiseHit(d, { dur: 1.1, type: 'lowpass', freq: 900, freqEnd: 200, q: 0.7, attack: 0.05, gain: 0.35 });
       playSample(d, 'body_fall', { t: 0.1, rate: 1.25, gain: 0.45 });
     },
+    /** 鎖童の技（2026-12-05）：鎖が鳴る（立ってまわる・跳ぶ・鉄球を蹴り投げて巻き付ける）。秒は動きの中の時刻（data.js の CREATURES.thrall.moves） */
+    chainMove(f, key) {
+      const d = at(f, 1, { ref: 3, max: 30 });
+      if (!d) return;
+      const times = { c1: [0.26, 0.48], c2: [0.26, 0.48], heavy: [0.4, 1.04, 1.26], bind: [0.5, 0.76, 0.92, 1.3] }[key] || [];
+      times.forEach((t, i) => playSample(d, 'armor_chain', { t, rate: (0.62 + 0.08 * i) * jitter(0.1), gain: 0.65 }));
+      if (key === 'bind') noiseHit(muffled(d, 1800), { t: 0.92, dur: 0.25, type: 'bandpass', freq: 1400, q: 1.2, gain: 0.3 });   // 足に巻き付く
+    },
     hookedDown(f) {
       const d = at(f, 1);
       if (!d) return;
@@ -966,7 +974,10 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
   combat.on('slammed', ({ fighter }) => sfx.slammed(fighter));
   combat.on('energyShort', ({ fighter }) => { if (fighter === me) sfx.energyShort(fighter); });
   // 誦屍の技（2026-12-05）：呪詛の溜め・衝撃波・呪い・呪死・召喚・崩れる
-  combat.on('clawMove', ({ fighter, key }) => { if (key === 'curse') sfx.curseCharge(fighter, CREATURES[fighter.creature]?.moves?.curse?.windup ?? 1.35); });
+  combat.on('clawMove', ({ fighter, key }) => {
+    if (key === 'curse') sfx.curseCharge(fighter, CREATURES[fighter.creature]?.moves?.curse?.windup ?? 1.35);
+    if (fighter.creature === 'thrall') sfx.chainMove(fighter, key);   // 鎖童の鎖（2026-12-05）
+  });
   combat.on('curseWave', ({ from, fighter, chain }) => sfx.curseWave(from || fighter, chain));
   combat.on('curseHit', ({ fighter }) => sfx.curseHit(fighter));
   combat.on('cursed', ({ fighter }) => sfx.cursed(fighter));
