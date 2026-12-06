@@ -463,6 +463,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   const SHIELD_FP = { down: 24, out: 20 };
   let bowFp = 0;   // 一人称で弓を引いている割合（0〜1。なめらかに変える）
   const EYE_UP = -0.04, EYE_FWD = 0.1;                    // 頭の骨の付け根から目までの高さ・前（m。目の高さが今までの 1.65 m になるように）
+  const EYE_SIDE = 0.2;                                   // 首を横へ 45 度より向けた時に、目を見ている向きへ出す m（肩の鎧の外へ）
   function applyFirstPerson(dt) {
     if (!headBone) return;
     // 魔物（2026-12-06。利用者の指示「クリーチャーも一人称視点を」）：目の位置と上体の傾け方は CREATURES の look.fp
@@ -512,6 +513,13 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     invRoot.copy(root.getWorldTransform()).invert();
     invRoot.transformPoint(headBone.getPosition(), eyeTmp);
     eyeTmp.y += fp?.up ?? EYE_UP; eyeTmp.z -= fp?.fwd ?? EYE_FWD;
+    // 首を横へ向けている（攻撃の間に見回した。2026-12-06）：目を見ている向きへ少し出す。首の付け根のままだと、
+    //   横を見た時に目が肩の鎧の中に入り、鎧の内側が画面いっぱいに映った（本物のページで撮って見つけた）
+    const hy = fighter.headYaw || 0;
+    if (Math.abs(hy) > 1 && !fighter.cover && !fighter.hidden) {   // 壁裏隠れ・隠れ場所で覗く時は前のまま
+      const push = EYE_SIDE * Math.min(1, Math.abs(hy) / 45), hr = (hy * Math.PI) / 180;
+      eyeTmp.x -= Math.sin(hr) * push; eyeTmp.z -= Math.cos(hr) * push;
+    }
     // 押されて下がった分は体を戻して描いているので、目はその分だけ体の位置（カメラの位置）から見て前にある
     knockV.set(knock.x, 0, knock.z);
     invRoot.transformVector(knockV, knockV);
