@@ -13,6 +13,8 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 // 三人称のカメラ：頭の少し上を中心に、後ろへ THIRD_DIST、右へ THIRD_SIDE
 const THIRD_DIST = 3.4, THIRD_SIDE = 0.55, THIRD_PIVOT = 1.7;
+// 攻撃の後、体が見ている向きへ追いつく速さ（その場で回る速さ BODY_TURN.turn の何倍か。2026-12-06。Claude の案）
+const CATCH_UP = 2;
 // 小さい体（鎖童 0.66 倍）を操作する時は、高さ・距離・横へのずれを体の大きさに合わせて縮める（thirdScale。2026-12-05）
 
 export function createPlayer(app, config, terrain, obstacles, fogColor) {
@@ -40,6 +42,8 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
   let headYaw = 0;                      // 首の向き（体の向きからの左右。度。左が正）
   let look = yaw;                       // 見ている向き（左右。度。体の向き＋首の向き）。なぞった分だけ動く
   let twist = 0;                        // 致命攻撃などの動きの間、体（肩の線）が回った分（度）。目もそれに付いて回る（体と一緒に回る）
+  // 攻撃の後：攻撃の間に見回した分（首の向き headYaw）へ、体が追いつくように回っている（2026-12-06。api.holdYaw）
+  let catching = false;
   let coverHead = 0;                    // 壁裏隠れの首の向きの元（覗く向きへ 62 度。覗く向きが変わるとなめらかに振り向く）
   const turn = { target: null, keyHeld: false };   // 体が向かっている向き（PC の Z・C で回すとき）。keyHeld：Z・C を押している
   const qHead = new pc.Quat(), qPitch = new pc.Quat(), qEye = new pc.Quat();
@@ -157,9 +161,36 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
    * 左右の首は使わない（一人称の目は体の正面）。上下はなぞった分だけ（pitch）。PC の Z・C は、体が左・右へ 90 度回る（鎧の重さの速さで）
    */
   function updateLook(dt, input) {
+    const L = api.lockAim;
+    // 攻撃の間（2026-12-06。利用者の指示「全キャラ共通：攻撃中、画面スクロールしても体の向きは変わらず、入力した時の体の向きで攻撃をします」）：
+    //   体の向きは試合の計算の向き（攻撃を入れた時の向き。match-session.js が holdYaw に入れる）のまま。なぞった分は見る向き（カメラ）だけが回る
+    //   （首の向き headYaw。一人称は首の回る範囲まで、三人称はカメラが体のまわりをどこまでも回る）。捕捉している間は、カメラだけが相手を追う。
+    //   攻撃が終わると、体が見ている向きへ回って追いつく（下の catching）
+    if (api.holdYaw != null) {
+      const view0 = yaw + headYaw;
+      yaw = api.holdYaw;
+      let view = view0 - input.lookX;
+      if (L && Math.hypot(L.x - pos.x, L.z - pos.z) > 0.25) {
+        const want = (Math.atan2(-(L.x - pos.x), -(L.z - pos.z)) * 180) / Math.PI, rem = wrapDeg(want - view0);
+        view = view0 + Math.sign(rem) * Math.min(Math.abs(rem), (api.turnSpeed || BODY_TURN.turn.medium) * 2 * dt);
+      }
+      const lim = viewMode === 'first' ? BODY_TURN.neckYaw : 180;
+      headYaw = clamp(wrapDeg(view - yaw), -lim, lim);
+      turn.target = null; turn.keyHeld = !!input.turnX;
+      catching = Math.abs(headYaw) > 0.5;
+      look = yaw + headYaw;
+      return;
+    }
+    // 攻撃の後、体が見ている向きへ追いつく（鎧の重さの速さの CATCH_UP 倍。見ている向き＝カメラはそのまま）
+    const catchUp = () => {
+      if (!catching) { headYaw = 0; return; }
+      const sp = (api.turnSpeed || BODY_TURN.turn.medium) * (api.turnScale ?? 1) * CATCH_UP * dt;
+      const step = Math.sign(headYaw) * Math.min(Math.abs(headYaw), sp);
+      yaw += step; headYaw -= step;
+      if (Math.abs(headYaw) < 0.5) { yaw += headYaw; headYaw = 0; catching = false; }
+    };
     // 捕捉（ロックオン。match-session.js が lockAim に相手の胸の位置を入れる。2026-11-24）：スティックを動かさなくても、体が相手へ向く
     // （回る速さは鎧の重さ。turnSpeed）。左右になぞっても向きは変わらない（上下は首。update の pitch）
-    const L = api.lockAim;
     if (L) {
       const dx = L.x - pos.x, dz = L.z - pos.z;
       if (Math.hypot(dx, dz) > 0.25) {
@@ -168,8 +199,9 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
         yaw += Math.sign(rem) * Math.min(Math.abs(rem), sp);
       }
       turn.target = null; turn.keyHeld = !!input.turnX;
-      headYaw = 0;
-      look = yaw;
+      if (catching) { headYaw *= Math.max(0, 1 - dt * 8); if (Math.abs(headYaw) < 0.5) { headYaw = 0; catching = false; } }   // 攻撃の間に相手を追ったカメラを、体の向きへ戻す
+      else headYaw = 0;
+      look = yaw + headYaw;
       return;
     }
     const key = input.turnX || 0;
@@ -183,8 +215,8 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
       yaw += Math.sign(rem) * Math.min(Math.abs(rem), sp);
       if (Math.abs(wrapDeg(turn.target - yaw)) < 0.5) turn.target = null;
     }
-    headYaw = 0;
-    look = yaw;
+    catchUp();
+    look = yaw + headYaw;
   }
 
   function update(dt, input) {
@@ -244,7 +276,8 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
       const speed = fall.falling ? p.walkSpeed * FALL.air * Math.min(1, mag)
         : swimming ? api.swimSpeed * Math.min(1, mag / 0.75) * (api.speedScale ?? 1)
           : speedFor(Math.min(1, mag)) * (api.speedScale ?? 1) * wadeScale(waterDepth);
-      const rad = (yaw * Math.PI) / 180;
+      // 攻撃の後で体が見ている向きへ追いついている間は、見ている向き（画面の向き）で歩く
+      const rad = ((yaw + (catching ? headYaw : 0)) * Math.PI) / 180;
       // 前（-Z）と右（+X）を、その向きに合わせて回す
       const fx = -Math.sin(rad), fz = -Math.cos(rad);
       const rx = Math.cos(rad), rz = -Math.sin(rad);
@@ -398,6 +431,10 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
       if (hide) update(0, { moveX: 0, moveY: 0, lookX: 0, lookY: 0 });   // 隠れている間に切り替えた：目の位置を置き直す
       else placeCamera(0);
     },
+    /**
+     * 攻撃の間、体の向きをこの向き（度）に留める（match-session.js が毎フレーム入れる。null なら留めない）。なぞった分は見る向きだけが回る（updateLook）
+     */
+    holdYaw: null,
     /** 首の向き（体の向きからの左右。度。左が正） */
     get headYaw() { return headYaw; },
     /** その場で回る速さ（度/秒。鎧の重さ）と、その倍率（ひるんでいる間は遅い） */

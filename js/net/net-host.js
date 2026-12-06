@@ -116,10 +116,11 @@ export function createNetHost({ transport, fighters, match, combat, hiding = nul
       return r.last ? [{ ...r.last, stance: null }] : [];
     },
     /** 子の位置と姿（driven：試合の計算が体を動かしている間は、位置と向きは写さない） */
-    applyPose(r, driven) {
+    applyPose(r, driven, holdYaw = false) {
       const p = r.pose, f = r.f;
       if (!p) return;
-      if (!driven) { f.x = p[0]; f.y = p[1]; f.z = p[2]; f.yaw = p[3]; }
+      // holdYaw：攻撃の間は、体の向きは親の計算の向き（攻撃を入れた時の向き）のまま（2026-12-06。game/movement.js の holdsFacing）
+      if (!driven) { f.x = p[0]; f.y = p[1]; f.z = p[2]; if (!holdYaw) f.yaw = p[3]; }
       f.pitch = p[4]; f.headYaw = p[5]; f.moving = p[6];
       const fl = p[7] | 0;
       f.sprinting = !!(fl & POSE_FLAGS.sprinting);

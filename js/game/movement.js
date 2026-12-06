@@ -12,12 +12,20 @@ export const RUN_SPEED = 4.5;   // 歩きの 1.5 倍（利用者の指示 2026-1
 export const BODY_RADIUS = 0.35;
 
 /**
+ * 攻撃の間（2026-12-06。利用者の指示「全キャラ共通：攻撃中、画面スクロールしても体の向きは変わらず、入力した時の体の向きで攻撃をします」）：
+ *   体の向きを変えない。英雄の通常攻撃・溜め・技の戻り（recover）・楯の技・クリーチャーの技（claw）。弓を引く・奇跡・操・讀經は前のまま（狙える）。
+ *   プレイヤーは player/controller.js の holdYaw（カメラだけが回る）、bot とクリーチャーは moveFighter（向きの入力を使わない）
+ */
+export const ATTACK_KINDS = new Set(['attack', 'charge', 'charge2', 'recover', 'shield', 'claw']);
+export const holdsFacing = (f) => !!f.alive && ATTACK_KINDS.has(f.action?.kind);
+
+/**
  * @param {object} f 戦う人（createFighter の記録）
  * @param {{forward: number, strafe: number, run: boolean, yaw: number}} input
  * @param {{obstacles: object, areaRadius: number, groundAt?: Function, heightAt?: Function}} world  heightAt：地面の高さ（坂の速さに使う）
  */
 export function moveFighter(f, input, dt, world) {
-  f.yaw = input.yaw;
+  if (!holdsFacing(f)) f.yaw = input.yaw;   // 攻撃の間は向きを変えない
   const mag = Math.min(1, Math.hypot(input.forward, input.strafe));
   if (mag > 0) {
     // 防御中・攻撃中は遅い。川の中は遅く、深い所は泳ぐ（game/swim.js）

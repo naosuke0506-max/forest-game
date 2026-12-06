@@ -25,7 +25,7 @@ const BUSY_VICTIM = new Set(['critted', 'dragged', 'hideIn', 'hideOut']);
 /** 攻める側がこの行動の間は、始められない */
 const BUSY_ATTACKER = new Set(['critical', 'critted', 'dragged', 'downed', 'hideIn', 'hideOut', 'search', 'drag', 'ult', 'control', 'getup']);
 
-/** 背刺を取れる相手か：英雄はみな取れる。クリーチャーは CREATURES の backstab（耕屍・誦屍） */
+/** 背刺を取れる相手か：英雄はみな取れる。クリーチャーは CREATURES の backstab（耕屍・誦屍・斧屍・鎖童。2026-12-06 から鎖童も） */
 export const backstabbable = (t) => (t.creature ? !!t.backstab : true);
 
 /** 近接の武器（弓兵が弓を持っているときは、持ち替える短劍） */

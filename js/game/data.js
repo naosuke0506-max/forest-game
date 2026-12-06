@@ -818,7 +818,8 @@ export const MUTATIONS = {
  *   sight：目の届く距離（m。前の 120 度）、hear：耳の良さ（音が届く距離の倍率）、home：居場所のまわりを歩き回る広さ（m）、give：見失ってから諦めるまで（秒）
  *   attack：攻撃（reach・arc・windup・recovery・damage・power・guardPierce は武器と同じ。cool：次の攻撃まで（秒）・clip：模型の動きの名前）
  */
-// backstab：背後から背刺を取れるか（2026-12-05。耕屍は利用者の指示。誦屍は取れる・鎖童は小さく取れない、は Claude の案）
+// backstab：背後から背刺を取れるか（2026-12-05。耕屍は利用者の指示。2026-12-06 に利用者の指示「鎖童に対してバックスタブ、正面からの致命の一撃も可能。誦屍も同じく」で、
+//   鎖童も取れるようにした（前は Claude の案で「小さく取れない」）。正面からの致命の一撃は、どのクリーチャーも無防備な時に入れられる（game/critical.js）
 export const CREATURES = {
   // 耕屍：鍬を持った農民の成れの果て（今の作業着）。遅いが、鍬の振り下ろしが重い。楯で受けると鍬で楯を引っ掛けられ、スタミナを大きく削られる（drain）。
   // 2〜3 体で畑にいる（群れ group）
@@ -901,10 +902,10 @@ export const CREATURES = {
   // 2026-12-05（利用者の指示「鎖童：基本的に四足歩行だが攻撃時などは二足歩行に一時的になることもある」）：ふだんは四つ足で這い（待機・歩き・走り・ひるみ）、
   //   攻める時だけ立ち上がる。技は Claude の案を利用者が選んだ（「この案で」。docs/DESIGN.md「鎖童」）：連擊（立ってまわり、鉄球を振り回す。まわり全部）・
   //   跳躍（長押し。前へ跳んで、着いてすぐ振り回す）・縛鎖（必殺ボタン・氣力 1 つ。駆け寄って鉄球を蹴り投げ、鎖で足を縛って引き倒す。楯では防げない・回避で避けられる）・
-  //   致命（鉄球を頭の上から叩きつける）。動きは tools/characters/thrall_moves.py。数は Claude の案。背刺は取れない（小さい）
+  //   致命（鉄球を頭の上から叩きつける）。動きは tools/characters/thrall_moves.py。数は Claude の案。背刺は 2026-12-06 から取れる（利用者の指示）
   // 2026-12-06（利用者の指示）：連擊を 4 段（上から・上から叩きつけ・下から振り上げ・まわり全部）、強攻撃を擲球（深く溜めて大きく跳び、鉄球を投げつける）、
   //   走りながらの攻擊を騎頸（氣力 1。飛びかかって肩に乗り、頭を叩く）にした。前の跳躍（th_leap）と、まわる連擊（th_spin・th_spin_l）の動きは模型に残している
-  thrall: { name: '鎖童', era: '古代', kind: 'dead', hp: 45, armor: 1.1, weight: 'heavy', size: 0.66, speed: 0.7, run: 1.3, amble: 0.4, sight: 26, hear: 1.4, home: 6, give: 12, rattle: 16,
+  thrall: { name: '鎖童', era: '古代', kind: 'dead', backstab: true, hp: 45, armor: 1.1, weight: 'heavy', size: 0.66, speed: 0.7, run: 1.3, amble: 0.4, sight: 26, hear: 1.4, home: 6, give: 12, rattle: 16,
     look: { model: 'thrall', chain: true, fp: { aim: 0.25 }, frenzy: 'th_frenzy',   // fp：一人称（四つ足なので、見上げ・見下ろしで上体を少しだけ傾ける。render/character-view.js）
       eyes: [[0.0514, 0.1121, 0.0356], [-0.0180, 0.1121, -0.0338]] },
     energy: { max: 1, refill: 15 },   // 氣力：1 つだけ。溜まるのに refill 秒
