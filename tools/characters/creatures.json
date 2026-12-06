@@ -1,6 +1,6 @@
 {
   "_説明": "クリーチャーの模型をゲーム用に作る設定（tools/characters/build_creature.py。2026-12-04）。source は source_models/creatures/ の模型（利用者が Tripo・Meshy で作った物）。rig：骨の種類（tripo＝英雄と同じ骨、meshy＝Meshy の骨＝Mixamo の名前。英雄と同じ名前に直してから使う）。targetTris・textureSize：ゲーム用の三角形と質感の画像の大きさ。grip：指を握る手（R・L）と曲げる角度（度）。sockets：道具を付ける所（hand＝手の中・palm＝手のひらの上・ankle＝足首）",
-  "_動き": "clips：ゲームの動きの名前 → { from：動きの元（meshy＝耕屍の模型に入っていた Meshy の動き、hero:<名前>＝英雄の模型の動き、moves:<道具>＝Blender で手と足の位置から作った動き（tools/characters/farmer_moves.py＝2026-12-05 の耕屍の鍬の技・hatchet_moves.py＝斧屍の手斧の技・preacher_moves.py＝誦屍の本の技（連擊 3 段・召喚・呪詛・致命）。腰の前後左右の動きも残す。作る時に骨の姿を動かすので、clips の最後に並べる＝前からある動きが変わらないように））, clip：元の名前, trim：使う秒の範囲, warp：時刻の伸び縮み（[[元の秒, 出来上がりの秒], ...]。耕屍の強攻撃 fm_heavy は、Meshy の振り下ろしの振りかぶりを遅くし、頂で溜める）, reverse：逆に流す（後ろ歩き）, loop：繰り返す, still：その秒の姿で止めて息をする（待機。「feet」は両足が地面に着いてそろった姿）, legs：脚だけ別の動きの姿にする（{ clip, still }）, hold：最後の姿のまま震えながら留まる秒, hunch：背中を前へ丸める角度（度）, spin：腰をまわす（[始め, 終わり, 度]）, move：腰の横の動きを残す（倒れる）。腰の上下の動きはどれも残し、倒れる・起き上がる（prone_up）の外は、いちばん低い足を地面へそろえる（元の動きの体と脚の長さの違いで浮く・沈むのを直す）。prone_up は起き上がる（重で転んだ・背刺で生き残った。英雄と同じ名前）。2026-12-05：致命攻撃・背刺をされる動き（as_back_v・as_blunt_v・as_slide_v＝背刺。背刺を取れる耕屍・誦屍だけ。crit_v＝前からの致命の一撃）と、仰向けから起き上がる supine_up は、英雄（天啓聖者）の動きを移す（move で倒れる腰の動きを残す） }",
+  "_動き": "clips：ゲームの動きの名前 → { from：動きの元（meshy＝耕屍の模型に入っていた Meshy の動き、hero:<名前>＝英雄の模型の動き、moves:<道具>＝Blender で手と足の位置から作った動き（tools/characters/farmer_moves.py＝2026-12-05 の耕屍の鍬の技・hatchet_moves.py＝斧屍の手斧の技・preacher_moves.py＝誦屍の本の技（連擊 3 段・召喚・呪詛・致命）。腰の前後左右の動きも残す。作る時に骨の姿を動かすので、clips の最後に並べる＝前からある動きが変わらないように））, clip：元の名前, trim：使う秒の範囲, warp：時刻の伸び縮み（[[元の秒, 出来上がりの秒], ...]。耕屍の前の強攻撃 fm_heavy_meshy は、Meshy の振り下ろしの振りかぶりを遅くし、頂で溜める。2026-12-06 から強攻撃は farmer_moves.py の fm_heavy＝溜めながら一歩ずつ踏み込む）, reverse：逆に流す（後ろ歩き）, loop：繰り返す, still：その秒の姿で止めて息をする（待機。「feet」は両足が地面に着いてそろった姿）, legs：脚だけ別の動きの姿にする（{ clip, still }）, hold：最後の姿のまま震えながら留まる秒, hunch：背中を前へ丸める角度（度）, spin：腰をまわす（[始め, 終わり, 度]）, move：腰の横の動きを残す（倒れる）。腰の上下の動きはどれも残し、倒れる・起き上がる（prone_up）の外は、いちばん低い足を地面へそろえる（元の動きの体と脚の長さの違いで浮く・沈むのを直す）。prone_up は起き上がる（重で転んだ・背刺で生き残った。英雄と同じ名前）。2026-12-05：致命攻撃・背刺をされる動き（as_back_v・as_blunt_v・as_slide_v＝背刺。背刺を取れる耕屍・誦屍だけ。crit_v＝前からの致命の一撃）と、仰向けから起き上がる supine_up は、英雄（天啓聖者）の動きを移す（move で倒れる腰の動きを残す） }",
   "sources": {
     "meshy": "farmer.glb"
   },
@@ -17,7 +17,7 @@
         "walk":   { "from": "meshy", "clip": "Unsteady_Walk", "loop": true },
         "back":   { "from": "meshy", "clip": "Unsteady_Walk", "loop": true, "reverse": true },
         "fm_chop": { "from": "meshy", "clip": "Attack", "trim": [0.0, 1.8] },
-        "fm_heavy": { "from": "meshy", "clip": "Attack", "warp": [[0.0, 0.0], [0.6, 0.8], [0.93, 1.15], [1.1, 1.3], [1.8, 2.0]] },
+        "fm_heavy_meshy": { "from": "meshy", "clip": "Attack", "warp": [[0.0, 0.0], [0.6, 0.8], [0.93, 1.15], [1.1, 1.3], [1.8, 2.0]] },
         "hit":    { "from": "hero:cleric", "clip": "hit" },
         "stagger": { "from": "hero:cleric", "clip": "stagger" },
         "death":  { "from": "meshy", "clip": "Dead", "trim": [0.4, 3.0], "move": true },
@@ -29,9 +29,11 @@
         "supine_up":  { "from": "hero:cleric", "clip": "supine_up", "move": true },
         "fm_c1":   { "from": "moves:farmer_moves", "clip": "fm_c1" },
         "fm_c2":   { "from": "moves:farmer_moves", "clip": "fm_c2" },
+        "fm_heavy": { "from": "moves:farmer_moves", "clip": "fm_heavy" },
         "fm_hook": { "from": "moves:farmer_moves", "clip": "fm_hook" },
         "fm_crit": { "from": "moves:farmer_moves", "clip": "fm_crit" },
-        "fm_till": { "from": "moves:farmer_moves", "clip": "fm_till", "loop": true }
+        "fm_till": { "from": "moves:farmer_moves", "clip": "fm_till", "loop": true },
+        "fm_frenzy": { "from": "moves:farmer_moves", "clip": "fm_frenzy" }
       }
     },
     "preacher": {
@@ -62,7 +64,8 @@
         "pr_c3": { "from": "moves:preacher_moves", "clip": "pr_c3" },
         "pr_summon": { "from": "moves:preacher_moves", "clip": "pr_summon" },
         "pr_curse": { "from": "moves:preacher_moves", "clip": "pr_curse" },
-        "pr_crit": { "from": "moves:preacher_moves", "clip": "pr_crit" }
+        "pr_crit": { "from": "moves:preacher_moves", "clip": "pr_crit" },
+        "pr_frenzy": { "from": "moves:preacher_moves", "clip": "pr_frenzy" }
       }
     },
     "thrall": {
@@ -94,7 +97,8 @@
         "th_bind": { "from": "moves:thrall_moves", "clip": "th_bind" },
         "th_crit": { "from": "moves:thrall_moves", "clip": "th_crit" },
         "hit": { "from": "moves:thrall_moves", "clip": "th_hit" },
-        "stagger": { "from": "moves:thrall_moves", "clip": "th_stagger" }
+        "stagger": { "from": "moves:thrall_moves", "clip": "th_stagger" },
+        "th_frenzy": { "from": "moves:thrall_moves", "clip": "th_frenzy" }
       }
     },
     "hatchet": {
@@ -119,7 +123,8 @@
         "idle":   { "from": "moves:hatchet_moves", "clip": "ax_idle", "loop": true },
         "ax_c1":  { "from": "moves:hatchet_moves", "clip": "ax_c1" },
         "ax_c2":  { "from": "moves:hatchet_moves", "clip": "ax_c2" },
-        "ax_crit": { "from": "moves:hatchet_moves", "clip": "ax_crit" }
+        "ax_crit": { "from": "moves:hatchet_moves", "clip": "ax_crit" },
+        "ax_frenzy": { "from": "moves:hatchet_moves", "clip": "ax_frenzy" }
       }
     }
   }

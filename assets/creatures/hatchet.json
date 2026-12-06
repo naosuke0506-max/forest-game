@@ -77,6 +77,11 @@
    "duration": 1.8,
    "loop": false,
    "speed": 0
+  },
+  "ax_frenzy": {
+   "duration": 1.5,
+   "loop": false,
+   "speed": 0
   }
  }
 }

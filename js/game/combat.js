@@ -2,7 +2,7 @@
 // 人間も bot も、同じ形の入力 { attack: 押している, guard: 押している } で動かす。
 // PlayCanvas に依存しない（後でオンライン化するとき、サーバーにそのまま移せるように）
 import { updateDive } from './swim.js';
-import { WEAPONS, COMBAT, DODGE, HEAVY, TECH, SHIELD_SKILLS, SHIELD_MOVES, SHIELDS, DASH_ATTACKS, DASH, SWIM, MIRACLES, REVIVE_TIME, ELEMENTS, CRITICAL, HIDE_ACTS, GUARD_BREAK, ARMOR, STAMINA_USE, ULT_BURST, ULTIMATE, PIERCE_ARROW, ULT_SPECS, ENCHANT, CREATURES, REACT } from './data.js';
+import { WEAPONS, COMBAT, DODGE, HEAVY, TECH, SHIELD_SKILLS, SHIELD_MOVES, SHIELDS, DASH_ATTACKS, DASH, SWIM, MIRACLES, REVIVE_TIME, ELEMENTS, CRITICAL, HIDE_ACTS, GUARD_BREAK, ARMOR, STAMINA_USE, ULT_BURST, ULTIMATE, PIERCE_ARROW, ULT_SPECS, ENCHANT, CREATURES, CREATURE_RULES, REACT } from './data.js';
 import { selectedMiracle, selectMiracle, cycleMiracle, miracleReady, startCool, updateMiracles } from './miracles.js';
 import { canUlt, spendUlt, ultOf } from './ultimate.js';
 import { createUltMoves } from './ult-moves.js';
@@ -1188,6 +1188,22 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     emit('chant', { fighter: f });
     return true;
   }
+  /**
+   * 發狂（2026-12-06。利用者の指示「讀經をしたら、範囲内の屍は強制的に狂信モーションを行う。誦屍自身も発狂モーションをします」）：
+   * していることをやめて、CREATURES の look.frenzy の動きを CREATURE_RULES.frenzy 秒する（狂信なので、ひるまない）。
+   * 狂信になった屍は game/creatures.js が、読んだ誦屍は読み終えた時にここから呼ぶ。
+   * ひるんでいる・倒れている・無防備・致命攻撃をしている／されている・隠れている・讀經している間はしない（狂信にはなる）。始めたら true
+   */
+  function creatureFrenzy(f) {
+    const clip = CREATURES[f.creature]?.look?.frenzy, k = f.action?.kind;
+    if (!clip || !f.alive || f.hidden || f.stun > 0 || f.lying > 0 || f.helpless > 0 || f.pinned > 0 || f.paralyzed > 0) return false;
+    if (k && k !== 'claw') return false;
+    if (k === 'claw' && (f.action.move?.crit || f.action.move?.grab && f.action.hit)) return false;
+    f.action = { kind: 'frenzy', t: 0, time: CREATURE_RULES.frenzy, clip };
+    f.guarding = false;
+    emit('frenzy', { fighter: f });
+    return true;
+  }
 
   // ---- 誦屍の呪詛（2026-12-05。利用者の指示）：前へ闇の衝撃波。付いてくる屍に当たると、その屍からも衝撃波（連鎖） ----
   //   waves：{ cast（1 回の呪詛。owner・hit＝当たった人・chained＝衝撃波を出した屍）, x, y, z, yaw, half（度。180 はまわり全部）, range, speed, r（今の半径）, from（出した体） }
@@ -1700,7 +1716,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
             if (L > 0 && a.moved < L) {
               const [l0, l1] = M.lungeAt || [0, M.windup];
               if (a.t > l0) {
-                const u = Math.min(1, (a.t - l0) / (l1 - l0)), goal = L * (1 - (1 - u) * (1 - u)), step = goal - (a.moved || 0);
+                // 始めに速く終わりにゆっくり。lungeEase 'in' はだんだん速く（耕屍の拘束：構えてから加速して降りかかる。2026-12-06）
+                const u = Math.min(1, (a.t - l0) / (l1 - l0)), goal = L * (M.lungeEase === 'in' ? u * u : 1 - (1 - u) * (1 - u)), step = goal - (a.moved || 0);
                 a.moved = goal;
                 const rad = (f.yaw * Math.PI) / 180;
                 shove(f, -Math.sin(rad) * step, -Math.cos(rad) * step);
@@ -1716,7 +1733,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
             else if (a.t >= T) { if (M.next) { f._clawCombo = clock + CLAW_COMBO; f._clawNext = M.next; } f.action = null; }
           } else if (a.kind === 'chant') {
             // 誦屍の讀經：at 秒から読み終わるまで、まわりの仲間を狂信にする（game/creatures.js が毎フレーム見る）。time 秒で終わる
-            if (a.t >= a.time) { f.action = null; emit('chantEnd', { fighter: f }); }
+            if (a.t >= a.time) { f.action = null; emit('chantEnd', { fighter: f }); creatureFrenzy(f); }   // 読み終えたら、自分も發狂する
+          } else if (a.kind === 'frenzy') {
+            if (a.t >= a.time) f.action = null;
           } else if (a.kind === 'release' && a.t >= 0.25) {
             f.action = null;
           } else if (a.kind === 'ult') {
@@ -1819,6 +1838,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     tryCritical: (f) => tryCritical(f),
     /** 誦屍の讀經を始める（chant は data.js の CREATURES.preacher.chant）。始めたら true */
     creatureChant: (f, chant) => creatureChantStart(f, chant),
+    /** 發狂の動きを始める（誦屍の讀經で狂信になった屍。game/creatures.js）。始めたら true */
+    creatureFrenzy: (f) => creatureFrenzy(f),
     /** 誦屍の呪詛の衝撃波（広がっている間。見た目・試験用） */
     waves,
     /** 武器の情報（見た目や bot が使う） */

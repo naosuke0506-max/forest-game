@@ -5,6 +5,8 @@
 #     ax_c1：右肩の上へ振りかぶり、斜め上から前へ素早く叩き下ろす（当たりは 0.28 秒）
 #     ax_c2：一撃目の後、体を左へひねって溜め、手斧を左から右へ横に払う（当たりは 0.26 秒）
 #     ax_crit：致命攻撃（正面から。無防備な相手へ）：頭上へ振りかぶり、首元へ叩き込んで、倒れる相手へ押し込んで引き抜く（当たりは 0.86 秒）
+#     ax_frenzy：發狂（2026-12-06。利用者の指示「誦屍が讀經をしたら、範囲内の屍は強制的に狂信モーションを行う」）：かがんでから、
+#       背を反らして手斧を高く突き上げ、左手を広げて天を仰ぎ、震えながら叫ぶ（1.5 秒。game/data.js の CREATURE_RULES.frenzy）
 #   当たる時刻は game/data.js の CREATURES.hatchet.moves・crit と同じにする
 #
 #   手斧（assets/weapons/hand_axe.glb）：右手の持ち手の点（socket_R）から、親指の側へ柄の先（頭）、刃は拳の甲の向き。
@@ -113,6 +115,26 @@ def crit_keys(A, S):
     return keys
 
 
+def frenzy_keys(A, S):
+    """發狂（1.5 秒）：かがんで手斧を胸に引き寄せ（0.22 秒）、背を反らして手斧を高く突き上げ左手を広げ（0.42 秒）、震えて叫び（〜1.06 秒）、
+    前へうなだれて（1.24 秒）構えに戻る"""
+    curl = A.pose(S, 6, (0, 30, 0), (0.14, -0.16, 0.24), hd(10, 60), hip=(0.0, -0.17, 0.02), pitch=26, lw=(0.25, -0.50, 0.40), look=(0, 32))
+
+    def burst(j=0.0, k=0.0):
+        return A.pose(S, 0, (j * 120, -18 + k * 40, j * 260), (0.34 + j * 0.6, 0.42 - abs(j), 0.06), hd(15, 78), hip=(0.0, -0.04 - abs(k) * 0.4, -0.05),
+                      pitch=-6, pole=(1, 0.3, -0.4), lw=(-0.80 - j * 2, 0.40 + j, 0.12), lpole=(-1, 0.3, -0.2), look=(j * 200, -40 + k * 60),
+                      R_clav=22.0, L_clav=22.0)
+    keys = [(0.0, S, None), (0.22, curl, 'io'), (0.42, burst(), 'o')]
+    t = 0.42
+    for i in range(7):
+        t += 0.09
+        j = (0.03 if i % 2 else -0.03) * (1 - i / 9)
+        keys.append((round(t, 3), burst(j, 0.06 if i % 3 == 1 else 0.0), 'l'))
+    slump = A.pose(S, 8, (-4, 32, 0), (0.22, -0.40, 0.20), hd(10, 20), hip=(0.0, -0.17, 0.04), pitch=24, lw=(-0.15, -0.85, 0.20), look=(0, 30))
+    keys += [(1.24, slump, 'io'), (1.50, S, 'io')]
+    return keys
+
+
 def build(rig):
     """斧屍の手斧の技を作る。返り値：{ 名前: action }（build_creature.py が骨の姿として読み直し、指の握りなどを足す）"""
     A = Axe(rig)
@@ -127,5 +149,6 @@ def build(rig):
     make('ax_c1', k1)
     make('ax_c2', c2_keys(A, S, follow))
     make('ax_crit', crit_keys(A, S))
+    make('ax_frenzy', frenzy_keys(A, S))
     make('ax_idle', [(0.0, S, None), (1.5, P(S, hip=(0.0, -0.09, 0.0), chest=(-6, 14, 0)), 'io'), (3.0, S, 'io')], loop=True)
     return out

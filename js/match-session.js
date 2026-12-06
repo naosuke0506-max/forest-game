@@ -39,6 +39,7 @@ import { crestSvg } from './ui/crests.js';
 import { createMiracleFx } from './render/miracle-fx.js';
 import { createBloodMarks } from './render/blood.js';
 import { createCurseFx } from './render/curse-fx.js';
+import { createZealFx } from './render/zeal-fx.js';
 import { createArrowHoles } from './world/arrow-holes.js';
 import { LESSONS, createTutorBot, createTutorState } from './game/tutorial.js';
 import { createTutorPanel } from './ui/tutor-panel.js';
@@ -840,6 +841,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const blood = createBloodMarks(app, { combat, groundAt: groundAt || ((x, z) => terrain.heightAt(x, z)) });
   // 誦屍の呪詛・召喚の見た目（2026-12-05。render/curse-fx.js）：溜めの闇と捲れる頁・衝撃波・呪いの靄・闇の輝石・割れる地面
   const curseFx = createCurseFx(app, { combat, camera: player.camera, bodies: match.bodies, viewOf: (f) => views.get(f) || null, groundAt: groundAt || ((x, z) => terrain.heightAt(x, z)) });
+  // 狂信の見た目（2026-12-06。render/zeal-fx.js）：光る目と、体から立ちのぼる暗い赤の気
+  const zealFx = createZealFx(app, { bodies: match.bodies, viewOf: (f) => views.get(f) || null, camera: player.camera, fx: ultFx, me,
+    firstPerson: () => !thirdPerson && !ultShow.active && !critShow.active && !spectating });
   // 一人称でも自分の体（模型）を映す：手・腕・盾・脚が見える（頭は隠す。render/character-view.js）。
   // 模型が読めなかったとき（仮の人形）だけ、画面の手前に武器だけを出す（render/viewmodel.js）
   const fpBody = !!views.get(me).setFirstPerson;
@@ -1038,6 +1042,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     blood,
     /** 呪詛・召喚の見た目（確かめ用。render/curse-fx.js） */
     curseFx,
+    /** 狂信の目と闇の気（確かめ用。render/zeal-fx.js） */
+    zealFx,
     /** クリーチャーの出し入れ（確かめ用。誦屍の召喚。game/creatures.js） */
     get creatureDirector() { return creatureDirector; },
     me,
@@ -1051,13 +1057,10 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     },
     get begun() { return begun; },
     /** 三人称のときは自分の体を見せ、手元の武器を隠す */
-    /** 魔物を操作している間は三人称だけ（一人称の目の位置・手元が無い。main.js の applyWorld が見る） */
-    get forceThird() { return !!me.creature; },
     /** 三人称のカメラの大きさ：小さい魔物（鎖童 0.66 倍）を操作する時は、その大きさ（0.65 より小さくはしない）。英雄は 1 */
     get cameraScale() { const s = me.creature ? CREATURES[me.creature]?.size ?? 1 : 1; return Math.max(0.65, Math.min(1, s)); },
     showMyBody(v) {
-      thirdPerson = v || !!me.creature;
-      v = thirdPerson;
+      thirdPerson = v;   // 魔物も一人称にできる（2026-12-06。利用者の指示「クリーチャーも一人称視点を」）
       if (me.hidden) hideView.className = `hideview ${v ? 'third' : me.hidden.kind}`;   // 隠れている間に視點を替えた：覗く見た目も替える
       if (!begun) return;
       views.get(me).setVisible(v); viewModel.setVisible(!v);
@@ -1360,6 +1363,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       miracleFx.update(frozenTime ? 0 : dt);   // 時間が止まっている間は、光も炎も止まる
       blood.update(frozenTime ? 0 : dt);
       curseFx.update(frozenTime ? 0 : dt);
+      zealFx.update(frozenTime ? 0 : dt);
       if (tutor && tutor.update(dt, { insideHouse })) {
         tutorPanel.show(tutor.step);
         // 全部できた：少し見せてから、自動で大廳へ戻る（利用者の指示 2026-11-14）

@@ -288,7 +288,11 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
         const C = CREATURES[p.creature].chant;
         for (const c of kin) {
           if (Math.hypot(c.x - p.x, c.z - p.z) > C.radius) continue;
-          if (!(c.zeal > 0)) emit('zeal', { creature: c, by: p });
+          if (!(c.zeal > 0)) {
+            emit('zeal', { creature: c, by: p });
+            // 發狂（2026-12-06。利用者の指示）：狂信になった屍は、していることをやめて發狂の動きをする（読んでいる本人は読み終えた時。game/combat.js）
+            if (c !== p && c.action?.kind !== 'chant') combat?.creatureFrenzy(c);
+          }
           c.zeal = Math.max(c.zeal || 0, C.zeal);
         }
       }

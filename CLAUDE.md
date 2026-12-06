@@ -256,7 +256,7 @@
   - **耕屍を操作できる**（2026-12-05。「共通」の 2 回目。`docs/DESIGN.md` の「耕屍を操作できる」）：耕屍の技（連擊 c1→c2・強擊 heavy・拘束 hook・致命 fm_crit）は `data.js` の `CREATURES.farmer` の
     `moves`（動きは `tools/characters/farmer_moves.py`。fm_chop は使わなくなった）、ボタン → 技は `combat.js` の `creatureControl`、技の効き目は `creatureMove`・`clawEffects`、出血は `bleedBurst`（`ELEMENTS.bleed`）、
     氣力は `CREATURES` の `energy`（時間で溜まる）。英雄の記録を魔物に替えるのは `creatures.js` の `becomeCreature`（`loadout.creature` → `main.js` → `startPracticeMatch`）。
-    魔物の画面は `match-session.js` の `beast`（下の氣力の棒 `#energy`・拘束ボタン `showHook`・英雄のボタンを隠す・いつも三人称 `forceThird`・拘束の踏み込みを操作側へ写す `clawLunge`）、血の跡は `js/render/blood.js`（描画命令 1 つ）。
+    魔物の画面は `match-session.js` の `beast`（下の氣力の棒 `#energy`・拘束ボタン `showHook`・英雄のボタンを隠す・拘束の踏み込みを操作側へ写す `clawLunge`。2026-12-06 から一人称もできる＝目の位置と上体の傾けは `look.fp`）、血の跡は `js/render/blood.js`（描画命令 1 つ）。
     大廳の教練の「英雄」「魔物」の札は `lobby.js` の `renderSide`（魔物の時は `LESSONS` の `creature` の教練だけ。大廳に魔物の模型を立てるのは `hall.js` の `show`）。
     AI の耕屍は畑を耕す（`creature-ai.js` の tilling・fm_till）。**操作できる魔物を足すときは** `CREATURES` に `play`（必殺・操ボタンの技は `play.ult`・`play.ctrl`）・`moves`・`energy`、`creatureControl`、その魔物の教練、`icons.js` の絵、ボタンの色（`match-session.js` の `BEAST_COLORS`）を足す。
     確かめは作業用の場所の `farmertest.mjs`（計算だけ 60 項目）と `farmtut.js`（本物のページで教練「耕屍」を最後まで）。今はクリーチャー同士は当たらず、AI は操作する耕屍を狙わない（③ で決める）
@@ -271,7 +271,12 @@
     呼んだ屍は `c.master`（主の番号）・`mood: 'follow'` で付いてくる（`creature-ai.js` の follow。3 体まで・主が倒れると崩れる＝`creatures.js` の `crumble`）。召喚の入れ物は `addCreaturePool` の `summoners`（`slot: 'summon'`。種類は呼んだ時に決め、`syncCreatures` が見た目を作り直す）。
     呪い（`ELEMENTS.curse`。英雄だけ・100% で `curseDeath` → 即死）と衝撃波（`combat.js` の `waves`・`curseWave`・連鎖）。見た目は `js/render/curse-fx.js`（本のページは `view.tool(socket)`、闇の輝石は `view.mount(骨, 物)`）。
     **試合の計算の外（`creatures.js` など）で起きた出来事を子へ届けるときは `combat.notify(名前, 中身)`**。教練で氣力を速く溜めるのは `f.energyFast`。
-    確かめは作業用の場所の `preachertest.mjs`（計算だけ 45 項目）と `prtut.js`（本物のページで教練「誦屍」を最後まで）。動きは `tools/characters/preacher_moves.py`
+    確かめは作業用の場所の `preachertest.mjs`（計算だけ 53 項目）と `prtut.js`（本物のページで教練「誦屍」を最後まで）。動きは `tools/characters/preacher_moves.py`
+  - **一人称・耕屍と誦屍の直し・發狂**（2026-12-06。利用者の指示。`docs/DESIGN.md` の「クリーチャーの一人称・耕屍と誦屍の直し」）：魔物も一人称にできる（目の位置・上体の傾けは `CREATURES` の `look.fp`）。
+    耕屍の強擊（溜めながら 2 歩）・拘束（構えて前傾・だんだん速く＝`lungeEase: 'in'`）・致命（肩を耕すように刺して抜く。受ける側は slam_v）は `farmer_moves.py`。誦屍は走りも歩きの動き（`look.walkRun`）。
+    讀經で狂信になった屍は發狂の動き（`combat.js` の `creatureFrenzy`・`action.kind 'frenzy'`・秒は `CREATURE_RULES.frenzy`・動きは `look.frenzy`＝各 `*_moves.py` の `frenzy_keys`）、読み終えた誦屍も發狂。
+    狂信の目と闇の気は `js/render/zeal-fx.js`（目の位置は `look.eyes`＝頭の骨から見た m。模型を作り直したら作業用の場所の `eyelocal.mjs` で測り直す）。**クリーチャーを足すときは** `look.frenzy`・`look.eyes` も書く。
+    `clipsheet.py` の `STEPS` は前が −Y（Tripo の模型の前）で、4 つ目に `in` を書くとだんだん速く運ぶ。確かめは作業用の場所の `fpshot.js`（CR）・`zealshot.js`（TOD）
   - **鎖童を操作できる**（2026-12-05。利用者の指示「基本的に四足歩行だが攻撃時などは二足歩行に一時的になることもある」。技の一覧は Claude の案を利用者が「この案で」。`docs/DESIGN.md` の「鎖童」）：
     ふだんの動き（idle・walk・back・run・hit・stagger）は四つ足、技（th_c1・th_c2・th_leap・th_bind・th_crit）の間だけ立つ。動きは `tools/characters/thrall_moves.py`（前の 2 本足の動きは `*_up`・`th_lunge` の名前で残している）。
     連擊（まわり全部）・跳躍（長押し）・縛鎖（必殺ボタン・氣力 1。`moves.bind`＝耕屍の拘束と同じ `grab`）・致命。走れるクリーチャーは `run` が 1 より大きい物だけ（`stance.js` の `canRun`）。

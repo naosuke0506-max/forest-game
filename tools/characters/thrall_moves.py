@@ -7,6 +7,8 @@
 #     th_crawl_back：四つ足で後ろへ歩く（th_crawl の足の運びを逆に）
 #     th_hit・th_stagger：四つ足のままひるむ・よろめく
 #   攻める時だけ立ち上がる（連擊 th_c1・th_c2＝1 回まわって鉄球を振り回す・跳躍 th_leap・縛鎖 th_bind・致命 th_crit）。
+#   th_frenzy：發狂（2026-12-06。利用者の指示「誦屍が讀經をしたら、範囲内の屍は強制的に狂信モーションを行う」）：四つ足で縮こまってから、
+#     後ろ足で立ち上がって背を反らし、両腕を振り上げて天を仰ぎ、震えて叫んで四つ足へ戻る（1.5 秒。game/data.js の CREATURE_RULES.frenzy）
 #   技の名前と数は Claude の案を利用者が選んだ（docs/DESIGN.md「鎖童」）。当たる時刻は js/game/data.js の CREATURES.thrall.moves と同じにする
 #   鎖童の腕は脚の半分ほどの長さしかないので、腰を肩より高く上げた前かがみの這い方になる（熊の這い方）
 #
@@ -252,6 +254,29 @@ def crit_keys(Q):
             (1.80, quad(Q), 'io')]
 
 
+def frenzy_keys(Q):
+    """發狂（1.5 秒）：四つ足で縮こまり（0.22 秒）、立ち上がって背を反らし両腕を振り上げ（0.46 秒）、震えて叫び（〜1.08 秒）、
+    前へかがんで（1.26 秒）四つ足へ戻る"""
+    Q0 = quad(Q)
+    B = base(Q)
+    coil = with_hands(Q, P(B, hip=(0.0, B['hip'][1] - 0.08, B['hip'][2] - 0.06), hip_rot=(0, 74, 0), chest=(0, 38, 0), look=(0, -20)))
+
+    def rear(j=0.0, k=0.0):
+        return stand(Q, yaw=j * 100, hip=(0.0, -0.10 - abs(k) * 0.4, -0.04), pitch=-4, chest=(j * 120, -14 + k * 40, j * 260), look=(j * 200, -36 + k * 60),
+                     R=(0.62 + j, 0.36, 0.10), L=(-0.62 - j, 0.36, 0.10), rpole=(0.6, -0.2, -0.6), lpole=(-0.6, -0.2, -0.6),
+                     lf=(-0.16, -0.04, -10, 0, 0, 0), rf=(0.16, 0.02, 10, 0, 0, 0))
+    keys = [(0.0, Q0, None), (0.22, coil, 'io'), (0.46, rear(), 'o')]
+    t = 0.46
+    for i in range(7):
+        t += 0.09
+        j = (0.03 if i % 2 else -0.03) * (1 - i / 9)
+        keys.append((round(t, 3), rear(j, 0.06 if i % 3 == 1 else 0.0), 'l'))
+    bow = stand(Q, hip=(0.0, -0.24, 0.02), pitch=40, chest=(0, 24, 0), look=(0, 10), R=(0.30, -0.70, 0.35), L=(-0.30, -0.70, 0.35),
+                lf=(-0.16, -0.06, -10, 0, 0, 0), rf=(0.16, 0.02, 10, 10, 0, 0))
+    keys += [(1.26, bow, 'io'), (1.50, Q0, 'io')]
+    return keys
+
+
 def hit_keys(Q, big=False):
     """ひるむ（四つ足のまま）：打たれて、手を浮かせながら腰を後ろへ引き、頭をのけぞらせる。big＝強くよろめく（横へよろけて、片手を着き直す）"""
     Q0 = quad(Q)
@@ -302,4 +327,5 @@ def build(rig):
     make_keys('th_crit', crit_keys(Q))
     make_keys('th_hit', hit_keys(Q))
     make_keys('th_stagger', hit_keys(Q, big=True))
+    make_keys('th_frenzy', frenzy_keys(Q))
     return out

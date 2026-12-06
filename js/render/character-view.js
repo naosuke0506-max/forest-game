@@ -389,6 +389,8 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   const pelvisBone = body.findByName('Pelvis');
   const qTw = new pc.Quat(), qTwB = new pc.Quat();
   const DEG = 180 / Math.PI;
+  // 速くても歩きの動きのまま（2026-12-06。利用者の指示「誦屍の歩きモーションをそのまま走りでも使ってください」。data.js の look.walkRun）
+  const walkRun = () => !!(fighter.creature && CREATURES[fighter.creature]?.look?.walkRun);
   const legs = (sc, canRun = true) => {
     const ang = Math.atan2(side, fwd) * DEG;                    // 進む向き（前から右へ 度）
     const a = Math.abs(ang);
@@ -401,8 +403,8 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       let upperOf = null;
       if (canRun && hasSprint && (fighter.sprinting || vel > (gait === 'sprint' ? 5.6 : 6.3))) { name = 'sprint'; gait = 'sprint'; upperOf = 'run'; }
       else if (canRun && hasJog && vel > (gait === 'jog' || gait === 'sprint' ? 3.4 : 3.8)) { name = 'jog'; gait = 'jog'; upperOf = 'run'; }
-      else if (canRun && vel > RUN_FROM && has(loco('run'))) { name = loco('run'); gait = 'run'; }   // 走りの無い模型（耕屍）は、歩きを速く流す
-      else { name = loco('walk'); gait = 'walk'; }
+      else if (canRun && vel > RUN_FROM && has(loco('run')) && !walkRun()) { name = loco('run'); gait = 'run'; }   // 走りの無い模型（耕屍）は、歩きを速く流す
+      else { name = loco('walk'); gait = 'walk'; if (walkRun()) max = 6; }   // 誦屍（look.walkRun）：速くても歩きの動きを速く流す（足が滑らないよう、流す速さの上限を上げる）
       twist = ang; legsNow = 'walk';
       // 両手で持つ武器（戰鎚・長柄鎚）：走り・全速力の脚に、その武器の走りの上半身（両手で持つ腕）を重ねる
       if (upperOf && loco(upperOf) !== upperOf) setUpper(loco(upperOf));
@@ -462,8 +464,11 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   const EYE_UP = -0.04, EYE_FWD = 0.1;                    // 頭の骨の付け根から目までの高さ・前（m。目の高さが今までの 1.65 m になるように）
   function applyFirstPerson(dt) {
     if (!headBone) return;
+    // 魔物（2026-12-06。利用者の指示「クリーチャーも一人称視点を」）：目の位置と上体の傾け方は CREATURES の look.fp
+    //   （四つ足の鎖童は上体を傾けると前足が地面から浮くので、少しだけ）。無ければ英雄と同じ
+    const fp = fighter.creature ? CREATURES[fighter.creature]?.look?.fp : null;
     // 上体を傾ける：背骨 2 本に分けて、体の右を軸に回す（上を向くと反り、下を向くとかがむ）。回避の間は傾けない
-    const k = fighter.action?.kind === 'dodge' ? 0 : AIM[fighter.stance] ?? AIM.stand;
+    const k = (fighter.action?.kind === 'dodge' ? 0 : AIM[fighter.stance] ?? AIM.stand) * (fp?.aim ?? 1);
     const aim = Math.max(-60, Math.min(60, fighter.pitch || 0)) * k;
     if (Math.abs(aim) > 0.1 && spine.length) {
       qAim.setFromAxisAngle(root.right, aim / spine.length);
@@ -505,7 +510,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     if (eyeHold) { eyeHold = false; return; }
     invRoot.copy(root.getWorldTransform()).invert();
     invRoot.transformPoint(headBone.getPosition(), eyeTmp);
-    eyeTmp.y += EYE_UP; eyeTmp.z -= EYE_FWD;
+    eyeTmp.y += fp?.up ?? EYE_UP; eyeTmp.z -= fp?.fwd ?? EYE_FWD;
     // 押されて下がった分は体を戻して描いているので、目はその分だけ体の位置（カメラの位置）から見て前にある
     knockV.set(knock.x, 0, knock.z);
     invRoot.transformVector(knockV, knockV);
@@ -977,6 +982,9 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
           if (has(M.clip)) restart(M.clip, M.time ? 1 : clip(M.clip).duration / (M.windup + M.recovery));
         } else if (a.kind === 'chant') {
           // 誦屍の讀經：読み終わるまでの長さに合わせて流す
+          if (has(a.clip)) restart(a.clip, clip(a.clip).duration / a.time);
+        } else if (a.kind === 'frenzy') {
+          // 發狂（誦屍の讀經で狂信になった屍・読み終えた誦屍。2026-12-06）：動きの長さに合わせて流す
           if (has(a.clip)) restart(a.clip, clip(a.clip).duration / a.time);
         } else if (a.kind === 'attack' && a.tech) {
           // 技（片手劍・長劍・鎚矛・戰鎚・長柄鎚・短劍）：動きを作った速さのまま流す（data.js の TECHNIQUES の time が動きの長さ）
