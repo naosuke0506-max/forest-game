@@ -25,6 +25,7 @@ import { ICONS, weaponIconOf } from './ui/icons.js';
 import { createSenses } from './game/senses.js';
 import { stanceButton, stanceSpeed, canRun, stanceShape, resetStance } from './game/stance.js';
 import { swimSpeed, toggleDive } from './game/swim.js';
+import { holdsFacing } from './game/movement.js';
 import { STANCES, BODY_TURN } from './game/data.js';
 import { ultOf, elementOf, ultLeft } from './game/ultimate.js';
 import { hasControl, controlCool, controlCd } from './game/controls.js';
@@ -1206,7 +1207,10 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       // マルチの子：回避・必殺技・押されて下がる間などは、親の計算の位置に合わせる（下で、その位置をプレイヤーの操作へ戻す）
       const netDriven = isGuest && me.alive && combatDriven(me) && netGuest.target(me);
       if (netDriven) { const T = netDriven; me.x = T.x; me.y = T.y; me.z = T.z; me.yaw = T.yaw; me.pitch = player.pitch; me.headYaw = player.headYaw; }
-      else if (me.alive && !me.hidden && !me.cover && !scripted) { me.x = player.position.x; me.z = player.position.z; me.y = player.position.y; me.yaw = player.yaw; me.pitch = player.pitch; me.headYaw = player.headYaw; }
+      else if (me.alive && !me.hidden && !me.cover && !scripted) {
+        me.x = player.position.x; me.z = player.position.z; me.y = player.position.y; me.pitch = player.pitch; me.headYaw = player.headYaw;
+        if (!holdsFacing(me)) me.yaw = player.yaw;   // 攻撃の間は、体の向きは試合の計算の向き（攻撃を入れた時の向き）のまま（2026-12-06。下の holdYaw）
+      }
       // 川（game/swim.js）：足もとの水の深さ・泳いでいるか。泳ぐ速さはキャラの速さとスタミナで決まる
       if (!me.alive && player.ladder) { player.leaveLadder(); me.ladder = null; }   // 梯子に掴まったまま倒れたら、手を離す
       // 下から梯子を上って、閉じた石板に頭が届いた：押し開ける（重い石の音）
@@ -1307,7 +1311,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       // マルチの親：子の体（子の iPad が送った位置と姿・ボタン。net/net-host.js）。押した記録は 1 つずつ、自分の人と同じ計算に通す
       for (const r of netHost?.remotes || []) {
         const f = r.f;
-        netHost.applyPose(r, combatDriven(f) || !f.alive || !!f.hidden || !!f.cover);
+        netHost.applyPose(r, combatDriven(f) || !f.alive || !!f.hidden || !!f.cover, holdsFacing(f));
         if (f.waterDepth > 0.35 && f.stance && f.stance !== 'stand') resetStance(f);
         for (const fr of netHost.take(r)) {
           const doorP = fr.door && !r.held.door;
@@ -1342,6 +1346,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         for (const f of fighters) if (f !== me) views.get(f).update(dt, f.moving || 0);
       }
       if (!frozenTime && !isGuest && !hold) combat.update(dt);
+      // 攻撃の間（2026-12-06。利用者の指示「全キャラ共通」）：次のフレームのプレイヤーの操作で、体の向きを試合の計算の向きに留める（なぞるとカメラだけが回る。player/controller.js）。
+      //   攻撃を入れたフレームの向き（クリーチャーの踏み込みは、前の相手へ向けた向き）を、その攻撃が終わるまで使う
+      player.holdYaw = holdsFacing(me) && !me.hidden && !spectating ? me.yaw : null;
       if (!frozenTime && !isGuest && !hold) senses.update(dt);
       if (!frozenTime) sfx.update(dt, match.bodies);   // 時間が止まっている間は、見聞きも息遣いも止まる（クリーチャーの足音・鎖・讀經も）
       viewModel.paused = frozenTime;

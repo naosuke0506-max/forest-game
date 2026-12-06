@@ -288,6 +288,9 @@
     乗られている人の bot・案山子は向きを変えない（`bot.js`・`tutorial.js` の `riddenBy`）。
     確かめは作業用の場所の `thralltest2.mjs`（計算だけ 58 項目）と `thtut2.js`（本物のページで教練「鎖童」を最後まで。撮る）・`rideshot.js`／`ridefp.js`（騎頸を三人称・一人称で撮る）。
     試験で `player.setPose`（観戦用）を使うとカメラが三人称になるので、一人称で撮る時は `player.setViewMode('first')` で戻す
+- **攻撃中の向き**（2026-12-06。利用者の指示「全キャラ共通：攻撃中、画面スクロールしても体の向きは変わらず入力した時の体の向きで攻撃」）：攻撃の行動は `movement.js` の `ATTACK_KINDS`、
+  その間は `holdsFacing(f)` が true で、`moveFighter` は向きを写さない（bot・AI も同じ）。自分の画面はカメラだけ回る（`controller.js` の `holdYaw`。終わったら `CATCH_UP` で体が追いつく）。
+  **攻撃の行動の種類を足したら `ATTACK_KINDS` にも足す**。鎖童も背刺を取れる（同じ日。される動きは `creatures.json` の as_*_v）。確かめは作業用の場所の `r165test.mjs`・`bk165.js`
 - **歩きの動き**（2026-11-16。`js/render/character-view.js`）：脚の動きは進む向きで選ぶ（`legs`：歩き・走り・後ろ歩き・横歩き strafe_r/l）。
   斜めは腰から下をひねる（`twistLegs`）。楯を構える・弓を引く・横歩きの間は、上半身の層（背骨から上だけを上書き。`setUpper`）で、
   上半身と脚を別々に動かす。全身の動きを足すときは、歩きながらする物かどうかを考えて、上半身の層に入れるかを決める。

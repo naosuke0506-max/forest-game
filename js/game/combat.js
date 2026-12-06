@@ -947,7 +947,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         f.yaw = spot.yaw - L.yaw;
       }
     }
-    const k = fwd + (rise === 'supine' ? CRITICAL.supineHip : 0), yr = f.yaw * DEG;
+    // 小さい体（鎖童。size）は、腰の動いた分も小さい（2026-12-06。鎖童も背刺を受けるようになった）
+    const k = (fwd + (rise === 'supine' ? CRITICAL.supineHip : 0)) * (f.size || 1), yr = f.yaw * DEG;
     mx += -Math.sin(yr) * k; mz += -Math.cos(yr) * k;
     if (mx || mz) shove(f, mx, mz);
     f.snapPose = true;
