@@ -1013,6 +1013,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   });
 
   // ---- 耕屍の技（2026-12-05。利用者の指示「共通」の 2 回目。数は data.js の CREATURES.farmer.moves） ----
+  const RIDE_GRACE = 0.2;   // 鎖童の騎頸：走りをやめてから、この秒の間に押しても「走りながら」と見る
   const CLAW_COMBO = 0.35;   // 一撃目が終わってから、この秒の間に押せば二撃目
   /**
    * 技が当たった後の効き目（r は damage の結果）：出血を溜める（楯で受けたら半分）。まともに当たれば（楯・スーパーアーマーでなく）、
@@ -1241,7 +1242,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     if (k.ctrlPressed && P.ctrl) { creatureMove(f, P.ctrl); return; }  // 操ボタン：召喚（誦屍）
     if (k.pressed && (!f.action || (f.action.kind === 'claw' && f.action.hit)) && tryCritical(f)) return;
     if (padHeavy && !f.action) { hold(); return; }
-    if (k.pressed) f._press = { at: clock, used: false, run: f.gait === 'run' && !f.action };   // run：走りながら押した（鎖童の騎頸）
+    // run：走りながら押した（鎖童の騎頸）。走りをやめたのと同じ時に押しても騎頸になるよう、走っていた時刻から RIDE_GRACE 秒まで見る
+    if (f.gait === 'run') f._ranAt = clock;
+    if (k.pressed) f._press = { at: clock, used: false, run: !f.action && clock - (f._ranAt ?? -9) <= RIDE_GRACE };
     const p = f._press;
     if (k.held && p && !p.used && clock - p.at >= TECH.hold && !f.action) { p.used = true; hold(); }
     if (k.released) {
