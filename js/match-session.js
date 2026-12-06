@@ -858,11 +858,13 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const heat = createHeatVision(player.camera);
   const dust = createUltDust(app, player.camera);  // 砂煙（必殺技の地の属性）
   combat.on('dust', (e) => dust.burst(e));
-  // 叢鬼が潜る・飛び出す時は、同じ砂煙で土を舞わせる（2026-12-06。飛び出す時は体と一緒にすぐ舞い上がる）。遠い所は立てない
+  // 叢鬼が潜る・飛び出す時は、同じ砂煙で土を舞わせる（2026-12-06。飛び出す時は体と一緒にすぐ舞い上がる）。遠い所は立てない。
+  //   必殺技の砂煙の色・広さのままだと、明るい昼に白い霧のように見えたので、濃い茶色で狭く・少なく
+  const SOIL = [0.34, 0.25, 0.15];
   const soilPuff = (f, lift) => {
     const c = player.camera.getPosition();
     if (Math.hypot(f.x - c.x, f.z - c.z) > 45) return;
-    dust.burst({ x: f.x, y: f.y ?? terrain.heightAt(f.x, f.z), z: f.z, lift });
+    dust.burst({ x: f.x, y: f.y ?? terrain.heightAt(f.x, f.z), z: f.z, lift, tint: SOIL, spread: 0.45, count: 20 });
   };
   combat.on('burrow', ({ fighter }) => soilPuff(fighter, 0.35));
   combat.on('emerge', ({ fighter }) => soilPuff(fighter, 0.12));
