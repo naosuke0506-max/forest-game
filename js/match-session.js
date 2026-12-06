@@ -510,9 +510,21 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   });
   combat.on('energyShort', ({ fighter }) => { if (fighter === me) hud.addFeed('氣力が足りない（時間で溜まる）'); });
   // 鎖童の騎頸（2026-12-06）：肩に乗られた・乗った
+  // 一人称で自分が乗った時は、下にある相手の頭（鉄球を叩きつける所）が見えるよう、視線を RIDE_LOOK 度まで下げ、跳び降りる時に元の高さへ戻す
+  //  （前を見たままだと、高い所から景色が見えるだけで、叩いている所が画面に入らなかった。乗っている間も自分で見上げられる）
+  const RIDE_LOOK = -45;
+  let rideLookFrom = null;
   combat.on('rideOn', ({ fighter, target }) => {
     if (target === me) hud.centerMsg('騎頸', '鎖童に肩へ乗られた（頭を叩かれている間は動けない）', 2);
-    else if (fighter === me) hud.addFeed(`${target.name}の肩に乗った`);
+    else if (fighter === me) {
+      hud.addFeed(`${target.name}の肩に乗った`);
+      if (player.viewMode !== 'third') { rideLookFrom = player.pitch; player.setLook(me.yaw, Math.min(player.pitch, RIDE_LOOK)); }
+    }
+  });
+  combat.on('rideOff', ({ fighter }) => {
+    if (fighter !== me || rideLookFrom === null) return;
+    if (player.viewMode !== 'third') player.setLook(player.yaw, rideLookFrom);
+    rideLookFrom = null;
   });
   // 誦屍の技の知らせ（2026-12-05）：召喚・崩れる・呪詛・呪い
   combat.on('summoned', ({ creature, by }) => { if (by === me) hud.addFeed(`${CREATURES[creature.creature].name}が地面から這い出た（付いてくる）`); });
