@@ -39,6 +39,7 @@ import { crestSvg } from './ui/crests.js';
 import { createMiracleFx } from './render/miracle-fx.js';
 import { createBloodMarks } from './render/blood.js';
 import { createCurseFx } from './render/curse-fx.js';
+import { createZealFx } from './render/zeal-fx.js';
 import { createArrowHoles } from './world/arrow-holes.js';
 import { LESSONS, createTutorBot, createTutorState } from './game/tutorial.js';
 import { createTutorPanel } from './ui/tutor-panel.js';
@@ -508,6 +509,17 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     else if (by === me) hud.addFeed(`${fighter.name}${chain ? 'の足を鎖で縛って' : 'を'}引き倒した（正面から攻擊ボタンで致命攻撃）`);
   });
   combat.on('energyShort', ({ fighter }) => { if (fighter === me) hud.addFeed('氣力が足りない（時間で溜まる）'); });
+  // 鎖童の騎頸（2026-12-06）：肩に乗られた・乗った
+  // 一人称で自分が肩に乗った時は、乗っている間（跳び降りて着くまで）だけ三人称のカメラで映す（致命攻撃・必殺技のカメラと同じ考え。refreshMyView の rideThird）。
+  //  一人称のままだと、相手の頭が目のすぐ下（0.3 m ほど）にあり、前を見れば景色だけ、下を向けば兜が目の前をふさいで、叩いている所が見えなかった
+  let rideThird = false;
+  combat.on('rideOn', ({ fighter, target }) => {
+    if (target === me) hud.centerMsg('騎頸', '鎖童に肩へ乗られた（頭を叩かれている間は動けない）', 2);
+    else if (fighter === me) {
+      hud.addFeed(`${target.name}の肩に乗った`);
+      if (player.viewMode !== 'third') { rideThird = true; player.setViewMode('third'); }
+    }
+  });
   // 誦屍の技の知らせ（2026-12-05）：召喚・崩れる・呪詛・呪い
   combat.on('summoned', ({ creature, by }) => { if (by === me) hud.addFeed(`${CREATURES[creature.creature].name}が地面から這い出た（付いてくる）`); });
   combat.on('summonFail', ({ fighter }) => { if (fighter === me) hud.addFeed('呼べる屍がいない（氣力は戻った）'); });
@@ -619,9 +631,10 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const refreshAttack = (mode = attackMode) => {
     attackMode = mode;
     attackBtn.dataset.mode = mode;   // コントローラーの札（ui/pad-hud.js）が「致命」「背刺」を出すのに読む
-    attackBtn.classList.toggle('crit', !!mode);   // 致命攻撃・背刺を入れられる：赤く脈打つ（css/style.css）
+    attackBtn.classList.toggle('crit', mode === 'fatal' || mode === 'back');   // 致命攻撃・背刺を入れられる：赤く脈打つ（css/style.css）
     if (mode === 'fatal') setBtn(attackBtn, ICONS.skull, L.fatal);
     else if (mode === 'back') setBtn(attackBtn, ICONS.dagger, L.backstab);
+    else if (mode === 'ride') setBtn(attackBtn, ICONS[beast?.play?.icon] || ICONS.skull, L.ride);   // 鎖童：走っていて氣力がある（押すと騎頸）
     else if (beast) setBtn(attackBtn, ICONS[beast.play?.icon] || ICONS.skull, L.attack);   // 魔物（耕屍）：鍬の絵
     else setBtn(attackBtn, weaponIconOf(me.weapon), attackLabel());
   };
@@ -708,7 +721,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   let coverStick = null;   // 壁際を歩く向きの見方（スティックを倒し始めたときのカメラの右と前）
   const searchBtn = document.getElementById('btn-search');
   // 試合の計算が体を動かす行動（致命攻撃・背刺をする・される・引きずり出す・される・起き上がる）：その間はプレイヤーの操作の位置と向きを、戦う人の記録に合わせる
-  const SCRIPTED = new Set(['critical', 'critted', 'hideIn', 'hideOut', 'search', 'drag', 'dragged', 'downed', 'getup']);
+  const SCRIPTED = new Set(['critical', 'critted', 'hideIn', 'hideOut', 'search', 'drag', 'dragged', 'downed', 'getup', 'ride']);   // ride：鎖童の騎頸で相手の肩に乗っている
   /**
    * 試合の計算が体を動かしている間か（回避・必殺技・操・致命攻撃などの行動・押されて下がる・疾驅攻撃の踏み込み）。
    * マルチ（2026-12-03）：この間は、子の iPad が送る位置ではなく、親の計算の位置を使う（子は親から届いた位置に合わせる）
@@ -840,13 +853,18 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const blood = createBloodMarks(app, { combat, groundAt: groundAt || ((x, z) => terrain.heightAt(x, z)) });
   // 誦屍の呪詛・召喚の見た目（2026-12-05。render/curse-fx.js）：溜めの闇と捲れる頁・衝撃波・呪いの靄・闇の輝石・割れる地面
   const curseFx = createCurseFx(app, { combat, camera: player.camera, bodies: match.bodies, viewOf: (f) => views.get(f) || null, groundAt: groundAt || ((x, z) => terrain.heightAt(x, z)) });
+  // 狂信の見た目（2026-12-06。render/zeal-fx.js）：光る目と、体から立ちのぼる暗い赤の気
+  const zealFx = createZealFx(app, { bodies: match.bodies, viewOf: (f) => views.get(f) || null, camera: player.camera, fx: ultFx, me,
+    firstPerson: () => !thirdPerson && !ultShow.active && !critShow.active && !spectating });
   // 一人称でも自分の体（模型）を映す：手・腕・盾・脚が見える（頭は隠す。render/character-view.js）。
   // 模型が読めなかったとき（仮の人形）だけ、画面の手前に武器だけを出す（render/viewmodel.js）
   const fpBody = !!views.get(me).setFirstPerson;
   /** 自分の見え方を、今の状態（一人称・三人称・壁裏・隠れている・観戦）に合わせる（毎フレーム） */
   function refreshMyView() {
     const v = views.get(me);
-    const third = thirdPerson || ultShow.active || critShow.active;   // 三人称（確認用）。壁裏隠れも一人称。必殺技・致命攻撃のカメラの間は体を全部映す
+    // 騎頸で肩に乗っていた間だけの三人称：降りて着いたら一人称へ戻す（乗っている間に視點を三人称へ切り替えた時は、そのまま）
+    if (rideThird && me.action?.kind !== 'ride') { rideThird = false; if (!thirdPerson && !spectating && player.viewMode === 'third') player.setViewMode('first'); }
+    const third = thirdPerson || rideThird || ultShow.active || critShow.active;   // 三人称（確認用）。壁裏隠れも一人称。必殺技・致命攻撃・騎頸のカメラの間は体を全部映す
     // 隠れている・観戦している・一人称で泳いでいる（体が水平になり、目の前をふさぐ）：自分の体は出さない
     const gone = !!me.hidden || !!spectating || (!!me.swimming && !third);
     const body = !gone && (third || (fpBody && me.alive));   // 倒れた後は（観戦に移るまで）一人称で自分の体を出さない
@@ -1038,6 +1056,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     blood,
     /** 呪詛・召喚の見た目（確かめ用。render/curse-fx.js） */
     curseFx,
+    /** 狂信の目と闇の気（確かめ用。render/zeal-fx.js） */
+    zealFx,
     /** クリーチャーの出し入れ（確かめ用。誦屍の召喚。game/creatures.js） */
     get creatureDirector() { return creatureDirector; },
     me,
@@ -1051,13 +1071,10 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     },
     get begun() { return begun; },
     /** 三人称のときは自分の体を見せ、手元の武器を隠す */
-    /** 魔物を操作している間は三人称だけ（一人称の目の位置・手元が無い。main.js の applyWorld が見る） */
-    get forceThird() { return !!me.creature; },
     /** 三人称のカメラの大きさ：小さい魔物（鎖童 0.66 倍）を操作する時は、その大きさ（0.65 より小さくはしない）。英雄は 1 */
     get cameraScale() { const s = me.creature ? CREATURES[me.creature]?.size ?? 1 : 1; return Math.max(0.65, Math.min(1, s)); },
     showMyBody(v) {
-      thirdPerson = v || !!me.creature;
-      v = thirdPerson;
+      thirdPerson = v;   // 魔物も一人称にできる（2026-12-06。利用者の指示「クリーチャーも一人称視点を」）
       if (me.hidden) hideView.className = `hideview ${v ? 'third' : me.hidden.kind}`;   // 隠れている間に視點を替えた：覗く見た目も替える
       if (!begun) return;
       views.get(me).setVisible(v); viewModel.setVisible(!v);
@@ -1180,6 +1197,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       showBuffs();
       showBlind();
       player.setEyeHeight((config.player.eyeHeight * stanceShape(me).eye) / STANCES.stand.eye);
+      player.setLift(me.alive ? me.lift || 0 : 0);   // 体が浮いている見た目の高さ（鎖童の騎頸で肩に乗っている・跳んでいる・打ち上げられた）：目とカメラも上げる
       me.gait = (player.moving > 0.75 || me.sprinting) && canRun(me) ? 'run' : player.moving > 0.05 ? 'walk' : 'still';   // 足音の大きさ（bot の耳）
       refreshStance();
       // あなたの位置を、試合の記録へ写す（いずれ人間も試合の計算で動かす）
@@ -1263,7 +1281,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         { const c = ctxChoice(); useBtn.classList.toggle('pad-ctx', c === 'use'); doorBtn?.classList.toggle('pad-ctx', c === 'door'); }
         // 攻撃ボタン：致命攻撃（無防備な相手）・背刺（背後を取った）を入れられれば「致命」「背刺」（game/critical.js。押すと入れる）
         const crit = running && me.alive ? combat.criticalTarget(me) : null;
-        const want = crit ? (crit.type === 'back' ? 'back' : 'fatal') : '';
+        // 鎖童（2026-12-06）：走っていて氣力があれば「騎頸」（押すと飛びかかって肩に乗る。game/combat.js の creatureControl）
+        const RD = beast?.moves?.ride, rideOk = RD && running && me.alive && me.gait === 'run' && !me.action && (me.energy || 0) >= RD.energy - 1e-6;
+        const want = crit ? (crit.type === 'back' ? 'back' : 'fatal') : rideOk ? 'ride' : '';
         if (want !== attackMode) refreshAttack(want);
         // 魔物を操作している間は、英雄のボタン（左手・替・迴避・疾驅・操・楯の技・姿勢・角燈）を出さない（誦屍の召喚は操ボタンの所に出す）
         if (beast) for (const b of [leftBtn, swapBtn, document.getElementById('btn-dodge'), sprintBtn, beastCtrl ? null : ctrlBtn, shieldBtn, stanceBtn, lanternBtn]) if (b) b.hidden = true;
@@ -1360,6 +1380,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       miracleFx.update(frozenTime ? 0 : dt);   // 時間が止まっている間は、光も炎も止まる
       blood.update(frozenTime ? 0 : dt);
       curseFx.update(frozenTime ? 0 : dt);
+      zealFx.update(frozenTime ? 0 : dt);
       if (tutor && tutor.update(dt, { insideHouse })) {
         tutorPanel.show(tutor.step);
         // 全部できた：少し見せてから、自動で大廳へ戻る（利用者の指示 2026-11-14）

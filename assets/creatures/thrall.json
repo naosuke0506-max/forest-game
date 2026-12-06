@@ -84,7 +84,7 @@
    "speed": 0
   },
   "th_c2": {
-   "duration": 1.0667,
+   "duration": 1.0,
    "loop": false,
    "speed": 0
   },
@@ -110,6 +110,46 @@
   },
   "stagger": {
    "duration": 1.2667,
+   "loop": false,
+   "speed": 0
+  },
+  "th_frenzy": {
+   "duration": 1.5,
+   "loop": false,
+   "speed": 0
+  },
+  "th_spin": {
+   "duration": 1.0,
+   "loop": false,
+   "speed": 0
+  },
+  "th_spin_l": {
+   "duration": 1.0667,
+   "loop": false,
+   "speed": 0
+  },
+  "th_c3": {
+   "duration": 1.0,
+   "loop": false,
+   "speed": 0
+  },
+  "th_c4": {
+   "duration": 1.0,
+   "loop": false,
+   "speed": 0
+  },
+  "th_throw": {
+   "duration": 1.9,
+   "loop": false,
+   "speed": 0
+  },
+  "th_pounce": {
+   "duration": 0.8667,
+   "loop": false,
+   "speed": 0
+  },
+  "th_ride": {
+   "duration": 2.7333,
    "loop": false,
    "speed": 0
   }

@@ -7,6 +7,8 @@
 #     pr_summon：召喚。本を頭の上へ掲げ（頁を空へ）、左手を地面へ向けて屍を呼ぶ（呼ぶのは 0.95 秒）
 #     pr_curse：呪い。胸の前で両手で本を開いて前へ向け（頁が勝手にめくれる＝ゲームが付ける）、震えながら溜め、前へ突き出して衝撃波（1.35 秒）
 #     pr_crit：致命攻撃（正面から。無防備な相手へ）。両手で本を頭の上へ振り上げ、角で相手の頭へ打ち下ろす（当たりは 0.86 秒）
+#     pr_frenzy：發狂（2026-12-06。利用者の指示「誦屍自身も発狂モーションをします」）。讀經を読み終えると、身をかがめて本を胸に寄せ、
+#       はじけるように背を反らして天を仰ぎ、本を高く掲げて左手を広げ、体を震わせて叫ぶ。うなだれてから構えに戻る（1.5 秒。game/data.js の CREATURE_RULES.frenzy）
 #   当たる時刻は game/data.js の CREATURES.preacher.moves・crit と同じにする
 #
 #   本（assets/weapons/book.glb）は右の手のひらの上（socket_book）。頁は手のひらの向き、本の背は指の向き。
@@ -161,6 +163,32 @@ def crit_keys(B, S):
     return keys
 
 
+def frenzy_keys(B, S):
+    """發狂（1.5 秒）：かがんで本を胸に寄せ（0.22 秒）、背を反らして天を仰ぎ本を掲げ（0.42 秒）、震えて叫び（〜1.06 秒）、
+    前へうなだれて（1.24 秒）構えに戻る"""
+    hand0 = (0.02, -0.14, 0.20)
+    curl = B.pose(S, 0, (0, 30, 0), hand0, (0, 0.2, 1), (0, 1, 0), hip=(0.0, -0.15, 0.0), pitch=22, pole=(0.8, -1, -0.2),
+                  lw=(0.30, -0.45, 0.45), look=(0, 34), R_clav=4.0, L_clav=4.0,
+                  L_foot=(-0.16, 0.12, 4, 0, 0), R_foot=(0.18, -0.12, 18, 0, 0))
+    hand1 = (0.46, 0.40, 0.08)
+
+    def burst(j=0.0, k=0.0):
+        h = (hand1[0] + j * 0.6, hand1[1] - abs(j) * 0.4, hand1[2])
+        return B.pose(S, 0, (j * 120, -20 + k * 40, j * 260), h, (0, 0.3, 1), (0.35, 1, 0), hip=(0.0, -0.03 - abs(k) * 0.4, -0.05), pitch=-8,
+                      pole=(1, 0.3, -0.4), lw=(-0.78 - j * 2, 0.42 + j, 0.12), lpole=(-1, 0.3, -0.2), look=(j * 200, -40 + k * 60),
+                      R_clav=24.0, L_clav=24.0, L_foot=(-0.18, 0.10, 4, 0, 0), R_foot=(0.20, -0.14, 18, 0, 0))
+    keys = [(0.0, S, None), (0.22, curl, 'io'), (0.42, burst(), 'o')]
+    t = 0.42
+    for i in range(7):   # 震えて叫ぶ：胸と頭と手が小刻みに揺れる
+        t += 0.09
+        j = (0.03 if i % 2 else -0.03) * (1 - i / 9)
+        keys.append((round(t, 3), burst(j, 0.06 if i % 3 == 1 else 0.0), 'l'))
+    slump = B.pose(S, 0, (0, 36, 0), (0.18, -0.40, 0.22), (0, 1, 0), hd(-20, -30), hip=(0.0, -0.16, 0.04), pitch=26,
+                   lw=(-0.15, -0.88, 0.25), look=(0, 34), L_foot=(-0.16, 0.12, 4, 0, 0), R_foot=(0.18, -0.12, 18, 0, 0))
+    keys += [(1.24, slump, 'io'), (1.50, S, 'io')]
+    return keys
+
+
 def build(rig):
     """誦屍の本の技を作る。返り値：{ 名前: action }（build_creature.py が骨の姿として読み直し、指の握りなどを足す）"""
     B = Book(rig)
@@ -178,4 +206,5 @@ def build(rig):
     make('pr_summon', summon_keys(B, S))
     make('pr_curse', curse_keys(B, S))
     make('pr_crit', crit_keys(B, S))
+    make('pr_frenzy', frenzy_keys(B, S))
     return out

@@ -296,21 +296,24 @@ export const LESSONS = {
     ],
   },
   // 鎖童を操作する（2026-12-05。利用者の指示「鎖童：基本的に四足歩行だが攻撃時などは二足歩行に一時的になることもある」）：大廳の教練で「魔物」→ 鎖童。
-  //   案山子は 3 人：すぐ前（連擊）・左の先（跳躍）・右の先の楯を構えた案山子（縛鎖 → 致命）。教練では氣力が 5 倍の速さで溜まる
+  //   2026-12-06：技を作り直した（連擊 4 段・擲球・騎頸）。案山子は 4 人：すぐ前（連擊）・左の先（擲球）・右の先の楯を構えた案山子（縛鎖 → 致命）・
+  //   後ろの遠く（走って騎頸）。教練では氣力が 5 倍の速さで溜まる
   thrall: {
-    name: '鎖童', creature: 'thrall', desc: '鎖童を操作する。四つ足で這い回り、立ち上がって鉄球を振り回す連擊・跳躍・縛鎖・致命攻撃を覚える',
-    bots: [{ char: 'sword', role: 'dummy' }, { char: 'blunt', role: 'dummy' }, { char: 'shield', role: 'guard' }],
+    name: '鎖童', creature: 'thrall', desc: '鎖童を操作する。四つ足で這い回り、立ち上がって鉄球を振るう連擊・擲球・騎頸・縛鎖・致命攻撃を覚える',
+    bots: [{ char: 'sword', role: 'dummy' }, { char: 'blunt', role: 'dummy' }, { char: 'shield', role: 'guard' }, { char: 'polearm', role: 'dummy' }],
     setup({ me, bots }) {
       me.energyFast = 0.2;
       place(bots[0], me, 1.9, 0);
-      place(bots[1], me, 4.6, -40);   // 左の先
+      place(bots[1], me, 3.8, -40);   // 左の先
       place(bots[2], me, 4.2, 42);    // 右の先（楯を構える）
+      place(bots[3], me, 9, 180);     // 後ろの遠く（走って騎頸）
     },
     steps: [
       { text: '移動スティック（PC は W A S D）で 3 m 這う。スティックを端まで倒すと四つ足で走る', done: (S) => S.moved >= 3 },
-      { text: '前の案山子に、攻擊ボタンを続けて 2 回押す（PC は J）。立ち上がって鉄球を振り回し、2 回目で吹き飛ばす', done: (S) => S.blown >= 1 },
-      { text: '左の先の案山子を向いて、攻擊ボタンを長押し（PC は J を長押し）。跳びかかって、着いてすぐ振り回す', done: (S) => S.leaps >= 1 },
-      { text: '氣力が満ちたら、右の楯を構えた案山子を向いて縛鎖ボタン（PC は G）。駆け寄って鎖で足を縛り、引き倒す（楯では防げない）', done: (S) => S.hooked >= 1 },
+      { text: '前の案山子に、攻擊ボタンを続けて 4 回押す（PC は J）。上から振りかぶり・上から叩きつけ・下から振り上げ、4 回目はまわって吹き飛ばす', done: (S) => S.spins >= 1 },
+      { text: '左の先の案山子を向いて、攻擊ボタンを長押し（PC は J を長押し）。深く溜めて大きく跳び、鉄球を投げつけて吹き飛ばす', done: (S) => S.leaps >= 1 },
+      { text: '氣力が満ちたら、後ろの遠くの案山子へスティックを端まで倒して走り（PC は Shift と W）、走りながら攻擊ボタン（「騎頸」に変わる）。飛びかかって肩に乗り、頭を叩く', done: (S) => S.rides >= 1 },
+      { text: '氣力が満ちたら、楯を構えた案山子を向いて縛鎖ボタン（PC は G）。駆け寄って鎖で足を縛り、引き倒す（楯では防げない）', done: (S) => S.hooked >= 1 },
       { text: '無防備な間に、正面から攻擊ボタン（「致命」に変わる）で、鉄球を頭の上から叩きつける', done: (S) => S.fatals >= 1 },
     ],
   },
@@ -342,7 +345,8 @@ export function createTutorBot(f, role, me) {
     fighter: f,
     alert() {}, knowSpot() {}, forget() {},
     update(dt, world) {
-      if (!f.alive || f.hidden || f.helpless > 0 || (f.action && ['critical', 'critted', 'downed', 'getup', 'dragged', 'hideIn', 'hideOut'].includes(f.action.kind))) return 0;
+      // riddenBy：鎖童の騎頸で肩に乗られている間は動かない（上の鎖童の方へ向き直ろうとして回り続けないように。2026-12-06）
+      if (!f.alive || f.hidden || f.helpless > 0 || f.riddenBy || (f.action && ['critical', 'critted', 'downed', 'getup', 'dragged', 'hideIn', 'hideOut'].includes(f.action.kind))) return 0;
       cd -= dt;
       input.forward = 0; input.strafe = 0; input.run = false;
       let want = f.yaw;
@@ -398,7 +402,7 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
     miracles: {}, ignited: 0, strikeHits: { pillar: 0, fireball: 0, thunder: 0 },
     blown: 0, slammed: 0, hooked: 0, bleeds: 0,     // 耕屍の教練：吹き飛ばした・叩きつけた・引き倒した・出血させた
     pushes: 0, zealous: false, summons: 0, curseHits: 0, chains: 0, cursedKills: 0,   // 誦屍の教練：押し返した・狂信になった・呼んだ・呪詛が当たった・連鎖させた・呪い殺した
-    leaps: 0 };   // 鎖童の教練：跳躍が当たった（吹き飛ばし・引き倒しは耕屍と同じ数え方）
+    leaps: 0, spins: 0, rides: 0 };   // 鎖童の教練：擲球が当たった・連擊の 4 段目が当たった・騎頸で肩に乗った（引き倒しは耕屍と同じ数え方）
   const ultHit = new Set();
   let lastX = me.x, lastZ = me.z, lastYaw = me.yaw;
   combat.on('hit', ({ attacker, target, amount, guarded, kind }) => {
@@ -423,7 +427,9 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
   combat.on('hookedDown', ({ by }) => { if (by === me) S.hooked++; });        // 拘束攻撃で引き倒した
   combat.on('bleed', ({ by }) => { if (by === me) S.bleeds++; });             // 出血させた
   combat.on('hit', ({ attacker, target }) => { if (attacker === me && target !== me && me.action?.kind === 'claw' && me.action.key === 'c3') S.pushes++; });   // 誦屍の三撃目
-  combat.on('hit', ({ attacker, target }) => { if (attacker === me && target !== me && me.creature === 'thrall' && me.action?.kind === 'claw' && me.action.key === 'heavy') S.leaps++; });   // 鎖童の跳躍
+  combat.on('hit', ({ attacker, target }) => { if (attacker === me && target !== me && me.creature === 'thrall' && me.action?.kind === 'claw' && me.action.key === 'heavy') S.leaps++; });   // 鎖童の擲球
+  combat.on('hit', ({ attacker, target }) => { if (attacker === me && target !== me && me.creature === 'thrall' && me.action?.kind === 'claw' && me.action.key === 'c4') S.spins++; });   // 鎖童の連擊の 4 段目
+  combat.on('rideOn', ({ fighter }) => { if (fighter === me) S.rides++; });   // 鎖童の騎頸
   combat.on('summoned', ({ by }) => { if (by === me) S.summons++; });            // 屍を呼んだ
   combat.on('curseHit', ({ by }) => { if (by === me) S.curseHits++; });          // 呪詛が当たった
   combat.on('curseWave', ({ fighter, chain }) => { if (fighter === me && chain) S.chains++; });   // 付いてくる屍から連鎖した

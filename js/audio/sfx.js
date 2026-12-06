@@ -344,19 +344,53 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
       toneHit(d, { dur: 0.8, f0: 66, f1: 40, type: 'sine', gain: 0.35 });
       voice(c, 'v_hurt', 0.7, { t: 0.7 });   // 這い出る屍のうめき
     },
+    /** 發狂（2026-12-06）：かがんでから、背を反らして叫ぶ（叫び声と、低いうなり。震える間の喉の鳴り）。読んだ誦屍と、狂信になった屍 */
+    frenzy(c) {
+      const d = at(c, 1, { ref: 4, max: 40 });
+      if (!d) return;
+      const p = voiceOf(c).pitch;
+      voice(c, 'v_attack', 1.1, { t: 0.36, rate: p * 0.82 * jitter(0.04) });
+      voice(c, 'v_hurt', 0.8, { t: 0.62, rate: p * 0.7 * jitter(0.04) });
+      toneHit(d, { t: 0.4, dur: 0.75, f0: 92 * jitter(0.05), f1: 70, type: 'sawtooth', attack: 0.05, gain: 0.09, curve: 'lin' });   // 喉のうなり
+      noiseHit(d, { t: 0.4, dur: 0.7, type: 'bandpass', freq: 520 * jitter(0.15), q: 2.5, attack: 0.04, gain: 0.12 });
+    },
     crumble(c) {
       const d = at(c, 0.8, { ref: 3, max: 30 });
       if (!d) return;
       noiseHit(d, { dur: 1.1, type: 'lowpass', freq: 900, freqEnd: 200, q: 0.7, attack: 0.05, gain: 0.35 });
       playSample(d, 'body_fall', { t: 0.1, rate: 1.25, gain: 0.45 });
     },
-    /** 鎖童の技（2026-12-05）：鎖が鳴る（立ってまわる・跳ぶ・鉄球を蹴り投げて巻き付ける）。秒は動きの中の時刻（data.js の CREATURES.thrall.moves） */
+    /**
+     * 鎖童の技（2026-12-05。2026-12-06 に作り直した技に合わせた）：鎖が鳴る（鉄球を振り上げる・振り下ろす・まわる・身震い・投げる・飛びかかる・
+     * 鉄球を蹴り投げて巻き付ける）。秒は動きの中の時刻（data.js の CREATURES.thrall.moves）
+     */
     chainMove(f, key) {
       const d = at(f, 1, { ref: 3, max: 30 });
       if (!d) return;
-      const times = { c1: [0.26, 0.48], c2: [0.26, 0.48], heavy: [0.4, 1.04, 1.26], bind: [0.5, 0.76, 0.92, 1.3] }[key] || [];
+      const times = { c1: [0.16, 0.44], c2: [0.18, 0.38], c3: [0.16, 0.38], c4: [0.26, 0.42, 0.6], heavy: [0.44, 0.6, 1.1, 1.3], ride: [0.08, 0.3],
+        bind: [0.5, 0.76, 0.92, 1.3] }[key] || [];
       times.forEach((t, i) => playSample(d, 'armor_chain', { t, rate: (0.62 + 0.08 * i) * jitter(0.1), gain: 0.65 }));
       if (key === 'bind') noiseHit(muffled(d, 1800), { t: 0.92, dur: 0.25, type: 'bandpass', freq: 1400, q: 1.2, gain: 0.3 });   // 足に巻き付く
+    },
+    /** 騎頸（2026-12-06）：飛びかかって肩に乗った（乗られた人の声・鎖）・頭を叩く（鎖）・肩を蹴って跳び降り、着地 */
+    rideOn(f, t) {
+      const d = at(t, 1);
+      if (!d) return;
+      playSample(d, 'pick_cloth', { rate: 0.8 * jitter(0.05), gain: 0.9 });
+      playSample(d, 'armor_chain', { t: 0.05, rate: 0.7 * jitter(0.1), gain: 0.7 });
+      voice(t, 'v_hurt', 0.8, { t: 0.08 });
+    },
+    rideBash(f, last) {
+      const d = at(f, 1, { ref: 3, max: 30 });
+      if (!d) return;
+      playSample(d, 'armor_chain', { rate: (last ? 0.6 : 0.75) * jitter(0.1), gain: last ? 0.8 : 0.55 });
+    },
+    rideOff(f, kick) {
+      const d = at(f, 1, { ref: 3, max: 30 });
+      if (!d) return;
+      if (kick) playSample(d, 'roll_cloth', { rate: 1.2, gain: 0.5 });
+      playSample(d, 'body_fall', { t: 0.36, rate: 1.4 * jitter(0.05), gain: 0.55 });   // 四つ足で着地
+      playSample(d, 'armor_chain', { t: 0.38, rate: 0.66 * jitter(0.1), gain: 0.6 });
     },
     hookedDown(f) {
       const d = at(f, 1);
@@ -970,6 +1004,9 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
   // 耕屍の技（2026-12-05）
   combat.on('bleed', ({ fighter }) => sfx.bleed(fighter));
   combat.on('hookedDown', ({ fighter }) => sfx.hookedDown(fighter));
+  combat.on('rideOn', ({ fighter, target }) => sfx.rideOn(fighter, target));   // 鎖童の騎頸（2026-12-06）
+  combat.on('rideBash', ({ fighter, last }) => sfx.rideBash(fighter, last));
+  combat.on('rideOff', ({ fighter, kick }) => sfx.rideOff(fighter, kick));
   combat.on('blown', ({ fighter }) => sfx.blown(fighter));
   combat.on('slammed', ({ fighter }) => sfx.slammed(fighter));
   combat.on('energyShort', ({ fighter }) => { if (fighter === me) sfx.energyShort(fighter); });
@@ -983,6 +1020,7 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
   combat.on('cursed', ({ fighter }) => sfx.cursed(fighter));
   combat.on('summoned', ({ creature }) => sfx.summoned(creature));
   combat.on('crumble', ({ creature }) => sfx.crumble(creature));
+  combat.on('frenzy', ({ fighter }) => sfx.frenzy(fighter));   // 發狂（2026-12-06）
   combat.on('shieldSkill', ({ fighter }) => sfx.shieldSwing(fighter));
   combat.on('shieldStrike', ({ fighter, skill, hits }) => { if (hits) sfx.shieldHit(fighter, !!skill.push); });
   combat.on('fire', ({ fighter }) => sfx.bowRelease(fighter));

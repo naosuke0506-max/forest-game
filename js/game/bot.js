@@ -561,7 +561,8 @@ export function createBot(fighter, rng, fighters) {
 
       // 向きはなめらかに変える（プレイヤーと同じく、鎧の重さで決まる速さまで。data.js の BODY_TURN）
       const dYaw = wrap(b.input.yaw - f.yaw);
-      const turnRate = (BODY_TURN.turn[f.weight] || BODY_TURN.turn.medium) * (f.stun > 0 ? 0.3 : 1);
+      // 鎖童の騎頸で肩に乗られている間は向きを変えない（すぐ後ろの上にいる鎖童の方へ向き直ろうとして、回り続けないように。2026-12-06）
+      const turnRate = (BODY_TURN.turn[f.weight] || BODY_TURN.turn.medium) * (f.riddenBy ? 0 : f.stun > 0 ? 0.3 : 1);
       const turned = { ...b.input, yaw: f.yaw + Math.sign(dYaw) * Math.min(Math.abs(dYaw), turnRate * dt) };
       const mag = moveFighter(f, turned, dt, world);
       f.gait = mag > 0.05 ? (turned.run && canRun(f) ? 'run' : 'walk') : 'still';   // 足音の大きさ（game/senses.js）

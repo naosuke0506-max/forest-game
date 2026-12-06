@@ -320,11 +320,10 @@ async function boot() {
   // 設定のうち森に関わる分（視点）。変わるたびに反映する
   applyWorld = (st = settings) => {
     // 視點：一人称か三人称（利用者の指示 2026-11-13。設定・左上の目のボタン・PC の V で切り替える。?view=third でも三人称）
-    // 魔物を操作している間（教練の耕屍）は三人称だけ。目のボタンも隠す
-    const view = session?.forceThird || CONFIG.view === 'third' || st.view === 'third' ? 'third' : 'first';
+    // 魔物を操作している間も、英雄と同じく切り替えられる（2026-12-06。前は三人称だけ）
+    const view = CONFIG.view === 'third' || st.view === 'third' ? 'third' : 'first';
     player.setThirdScale(session?.cameraScale ?? 1);   // 小さい魔物（鎖童）は、カメラも低く近く
     player.setViewMode(view);
-    viewBtn.hidden = !!session?.forceThird;
     session?.showMyBody(view === 'third');
   };
   // 左上の目のボタン・V キー：一人称 ↔ 三人称

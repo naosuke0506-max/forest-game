@@ -13,6 +13,7 @@ const padKeys = () => {
     'W A S D': '左スティック', 'マウスで引いて': '右スティックで', Q: `${k('dodge')} 長押し`, J: k('attack'), 'スペース': k('dodge'), F: `${k('context')} 長押し`, E: k('context'), R: k('attack'),
     G: k('ult'), B: k('control'), U: `${k('guard')} を押したまま ${k('attack')}`, H: k('swap'),
     'J を長押し': `${k('attack')} 長押し（${k('heavy')} でもよい）`,   // 耕屍の強擊（2026-12-05）
+    'Shift と W': '左スティックを端まで倒す',   // 鎖童の騎頸の走り（2026-12-06）
   };
 };
 function stepText(text, pad) {

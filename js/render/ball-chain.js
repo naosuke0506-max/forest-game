@@ -5,6 +5,9 @@
 //   鎖童の技の間は、技ごとの動かし方（DRIVES）で鉄球を引っぱる（2026-12-05）：
 //     spin＝腰が 1 回まわる間、体のまわりの円の上へ（まわる向きの少し後ろ。向きは足首の動きから測る。連擊 th_c1・th_c2・跳躍 th_leap・前の th_lunge）、
 //     path＝鎖童の前・上の決まった道すじの上へ（縛鎖 th_bind＝蹴り上げて前の地面＝相手の足もとへ投げ、引き戻すまで留める・致命 th_crit＝後ろから頭の上を通して前へ叩きつける）
+//     hold＝両手の真ん中へ（2026-12-06。鉄球を両手で持つ技：連擊 th_c1〜th_c3・4 段目 th_c4 の初め・擲球 th_throw の投げるまで・騎頸 th_ride の叩く間）。
+//       1 つの技に hold と spin・path を並べて書ける（hold の秒の間は hold を先に見る）
+//   跳ぶ技（擲球・騎頸）は体が浮く（fighter.lift）。地面と道すじの高さは、浮いた分を引いた地面から測る
 //   大きさは世界の m のまま（鎖 約 0.9 m・鉄球の直径 約 0.29 m）。体の大きさ（size）では縮めない
 //   重さ：描画命令 1（影を落とすともう 1）・約 3700 三角形・質感の画像 512
 import * as pc from 'playcanvas';
@@ -41,15 +44,25 @@ const SIM = {
 const SPIN = { lag: 40, reach: 0.85, lift: 0.35, pull: 0.45 };
 // 道すじ（path）：1 歩ごとに引く割合
 const PATH = { pull: 0.5 };
+// 両手で持つ（hold）：1 歩ごとに引く割合（強く引く＝手から離れない）
+const HOLD = { pull: 0.6 };
 // 技ごとの動かし方（動きの名前 → 秒）。spin：腰がまわる秒（tools/characters/thrall_moves.py の spin_keys・creatures.json の th_lunge の spin と同じ）。
 //   path：[秒, 前 m, 上 m] の並び（鎖童の地面の所から。鎖の付いた左へ少しずらす）。その間を、なめらかにつないで引く
+//   hold：[始め, 終わり]（両手で持つ秒。tools/characters/thrall_moves.py の動きと同じ）
 const DRIVES = {
   th_lunge: { spin: [0.55, 1.05] },
-  th_c1: { spin: [0.26, 0.66] },
-  th_c2: { spin: [0.26, 0.66] },
+  th_spin: { spin: [0.26, 0.66] },
+  th_spin_l: { spin: [0.26, 0.66] },
   th_leap: { spin: [1.04, 1.44] },
   th_bind: { path: [[0.74, -0.55, 0.30], [0.84, 0.35, 0.80], [0.92, 1.12, 0.12], [1.22, 1.12, 0.12], [1.40, 0.45, 0.10]] },
   th_crit: { path: [[0.60, -0.70, 0.35], [0.72, -0.45, 1.0], [0.82, 0.30, 1.35], [0.95, 0.95, 0.15], [1.30, 0.95, 0.15]] },
+  // 2026-12-06：連擊 4 段（両手で持って振る。4 段目は頭の上から離して振り回す）・擲球（宙で投げつけ、鎖の伸びる所まで飛ばして前の地面へ）・騎頸（座って叩く）
+  th_c1: { hold: [0.10, 0.74] },
+  th_c2: { hold: [0.0, 0.70] },
+  th_c3: { hold: [0.0, 0.66] },
+  th_c4: { hold: [0.0, 0.14], spin: [0.26, 0.66] },
+  th_throw: { hold: [0.10, 1.08], path: [[1.08, 0.2, 1.6], [1.16, 1.15, 1.0], [1.32, 1.15, 0.2], [1.60, 0.8, 0.1]] },
+  th_ride: { hold: [0.20, 2.0] },
 };
 const SIDE = -0.1;   // 道すじを左（鎖の付いた足の側）へずらす m
 
@@ -111,25 +124,35 @@ export function createBallChain(root, body, data, size, fighter) {
   /** 今の技の動かし方：{ spin（0〜1。まわる所）} か { path（引っぱる先。世界）} か null */
   let turnSign = 1, prevAng = null;
   const pathAt = new pc.Vec3();
+  // 手のひらの真ん中＝手首（手の骨）と中指の付け根の間
+  const palms = ['R', 'L'].map((s) => [body.findByName(`${s}_Hand`), body.findByName(`${s}_Mid1`) || body.findByName(`${s}_Hand`)]);
+  const hasHands = palms.every(([a, b]) => a && b);
   function driveNow() {
     const layer = body.anim?.baseLayer;
     const D = layer && fighter.alive ? DRIVES[layer.activeState] : null;
     if (!D) return null;
     const t = layer.activeStateCurrentTime;
+    if (D.hold && hasHands && t >= D.hold[0] && t <= D.hold[1]) {
+      // 両手の手のひらの真ん中
+      pathAt.set(0, 0, 0);
+      for (const [a, b] of palms) pathAt.add(a.getPosition()).add(b.getPosition());
+      pathAt.mulScalar(0.25);
+      return { hold: pathAt };
+    }
     if (D.spin) {
       const u = (t - D.spin[0]) / (D.spin[1] - D.spin[0]);
       return u > 0 && u < 1.15 ? { spin: Math.min(1, u) } : null;
     }
     const P = D.path;
-    if (t < P[0][0] || t > P[P.length - 1][0]) return null;
+    if (!P || t < P[0][0] || t > P[P.length - 1][0]) return null;
     let i = 0;
     while (i < P.length - 2 && t > P[i + 1][0]) i++;
     const a = P[i], b = P[i + 1], k = Math.max(0, Math.min(1, (t - a[0]) / (b[0] - a[0]))), e = k * k * (3 - 2 * k);
     const f = a[1] + (b[1] - a[1]) * e, u = a[2] + (b[2] - a[2]) * e;
     // 鎖童の前と右（向きの角度は左回りが正・前は -z）
     const r = (fighter.yaw || 0) * Math.PI / 180, fx = -Math.sin(r), fz = -Math.cos(r), rx = Math.cos(r), rz = -Math.sin(r);
-    const o = root.getPosition();
-    pathAt.set(o.x + fx * f + rx * SIDE, o.y + meta.ballR + u, o.z + fz * f + rz * SIDE);
+    const o = root.getPosition(), ground = o.y - (fighter.lift || 0);
+    pathAt.set(o.x + fx * f + rx * SIDE, ground + meta.ballR + u, o.z + fz * f + rz * SIDE);
     return { path: pathAt };
   }
   /** 足首が腰のまわりをまわる向き（上から見て。1 か -1）を測る：振り回す鉄球を、その少し後ろへ遅らせる */
@@ -168,6 +191,7 @@ export function createBallChain(root, body, data, size, fighter) {
       }
     }
     if (drive?.path) p[N - 1].lerp(p[N - 1], drive.path, PATH.pull);   // 決まった道すじ（縛鎖・致命）
+    if (drive?.hold) { p[N - 1].lerp(p[N - 1], drive.hold, HOLD.pull); prev[N - 1].lerp(prev[N - 1], p[N - 1], HOLD.pull); }   // 両手で持つ（手と一緒に動く。揺れを残さない）
     for (let it = 0; it < SIM.iterations; it++) {
       p[0].copy(anchor);
       for (let i = 0; i < N - 1; i++) {
@@ -207,7 +231,7 @@ export function createBallChain(root, body, data, size, fighter) {
       now.copy(socket.getPosition());
       // 初めて・遠くへ飛んだ（出た・天坑に落ちた）：寝かせた形から
       if (!ready || now.distance(last) > 1.5) reset();
-      const floor = root.getPosition().y;
+      const floor = root.getPosition().y - (fighter.lift || 0);   // 跳んで浮いている間も、地面は足もとの地面
       const drive = driveNow();
       if (drive?.spin !== undefined) measureTurn(); else prevAng = null;
       acc += Math.min(dt, 0.1);
