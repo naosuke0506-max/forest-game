@@ -304,7 +304,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   // ボタンの色（技ごと）：拘束＝血の赤・呪詛＝闇の紫・召喚＝土と骨・縛鎖＝鉄の鎖・抱擁＝棘の草・潛地＝湿った土（2026-12-06。叢鬼）
   const BEAST_COLORS = { hook: ['#c0405a', '#7a1830', '#2c0610', '#ff6a86'], curse: ['#8a4ad0', '#45187a', '#160626', '#c890ff'],
     summon: ['#8a7a5a', '#4a3e26', '#1a140a', '#d8c08a'], bind: ['#7d8794', '#3c434c', '#111519', '#cfdbe8'],
-    hug: ['#5f9a3a', '#2f5a1a', '#0e1e06', '#a8e070'], burrow: ['#7a6a48', '#3e3220', '#140f08', '#b8d08a'] };
+    hug: ['#5f9a3a', '#2f5a1a', '#0e1e06', '#a8e070'], burrow: ['#7a6a48', '#3e3220', '#140f08', '#b8d08a'],
+    crush: ['#8a6a4a', '#4a3420', '#1a0f06', '#e0b080'], leap: ['#a0582a', '#5a2a10', '#200a02', '#ff9a50'] };   // 籠屍（2026-12-07）：押潰＝錆びた鉄・跳躍＝熱い錆
   const paintBeast = (btn, key) => {
     const c = BEAST_COLORS[key] || BEAST_COLORS.hook;
     btn.classList.add('beast');
