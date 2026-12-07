@@ -27,7 +27,7 @@ export function createCreature(id, type, slot = null) {
     points: 0, kills: 0, log: [], state: 'normal',
     stats: { maxHp: T.hp, hp: T.hp, attack: 1, defense: 1, speed: T.speed, maxStamina: COMBAT.maxStamina },
     weapon: null, primary: null, sidearm: null, left: null, shield: null,
-    weight: T.weight, armor: T.armor, size: T.size,
+    weight: T.weight, armor: T.armor, size: T.size, toughness: T.toughness || null,   // toughness：籠屍はヘビーアーマー（2026-12-07）
     stamina: COMBAT.maxStamina, staminaDelay: 0, action: null, guarding: false, stun: 0,
     lastHitBy: null, hitFlash: 0, pendingReward: null, rewards: [], ultLeft: 0, ultUsed: 0,
     home: null,              // 住みか { x, z, r }（出た所。ふだんはこのまわりをうろつく）
@@ -102,7 +102,7 @@ export function becomeCreature(f, type) {
   Object.assign(f, {
     creature: type, backstab: !!T.backstab, mutated: true,
     weapon: null, primary: null, sidearm: null, shield: null, left: null, leftLabel: null,
-    weight: T.weight, armor: T.armor, size: T.size,
+    weight: T.weight, armor: T.armor, size: T.size, toughness: T.toughness || null,
     energy: T.energy?.max ?? 0, lying: 0, tilling: false, ultLeft: 0, under: false, lift: 0,
   });
   f.stats.maxHp = hp; f.stats.hp = hp; f.stats.speed = T.speed;
@@ -143,10 +143,10 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
   const between = (a, b) => a + rng.next() * (b - a);
 
   /** 出してよい所か：出せるなら床の高さ、だめなら null。soil：土の上だけ（地中に潜んで出る叢鬼） */
-  function okSpot(x, z, soil = false) {
+  function okSpot(x, z, soil = false, room = 0.8) {
     if (Math.hypot(x, z) > match.areaRadius - 4) return null;
     if (soil && soilAt && !soilAt(x, z, null)) return null;
-    if (!obstacles.isFree(x, z, 0.8, true)) return null;
+    if (!obstacles.isFree(x, z, room, true)) return null;   // room：まわりに空いている広さ（m。大きい籠屍は広い所だけ）
     if (zones?.wet && zones.wet(x, z) > 0.05) return null;
     if (zones?.caveArea && zones.caveArea(x, z) > 0) return null;
     if (insideHouse && insideHouse(x, z)) return null;
@@ -194,6 +194,14 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
         const p = { x: Math.cos(a) * r, z: Math.sin(a) * r };
         if (!houses.some((h) => Math.hypot(h.x - p.x, h.z - p.z) < 14)) return p;
       }
+    } else if (type === 'cage') {
+      // 籠屍（2026-12-07）：村の広場か、村の外の開けた所（家から 12 m より遠い所）。大きいので、まわりが広く空いている所だけ（findSpot の room）
+      if (plazas.length && rng.next() < 0.4) { const p = pick(plazas), a = rng.next() * Math.PI * 2, r = p.r * between(0.2, 0.7); return { x: p.x + Math.cos(a) * r, z: p.z + Math.sin(a) * r }; }
+      for (let k = 0; k < 8; k++) {
+        const a = rng.next() * Math.PI * 2, r = 10 + Math.sqrt(rng.next()) * (match.areaRadius - 20);
+        const p = { x: Math.cos(a) * r, z: Math.sin(a) * r };
+        if (!houses.some((h) => Math.hypot(h.x - p.x, h.z - p.z) < 12)) return p;
+      }
     } else if (houses.length) return nearHouse(0.9, 2.5);
     // 村の無い所（計算の試験など）：森のどこか
     const a = rng.next() * Math.PI * 2, r = 10 + Math.sqrt(rng.next()) * (match.areaRadius - 20);
@@ -203,7 +211,7 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
   function findSpot(type) {
     for (let k = 0; k < 30; k++) {
       const p = candidate(type);
-      const y = okSpot(p.x, p.z, !!CREATURES[type].burrow);
+      const T = CREATURES[type], y = okSpot(p.x, p.z, !!T.burrow, T.radius ? T.radius + 1.2 : 0.8);
       if (y !== null) return { x: p.x, z: p.z, y, yaw: rng.next() * 360 - 180, field: p.field || null };
     }
     return null;

@@ -8,6 +8,7 @@
 //   祓魔僧「聖化」：ボタンは増えない。奇跡の待ち時間が短くなり、攻める奇跡が当たると眩が溜まる（combat.js と miracles.js）
 //   見た目は render/ult-hero-fx.js、音は audio/sfx.js が、ここで出す知らせ（'ctrlFx'）で出す
 import { CONTROL, COMBAT } from './data.js';
+import { hitRadius } from './movement.js';
 
 const DEG = Math.PI / 180;
 const wrap = (a) => ((a + 540) % 360) - 180;
@@ -54,8 +55,9 @@ export function ctrlMotion(f) {
 export function createControls(ctx) {
   const { fighters, yOf, emit } = ctx;
   const rnd = ctx.rnd || Math.random;
+  // range：体の太さ（hitRadius。大きい籠屍は太い）を足す前の距離
   const foes = (f, range, dy = 1.8) => fighters.filter((t) => t !== f && t.alive && !t.hidden && !(t.invuln > 0)
-    && Math.hypot(t.x - f.x, t.z - f.z) <= range && Math.abs(yOf(t) - yOf(f)) <= dy);
+    && Math.hypot(t.x - f.x, t.z - f.z) <= range + hitRadius(t) && Math.abs(yOf(t) - yOf(f)) <= dy);
   /** 目の高さ同士で見通せるか（壁・岩・木の幹） */
   const sees = (a, bx, by, bz) => !ctx.sight || !ctx.sight.blocked([a.x, yOf(a) + 1.2, a.z], [bx, by, bz], { solidsOnly: true });
 
@@ -63,7 +65,7 @@ export function createControls(ctx) {
   function whip(f) {
     const S = CONTROL.shield, fy = yOf(f);
     let hits = 0;
-    for (const t of foes(f, S.range + COMBAT.bodyRadius)) {
+    for (const t of foes(f, S.range)) {
       const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
       if (d > 0.6 && angleTo(f.yaw, dx, dz) > S.arc / 2) continue;
       if (!sees(f, t.x, yOf(t) + 1.1, t.z)) continue;
@@ -98,9 +100,9 @@ export function createControls(ctx) {
       else B.moved = goal;
     }
     // 通り道の敵：雷の傷と雷を溜める（1 人に 1 度）
-    for (const t of foes(f, S.dist + 2, 2)) {
+    for (const t of foes(f, S.dist + 2 - COMBAT.bodyRadius, 2)) {
       if (B.struck.has(t)) continue;
-      if (segDist(t.x, t.z, ox, oz, f.x, f.z) > S.width / 2 + COMBAT.bodyRadius) continue;
+      if (segDist(t.x, t.z, ox, oz, f.x, f.z) > S.width / 2 + hitRadius(t)) continue;
       B.struck.add(t);
       ctx.elementHit(t, f, 'thunder', S.damage, S.buildup, { fromX: ox, fromZ: oz, kind: 'control', power: 'l' });
     }
@@ -149,7 +151,7 @@ export function createControls(ctx) {
     let hits = 0;
     for (const t of foes(f, d + S.radius + 1, 2.2)) {
       const r = Math.hypot(t.x - cx, t.z - cz);
-      if (r > S.radius + COMBAT.bodyRadius || Math.abs(yOf(t) - cy) > 2) continue;
+      if (r > S.radius + hitRadius(t) || Math.abs(yOf(t) - cy) > 2) continue;
       const k = Math.max(0, 1 - r / S.radius);
       const guarded = ctx.guardsFront(t, cx, cz);
       if (!ctx.elementHit(t, f, 'fire', S.damage * (0.55 + 0.45 * k), S.buildup * (0.6 + 0.4 * k), { fromX: cx, fromZ: cz, kind: 'control', power: 'h' })) continue;
@@ -170,7 +172,7 @@ export function createControls(ctx) {
     const S = CONTROL.archer, fy = yOf(f);
     f.gale = { left: S.life, time: S.life, r: S.radius };
     let hits = 0;
-    for (const t of foes(f, S.radius + COMBAT.bodyRadius, 2)) {
+    for (const t of foes(f, S.radius, 2)) {
       hits++;
       ctx.knock(t, f.x, f.z, S.push, S.stun, 0.6);         // 先に吹き飛ばす（崩で吹き飛ぶ時は、同じ向きのまま）
       if (t.burn || t.blaze) ctx.fan(t, f);               // 煽火：燃えている相手に風が当たると、まわりへ燃え広がる

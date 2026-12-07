@@ -7,7 +7,7 @@ import { selectedMiracle, selectMiracle, cycleMiracle, miracleReady, startCool, 
 import { canUlt, spendUlt, ultOf } from './ultimate.js';
 import { createUltMoves } from './ult-moves.js';
 import { createControls, hasControl, controlReady, holyMark } from './controls.js';
-import { keepInside, BODY_RADIUS } from './movement.js';
+import { keepInside, BODY_RADIUS, radiusOf, hitRadius } from './movement.js';
 import { setStance, updateStance, stanceShape, resetStance } from './stance.js';
 import { techSetOf, controlTech, updateTech, interruptTech } from './techniques.js';
 import { reactKind, startReact, updateReact } from './reactions.js';
@@ -497,7 +497,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     // 火に触れている人：重なった火に触れていても、1 つ分だけ燃える
     for (const t of fighters) {
       if (!t.alive || t.hidden || t.blaze) continue;
-      const fi = fires.find((q) => q.owner !== t && Math.hypot(t.x - q.x, t.z - q.z) <= q.r + COMBAT.bodyRadius && Math.abs(yOf(t) - q.y) <= 2.5);
+      const fi = fires.find((q) => q.owner !== t && Math.hypot(t.x - q.x, t.z - q.z) <= q.r + hitRadius(t) && Math.abs(yOf(t) - q.y) <= 2.5);
       if (!fi) continue;
       burnHurt(t, EF.ground.dps * dt, fi.owner);
       if (!t.alive) continue;
@@ -560,7 +560,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     for (const t of fighters) {
       if (t === f || !t.alive || t.hidden || LOCKED.has(t.action?.kind)) continue;
       const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
-      if (d > S.reach + COMBAT.bodyRadius || Math.abs(yOf(t) - fy) > 1.6) continue;
+      if (d > S.reach + hitRadius(t) || Math.abs(yOf(t) - fy) > 1.6) continue;
       if (d > 0.6 && angleTo(f.yaw, dx, dz) > S.arc / 2) continue;
       hits++;
       if (S.push) shieldPush(t, f, S);
@@ -817,14 +817,14 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       emit('galeDeflect', { fighter: gv, x: sp.x, y: sp.y, z: sp.z, spell: sp });
     }
     // 人に当たる：線分（前の位置 → 今の位置）と、体の円柱（聖火彈は少し太い）
-    const R = COMBAT.bodyRadius + (sp.kind === 'fireball' ? 0.25 : 0.05);
+    const R0 = sp.kind === 'fireball' ? 0.25 : 0.05;
     for (const v of fighters) {
       if (v === owner || v === sp.galeBy || !v.alive || v.hidden) continue;
       const g = yOf(v);
       if (sp.y < g - 0.2 || sp.y > g + stanceShape(v).height + 0.2) continue;
       const sx = sp.x - ox, sz = sp.z - oz, len2 = sx * sx + sz * sz || 1e-6;
       const kk = Math.max(0, Math.min(1, ((v.x - ox) * sx + (v.z - oz) * sz) / len2));
-      if (Math.hypot(ox + sx * kk - v.x, oz + sz * kk - v.z) > R) continue;
+      if (Math.hypot(ox + sx * kk - v.x, oz + sz * kk - v.z) > hitRadius(v) + R0) continue;
       // 水の衣（大海嘯の後）：飛ぶ奇跡（聖火彈・神罰雷）も弾く（水に呑まれて消える）
       if (v.aura?.kind === 'water') { emit('deflect', { target: v, x: sp.x, y: sp.y, z: sp.z, spell: sp }); return false; }
       if (sp.kind === 'fireball') { fireballBoom(sp); return false; }
@@ -866,7 +866,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     let hits = 0;
     for (const t of fighters) {
       if (t === owner || !t.alive || t.hidden) continue;
-      if (Math.hypot(t.x - s.x, t.z - s.z) > M.radius + COMBAT.bodyRadius || Math.abs(yOf(t) - s.y) > 3) continue;
+      if (Math.hypot(t.x - s.x, t.z - s.z) > M.radius + hitRadius(t) || Math.abs(yOf(t) - s.y) > 3) continue;
       const before = t.stats.hp;
       damage(t, M.damage, owner, { fromX: s.x, fromZ: s.z, kind: 'pillar', power: 'l', physical: false });
       if (!t.alive || t.stats.hp >= before) continue;
@@ -967,7 +967,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.25));
     for (let i = 0; i < n; i++) {
       f.x += dx / n; f.z += dz / n;
-      obstacles.resolve(f, BODY_RADIUS);
+      obstacles.resolve(f, radiusOf(f));
     }
     keepInside(f, match.areaRadius);
     if (!f.falling) f.y = floorAt(f.x, f.z, f.y);   // 落ちている間（天坑）は、床へ飛ばさない
@@ -1182,13 +1182,18 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     const H = CREATURES[f.creature].hug, t = a.hugged;
     const done = a.t >= H.off;
     if (!t.alive || !f.alive || t.huggedBy !== f || f.stun > H.break || done) { hugOff(f, a, done && t.alive && t.huggedBy === f); return; }
-    holdHug(f, t, H);
-    t.stun = Math.max(t.stun, H.off - a.t + 0.2);
+    if (!a.slammed) {
+      holdHug(f, t, H);
+      t.stun = Math.max(t.stun, H.off - a.t + 0.2);
+    }
     while (a.pricks < H.hits.length && a.t >= H.hits[a.pricks] && t.alive) {
+      // damage：数か、一回ごとの並び（籠屍の押し潰し。2026-12-07）。slamLast：最後の一回で突っ伏させる
+      const dmg = Array.isArray(H.damage) ? H.damage[a.pricks] : H.damage;
       a.pricks++;
-      damage(t, H.damage, f, { fromX: f.x, fromZ: f.z, power: 'l', grab: true });
-      if (t.alive && lastHit && lastHit.amount > 0) afflict(t, 'bleed', H.bleed, f);
+      damage(t, dmg, f, { fromX: f.x, fromZ: f.z, power: H.power || 'l', grab: true });
+      if (t.alive && H.bleed && lastHit && lastHit.amount > 0) afflict(t, 'bleed', H.bleed, f);
       emit('hugPrick', { fighter: f, target: t, n: a.pricks });
+      if (H.slamLast && a.pricks === H.hits.length && t.alive && lastHit && !lastHit.broke) { slamDown(f, t); a.slammed = true; }
     }
   }
   /** 放す。push：突き放す（相手はよろめいて hug.push m 下がる） */
@@ -1196,9 +1201,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     const H = CREATURES[f.creature].hug, t = a.hugged;
     a.hugged = null;
     if (t.huggedBy === f) t.huggedBy = null;
-    if (t.alive) {
+    if (t.alive && !a.slammed) {   // slammed：籠屍に押し潰されて突っ伏した（倒れたまま。起きるのは update の lying）
       t.stun = Math.min(t.stun, 0.2);
-      if (push && !firm(t)) { startReact(t, 'stagger', f.x, f.z); t.react.push = H.push; }
+      if (push && H.push && !firm(t)) { startReact(t, 'stagger', f.x, f.z); t.react.push = H.push; }
     }
     emit('hugOff', { fighter: f, target: t, push });
   }
@@ -1262,8 +1267,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     }
     let L = M.lunge || 0;
     if (L && lunge !== null) L = Math.max(0, Math.min(L, lunge));
-    else if (L) {
-      let best = null, bd = L + M.reach;
+    else if (L && M.aim !== false) {   // aim false：相手の手前で止まらず、いつも lunge m（籠屍の轢く。2026-12-07）
+      let best = null, bd = L + (M.reach ?? 1);   // 籠屍の跳躍・轢くは reach が無い
       for (const t of fighters) {
         if (t === f || !t.alive || t.hidden || t.creature) continue;
         const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
@@ -1278,7 +1283,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     f._clawCombo = -1;
     f.guarding = false;
     f.sprinting = false;
-    emit('swing', { fighter: f, heavy: M.power === 'h', tech: { hits: [M.windup], power: M.power } });   // 音は当たる時刻に（audio/sfx.js の swing）
+    if (!M.quiet) emit('swing', { fighter: f, heavy: M.power === 'h', tech: { hits: [M.windup], power: M.power } });   // 音は当たる時刻に（audio/sfx.js の swing）
     emit('clawMove', { fighter: f, key });
     return true;
   }
@@ -1308,6 +1313,99 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (step > 0) shove(f, fx * step, fz * step);
     }
   }
+  // ---- 籠屍の技（2026-12-07。利用者の指示「籠蜘蛛」。数は data.js の CREATURES.cage.moves） ----
+  /**
+   * 大きい体（籠屍。2026-12-07）：ほかの人が籠の中へ入り込まないよう、外へ押し出す。押し出したら true。
+   * 跳んでいる籠の下・地中の体・押し潰されている相手（籠の前に押さえられる）は押さない
+   */
+  const BIG_BODY = 0.5;
+  function bodyBlock(f) {
+    if (!f.alive || f.hidden || f.ladder || f.falling || f.dormant) return false;
+    let moved = false;
+    for (const b of fighters) {
+      if (b === f || !b.alive || b.dormant || f.huggedBy === b) continue;
+      const R = b.creature && CREATURES[b.creature]?.radius;
+      if (!R || R < BIG_BODY || b.under || (b.lift || 0) > 1.2 || Math.abs(yOf(f) - yOf(b)) > 1.5) continue;
+      const dx = f.x - b.x, dz = f.z - b.z, d = Math.hypot(dx, dz), need = R + radiusOf(f);
+      if (d >= need) continue;
+      const nx = d > 1e-4 ? dx / d : 1, nz = d > 1e-4 ? dz / d : 0;
+      shove(f, nx * (need - d), nz * (need - d));
+      moved = true;
+    }
+    return moved;
+  }
+  /** 籠屍の体から見た所（右 sx m・前 fz m）を、世界の座標へ */
+  function aheadOf(f, sx, fz) {
+    const rad = f.yaw * DEG, c = Math.cos(rad), s = Math.sin(rad);
+    return { x: f.x + c * sx - s * fz, z: f.z - s * sx - c * fz };
+  }
+  /** 円（中心 (x, z)・半径 r m）に体が掛かる相手（英雄。クリーチャー同士は当たらない） */
+  function inCircle(f, x, z, r, dy = 1.8) {
+    const fy = yOf(f), out = [];
+    for (const t of fighters) {
+      if (t === f || !t.alive || t.hidden || t.creature) continue;
+      if (Math.hypot(t.x - x, t.z - z) > r + hitRadius(t) || Math.abs(yOf(t) - fy) > dy) continue;
+      out.push(t);
+    }
+    return out;
+  }
+  /**
+   * まばらな踏みつけ（連擊 3 段目の strikes）と、倒れる籠（体当たりの fall）：決まった秒に、決まった所の円に当たる。
+   * strikes の 1 つ＝[秒, 右 m, 前 m, 半径 m, 傷, 強さ]（M.chain の秒ひるむ）。fall＝{ at, fwd, r, damage }（突っ伏す）
+   */
+  function cageStrikes(f, a, M) {
+    const list = M.strikes || [];
+    a.struck ??= 0;
+    while (a.struck < list.length && a.t >= list[a.struck][0]) {
+      const [, sx, fz, r, dmg, power] = list[a.struck++];
+      const p = aheadOf(f, sx, fz);
+      for (const t of inCircle(f, p.x, p.z, r)) {
+        damage(t, dmg, f, { fromX: f.x, fromZ: f.z, power });
+        clawEffects(f, t, { chain: M.chain }, lastHit);
+      }
+      emit('cageStomp', { fighter: f, x: p.x, z: p.z, n: a.struck, heavy: power === 'h' });
+    }
+    const F = M.fall;
+    if (F && !a.fell && a.t >= F.at) {
+      a.fell = true;
+      const p = aheadOf(f, 0, F.fwd);
+      for (const t of inCircle(f, p.x, p.z, F.r)) {
+        damage(t, F.damage, f, { fromX: f.x, fromZ: f.z, power: 'h', impact: 60 });
+        clawEffects(f, t, { slam: true }, lastHit);
+      }
+      emit('cageFall', { fighter: f, x: p.x, z: p.z });
+    }
+  }
+  /** 籠を回して轢く（強擊 2 段目）：from〜to 秒の間、籠（体の前 0.4 m・半径 r m）に触れた相手を 1 度ずつ轢く（突っ伏す） */
+  function cageRoll(f, a, R) {
+    if (a.t < R.from || a.t > R.to) return;
+    const hit = a._rolled || (a._rolled = new Set());
+    const p = aheadOf(f, 0, 0.4);
+    for (const t of inCircle(f, p.x, p.z, R.r)) {
+      if (hit.has(t)) continue;
+      hit.add(t);
+      damage(t, R.damage, f, { fromX: f.x, fromZ: f.z, power: 'h', impact: 60, grab: true });
+      clawEffects(f, t, { slam: true }, lastHit);
+      emit('cageRollHit', { fighter: f, target: t });
+    }
+  }
+  /**
+   * 跳躍の着地（2026-12-07。利用者の指示「直撃した敵は突っ伏し状態になります。当たった敵は吹き飛ばされます」）：
+   * 着いた所から inner m の内（直撃）は damage の傷で突っ伏し、outer m の内は outerDamage の傷で吹き飛ぶ（blow m）。楯では防げない（回避で避ける）
+   */
+  function cageQuake(f, M) {
+    const Q = M.quake;
+    for (const t of inCircle(f, f.x, f.z, Q.outer, 2.5)) {
+      const direct = Math.hypot(t.x - f.x, t.z - f.z) <= Q.inner + hitRadius(t);
+      damage(t, direct ? Q.damage : Q.outerDamage, f, { fromX: f.x, fromZ: f.z, power: 'h', impact: 80, grab: true });
+      const r = lastHit;
+      if (!r || r.broke || !t.alive) continue;
+      if (direct) clawEffects(f, t, { slam: true }, r);
+      else if (!r.steady && !(t.lying > 0)) blowFrom(t, f.x, f.z, Q.blow, f);
+    }
+    emit('cageLand', { fighter: f, x: f.x, z: f.z, inner: Q.inner, outer: Q.outer });
+  }
+
   /**
    * クリーチャーの技（key：c1・c2・c3・heavy・hook・summon・curse。CREATURES の moves）。今の段の次（move.next）は、途中なら次の段として覚え、
    * 当たった後の link 秒で移る。始めた・覚えたら true
@@ -1335,8 +1433,12 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     const T = CREATURES[f.creature], P = T.play || {};
     const padHeavy = !!input.heavy && !f._padHeavy;
     f._padHeavy = !!input.heavy;
-    // 長押し：強攻撃（耕屍）か讀經（誦屍）
-    const hold = () => (T.moves?.heavy ? creatureMove(f, 'heavy') : T.chant ? creatureChantStart(f, T.chant) : false);
+    // 長押し：強攻撃（耕屍）か讀經（誦屍）。籠屍の体当たりの途中なら、2 段目（轢く。2026-12-07）
+    const hold = () => {
+      const a = f.action;
+      if (a?.kind === 'claw' && a.move.after && a.move.next) return creatureMove(f, a.move.next);
+      return T.moves?.heavy ? creatureMove(f, 'heavy') : T.chant ? creatureChantStart(f, T.chant) : false;
+    };
     // 叢鬼（2026-12-06）：操ボタンで潜る。地中にいる間は、攻擊ボタンか操ボタンで飛び出す（ほかのことはできない）
     if (T.burrow && f.under) {
       if (k.pressed || k.ctrlPressed || k.ultPressed || padHeavy) burrowOut(f);
@@ -1347,12 +1449,12 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     if (k.ultPressed && P.ult) { creatureMove(f, P.ult); return; }     // 必殺ボタン：拘束攻撃（耕屍）・呪詛（誦屍）
     if (k.ctrlPressed && P.ctrl) { creatureMove(f, P.ctrl); return; }  // 操ボタン：召喚（誦屍）
     if (k.pressed && (!f.action || (f.action.kind === 'claw' && f.action.hit)) && tryCritical(f)) return;
-    if (padHeavy && !f.action) { hold(); return; }
+    if (padHeavy && (!f.action || f.action.move?.after)) { hold(); return; }
     // run：走りながら押した（鎖童の騎頸）。走りをやめたのと同じ時に押しても騎頸になるよう、走っていた時刻から RIDE_GRACE 秒まで見る
     if (f.gait === 'run') f._ranAt = clock;
     if (k.pressed) f._press = { at: clock, used: false, run: !f.action && clock - (f._ranAt ?? -9) <= RIDE_GRACE };
     const p = f._press;
-    if (k.held && p && !p.used && clock - p.at >= TECH.hold && !f.action) { p.used = true; hold(); }
+    if (k.held && p && !p.used && clock - p.at >= TECH.hold && (!f.action || f.action.move?.after)) { p.used = true; hold(); }
     if (k.released) {
       if (p && !p.used) {
         const a = f.action, R = T.moves?.ride;
@@ -1407,7 +1509,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     for (const t of fighters) {
       if (!t.alive || t === owner || t === w.from || t.hidden || t.dormant) continue;
       const dx = t.x - w.x, dz = t.z - w.z, d = Math.hypot(dx, dz);
-      if (d > w.r + COMBAT.bodyRadius) continue;
+      if (d > w.r + hitRadius(t)) continue;
       if (w.half < 180 && d > 0.6 && angleTo(w.yaw, dx, dz) > w.half) continue;
       if (Math.abs(yOf(t) - w.y) > 2) continue;
       if (t.creature) {
@@ -1444,7 +1546,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (t === f || !t.alive || t.hidden) continue;
       if (f.creature && t.creature) continue;   // クリーチャー同士は当たらない（鎖童の重りを振り回しても、仲間には当たらない）
       const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
-      if (d > w.reach + COMBAT.bodyRadius) continue;
+      if (d > w.reach + hitRadius(t)) continue;
       if (Math.abs(yOf(t) - fy) > 1.6) continue;
       if (d > 0.6 && angleTo(f.yaw, dx, dz) > w.arc / 2) continue;
       // 耕屍の鍬（クリーチャー。data.js の CREATURES の drain）：楯・防禦で受けた相手は、鍬で引っ掛けられてスタミナを大きく削られる（尽きると崩れる）
@@ -1540,7 +1642,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       const sx = p.x - ox, sz = p.z - oz, len2 = sx * sx + sz * sz || 1e-6;
       const k = Math.max(0, Math.min(1, ((t.x - ox) * sx + (t.z - oz) * sz) / len2));
       const lx = ox + sx * k - t.x, lz = oz + sz * k - t.z;
-      if (Math.hypot(lx, lz) <= COMBAT.bodyRadius + wide) {
+      if (Math.hypot(lx, lz) <= hitRadius(t) + wide) {
         // 水の衣（大海嘯の後）：ふつうの矢は弾く（跳ね返って落ちる。誰にも当たらない）。貫く矢・嵐の大矢は弾けない（傷は半分）
         if (!p.pierce && t.aura?.kind === 'water') {
           p.deflected = true;
@@ -1594,6 +1696,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     replay(type, data) { (listeners[type] || []).forEach((fn) => fn(data)); },
     /** ほかの部品の知らせを、戦いの知らせとして出す（子へも届く。game/creatures.js の召喚・崩れる。2026-12-05） */
     notify: emit,
+    /** 大きい体（籠屍）から押し出す（この iPad の自分は、操作の位置を写した後に match-session.js から呼ぶ。人が動かさない体は update が押す） */
+    bodyBlock,
     // 属性の当たり・状態異常を溜める・吹き飛ばす（計算の試験と、③-2 の操の技から使う）
     afflict, elementHit, knock, criticalWound, guardBreak, armorOf,
 
@@ -1912,7 +2016,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
               const [l0, l1] = M.lungeAt || [0, M.windup];
               if (a.t > l0) {
                 // 始めに速く終わりにゆっくり。lungeEase 'in' はだんだん速く（耕屍の拘束：構えてから加速して降りかかる。2026-12-06）
-                const u = Math.min(1, (a.t - l0) / (l1 - l0)), goal = L * (M.lungeEase === 'in' ? u * u : 1 - (1 - u) * (1 - u)), step = goal - (a.moved || 0);
+                // 'lin' は同じ速さ（籠屍の跳躍・轢く。2026-12-07）
+                const u = Math.min(1, (a.t - l0) / (l1 - l0)), goal = L * (M.lungeEase === 'in' ? u * u : M.lungeEase === 'lin' ? u : 1 - (1 - u) * (1 - u)), step = goal - (a.moved || 0);
                 a.moved = goal;
                 const rad = (f.yaw * Math.PI) / 180;
                 shove(f, -Math.sin(rad) * step, -Math.cos(rad) * step);
@@ -1922,13 +2027,20 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
               a.hit = true;
               if (M.summon) emit('summonCall', { fighter: f });   // 誦屍の召喚：屍を呼ぶのは game/creatures.js（director.summon）
               else if (M.curse) curseWave(f);                       // 誦屍の呪詛：闇の衝撃波
-              else meleeHit(f, M);
+              else if (M.quake) cageQuake(f, M);                    // 籠屍の跳躍：落ちた所のまわり
+              else if (M.reach) meleeHit(f, M);                     // 籠屍の踏みつけ・轢く・立ち上がりは、下の strikes・roll（reach が無い）
             }
+            if (M.strikes || M.fall) cageStrikes(f, a, M);   // 籠屍（2026-12-07）：まばらな踏みつけ・倒れる籠
+            if (M.roll) cageRoll(f, a, M.roll);
             if (a.hugged) hugStep(f, a);   // 叢鬼の抱擁：抱えて刺す
             else if (M.hug && a.hit && a.cut == null && a.t >= M.windup + 0.05) a.cut = M.windup + (CREATURES[f.creature].hug.miss ?? 0.6);   // 抱擁の空振り：腕を閉じた後、すぐ戻る
             if (f.action !== a) { /* 当たって別の行動に替わった（騎頸で肩に乗った） */ }
             else if (a.next && a.hit && a.t >= (M.link ?? T)) startClaw(f, a.next);
-            else if (a.t >= T) { if (M.next) { f._clawCombo = clock + CLAW_COMBO; f._clawNext = M.next; } f.action = null; }
+            else if (a.t >= T) {
+              if (M.next && !M.after) { f._clawCombo = clock + CLAW_COMBO; f._clawNext = M.next; }
+              f.action = null;
+              if (M.after) startClaw(f, M.after);   // 籠屍の体当たりの後、轢かなければ立ち上がる（rise）
+            }
           } else if (a.kind === 'chant') {
             // 誦屍の讀經：at 秒から読み終わるまで、まわりの仲間を狂信にする（game/creatures.js が毎フレーム見る）。time 秒で終わる
             if (a.t >= a.time) { f.action = null; emit('chantEnd', { fighter: f }); creatureFrenzy(f); }   // 読み終えたら、自分も發狂する
@@ -1996,7 +2108,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
             const step = goal - a.moved;
             a.moved = goal;
             f.x += a.dirX * step; f.z += a.dirZ * step;
-            obstacles.resolve(f, BODY_RADIUS);
+            obstacles.resolve(f, radiusOf(f));
             keepInside(f, match.areaRadius);
             f.y = floorAt(f.x, f.z, f.y);
             if (a.t >= d.duration) f.action = null;
@@ -2011,6 +2123,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         const busy = f.hidden || f.helpless > 0 || f.stun > 0 || !!f.action;
         f.moveScale = (drawing ? COMBAT.drawMoveScale : busy ? COMBAT.attackMoveScale : f.guarding ? COMBAT.guardMoveScale : 1) * (f.wet > 0 ? EW.slow : 1);   // 濡れている間は遅い
       }
+      for (const f of fighters) if (!f.human) bodyBlock(f);   // 大きい体（籠屍）の中へ入り込まない（人が動かす体は、その iPad が押す）
       for (let i = projectiles.length - 1; i >= 0; i--) {
         if (!stepProjectile(projectiles[i], dt)) projectiles.splice(i, 1);
       }
