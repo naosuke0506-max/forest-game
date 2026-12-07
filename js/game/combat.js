@@ -54,7 +54,7 @@ export function attackStats(weaponId, heavy = false) {
  * @param {object} [opt.senses] 目（game/senses.js）
  * @param {(x: number, z: number) => ({ kind: 'grass'|'tree', x: number, z: number }|null)} [opt.flammable] 燃える物（草・木）。火炎の人が触れると火が移る
  */
-export function createCombat({ match, heightAt, obstacles, groundAt = null, hiding = null, cover = null, senses = null, flammable = null, sight = null }) {
+export function createCombat({ match, heightAt, obstacles, groundAt = null, hiding = null, cover = null, senses = null, flammable = null, sight = null, soilAt = null }) {
   const floorAt = groundAt || ((x, z) => heightAt(x, z));
   const yOf = (f) => f.y ?? heightAt(f.x, f.z);   // 足の高さ（家の二階にいれば高い）
   const projectiles = [];
@@ -95,6 +95,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     if (target.invuln > 0) return;   // 蘇ったばかり（蘇生の奇跡）・必殺技の間：傷を受けない
     let amount = (raw * (attacker ? attacker.stats.attack : 1) * target.armor) / target.stats.defense;
     if (firm(target)) amount *= 1 - target.aura.cut;   // 水の衣（大海嘯の後）・岩の鎧（千岩槍獄の後）：受ける傷が半分
+    // 叢鬼（2026-12-06）：地中にいる間と、飛び出す瞬間（emerge.cutTime 秒まで）は傷が減る（利用者の指示「その瞬間 50% カット」）
+    const BU = target.creature ? CREATURES[target.creature]?.burrow : null;
+    if (BU && (target.under || (a?.kind === 'emerge' && a.t <= BU.emerge.cutTime))) amount *= 1 - BU.emerge.cut;
     // 淨炎（奇跡）：鎚矛が炎をまとっている間の近接の当たりは、炎の傷を足す（あとで elementHit。楯でも半分通る）
     const flaming = physical && kind === 'melee' && attacker?.flame > 0;
     // 光壁（奇跡）：攻めた所と受ける人の間に光の壁があれば、壁が受け止める（壁を張った人の攻撃は通る。必殺技の衝撃波は通る）
@@ -170,6 +173,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       match.eliminate(target, attacker);
       return;
     }
+    if (target.under) burrowOut(target, true);   // 叢鬼：地中で斬られた。驚いて飛び出す（飛び出す瞬間も傷が減る）
     // 光輪（天門開闢の後）：受けた傷の一部を、攻めた人へ光で返す（返した光は、また返さない）
     if (target.aura?.kind === 'holy' && attacker && attacker !== target && attacker.alive && kind !== 'reflect' && amount > 0) {
       const back = amount * ULT_SPECS.cleric.aura.reflect;
@@ -1026,6 +1030,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     if (M.bleed && r.amount > 0 && t.alive) afflict(t, 'bleed', M.bleed * (r.guarded ? 0.5 : 1), f);
     if (!t.alive || r.guarded || r.steady || t.lying > 0) return;
     if (M.ride) rideOn(f, t);   // 鎖童の騎頸：肩に乗る
+    else if (M.hug) hugOn(f, t);   // 叢鬼の抱擁：抱きしめて刺す
     else if (M.grab) hookDown(f, t, M);
     else if (M.blow) blowDown(f, t, M);
     else if (M.slam) slamDown(f, t);
@@ -1152,6 +1157,99 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     emit('rideOff', { fighter: f, target: t, kick });
   }
   /**
+   * 抱擁（叢鬼。2026-12-06。利用者の指示「大きく両腕を広げて、敵を抱擁し、チクチクと全身の草で突き刺す」）：
+   * 腕を閉じた時に当たった相手（1 人だけ）を、叢鬼の前 hug.gap m に抱えて、叢鬼の方を向かせる。抱えている間、相手は動けない。
+   * hits の秒に刺し（傷と出血。楯では防げない）、off 秒に突き放す。水の衣・岩の鎧・重い間・泳いでいる・梯子・落ちている・肩に乗られている相手は抱えられない（腕を閉じた時の傷だけ）
+   */
+  function hugOn(f, t) {
+    const H = CREATURES[f.creature]?.hug, a = f.action;
+    if (!H || a?.kind !== 'claw' || !a.move.hug || a.hugged || firm(t) || t.heavy > 0 || t.huggedBy || t.riddenBy || t.swimming || t.ladder || t.falling) return;
+    stopFor(t);
+    t.huggedBy = f;
+    a.hugged = t; a.pricks = 0;
+    t.yaw = Math.atan2(-(f.x - t.x), -(f.z - t.z)) / DEG;   // 叢鬼の方を向く
+    holdHug(f, t, H);
+    t.stun = Math.max(t.stun, H.off - a.t + 0.2);
+    emit('hug', { fighter: f, target: t });
+  }
+  /** 抱えた相手を叢鬼の前へ置く */
+  function holdHug(f, t, H) {
+    const rad = f.yaw * DEG;
+    shove(t, f.x - Math.sin(rad) * H.gap - t.x, f.z - Math.cos(rad) * H.gap - t.z);
+  }
+  /** 抱えている間（毎フレーム）：決まった秒に刺す。off 秒か、叢鬼が強くひるんだ・どちらかが倒れたら放す */
+  function hugStep(f, a) {
+    const H = CREATURES[f.creature].hug, t = a.hugged;
+    const done = a.t >= H.off;
+    if (!t.alive || !f.alive || t.huggedBy !== f || f.stun > H.break || done) { hugOff(f, a, done && t.alive && t.huggedBy === f); return; }
+    holdHug(f, t, H);
+    t.stun = Math.max(t.stun, H.off - a.t + 0.2);
+    while (a.pricks < H.hits.length && a.t >= H.hits[a.pricks] && t.alive) {
+      a.pricks++;
+      damage(t, H.damage, f, { fromX: f.x, fromZ: f.z, power: 'l', grab: true });
+      if (t.alive && lastHit && lastHit.amount > 0) afflict(t, 'bleed', H.bleed, f);
+      emit('hugPrick', { fighter: f, target: t, n: a.pricks });
+    }
+  }
+  /** 放す。push：突き放す（相手はよろめいて hug.push m 下がる） */
+  function hugOff(f, a, push) {
+    const H = CREATURES[f.creature].hug, t = a.hugged;
+    a.hugged = null;
+    if (t.huggedBy === f) t.huggedBy = null;
+    if (t.alive) {
+      t.stun = Math.min(t.stun, 0.2);
+      if (push && !firm(t)) { startReact(t, 'stagger', f.x, f.z); t.react.push = H.push; }
+    }
+    emit('hugOff', { fighter: f, target: t, push });
+  }
+
+  // ---- 叢鬼の潜る・飛び出す（2026-12-06。利用者の指示「大体地中に潜伏しており、姿を現しているのは頭部のみ」。数は data.js の CREATURES.thicket.burrow） ----
+  //   潜る（action 'burrow'）→ 地中（f.under。見た目の高さ f.lift＝burrow.depth。頭だけが地面の上）→ 飛び出す（action 'emerge'）。
+  //   当たり判定は地面のまま（地中の叢鬼も斬れる。斬られると驚いて飛び出す）
+  /** 潜れる所か（土の上。床・橋・水の中・洞窟・家の中・舗装の上は潜れない。soilAt が無ければ、どこでも＝計算の試験） */
+  const canBurrow = (f) => !soilAt || soilAt(f.x, f.z, f.y ?? null);
+  /** 潜り始める。潜れない所なら 'burrowNo' を知らせる。始めたら true */
+  function burrowIn(f) {
+    const B = CREATURES[f.creature]?.burrow;
+    if (!B || !f.alive || f.under || f.action || f.stun > 0 || f.helpless > 0 || f.pinned > 0 || f.paralyzed > 0 || f.lying > 0) return false;
+    if (f.swimming || f.falling || f.ladder || f.huggedBy || f.riddenBy) return false;
+    if (!canBurrow(f)) { emit('burrowNo', { fighter: f }); return false; }
+    f.action = { kind: 'burrow', t: 0, time: B.time, clip: B.clip };
+    f.guarding = false;
+    f.sprinting = false;
+    emit('burrow', { fighter: f });
+    return true;
+  }
+  /** 飛び出す（地中から・潜る途中から）。startled：斬られて驚いた。飛び出したら true */
+  function burrowOut(f, startled = false) {
+    const B = CREATURES[f.creature]?.burrow;
+    if (!B || !f.alive || (!f.under && f.action?.kind !== 'burrow')) return false;
+    const from = f.lift || 0;   // 潜る途中なら、今の深さから
+    f.under = false;
+    f.stun = 0; f.react = null;
+    f.action = { kind: 'emerge', t: 0, time: B.emerge.time, clip: B.emerge.clip, from };
+    emit('emerge', { fighter: f, startled });
+    return true;
+  }
+  /** 潜る・飛び出す動きの間（毎フレーム）：見た目の高さを動かす。終わったら true */
+  function burrowStep(f, a) {
+    const B = CREATURES[f.creature].burrow;
+    if (a.kind === 'burrow') {
+      const [s0, s1] = B.sink, u = Math.min(1, Math.max(0, (a.t - s0) / (s1 - s0)));
+      f.lift = B.depth * u * u;   // だんだん速く沈む
+      if (a.t < a.time) return false;
+      f.under = true; f.lift = B.depth;
+      emit('burrowed', { fighter: f });
+      return true;
+    }
+    const [r0, r1] = B.emerge.rise, u = Math.min(1, Math.max(0, (a.t - r0) / (r1 - r0)));
+    f.lift = (a.from ?? B.depth) * (1 - u) * (1 - u);   // 始めに速く上がる
+    if (a.t < a.time) return false;
+    f.lift = 0;
+    return true;
+  }
+
+  /**
    * 耕屍の技を始める。拘束攻撃はエネルギーを使い（足りなければ 'energyShort'）、前（左右 35 度）にいる一番近い相手の方を向いて、
    * その手前まで踏み込む（行き過ぎない。lunge を渡せばその m）
    */
@@ -1239,6 +1337,13 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     f._padHeavy = !!input.heavy;
     // 長押し：強攻撃（耕屍）か讀經（誦屍）
     const hold = () => (T.moves?.heavy ? creatureMove(f, 'heavy') : T.chant ? creatureChantStart(f, T.chant) : false);
+    // 叢鬼（2026-12-06）：操ボタンで潜る。地中にいる間は、攻擊ボタンか操ボタンで飛び出す（ほかのことはできない）
+    if (T.burrow && f.under) {
+      if (k.pressed || k.ctrlPressed || k.ultPressed || padHeavy) burrowOut(f);
+      f._press = null;
+      return;
+    }
+    if (k.ctrlPressed && P.ctrl === 'burrow') { burrowIn(f); return; }
     if (k.ultPressed && P.ult) { creatureMove(f, P.ult); return; }     // 必殺ボタン：拘束攻撃（耕屍）・呪詛（誦屍）
     if (k.ctrlPressed && P.ctrl) { creatureMove(f, P.ctrl); return; }  // 操ボタン：召喚（誦屍）
     if (k.pressed && (!f.action || (f.action.kind === 'claw' && f.action.hit)) && tryCritical(f)) return;
@@ -1707,11 +1812,14 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     update(dt) {
       clock += dt;
       for (const f of fighters) {
-        if (!f.alive) { if (f.boltForm || f.greatBow || f.lift) moves.cancel(f); f.aura = null; f.launch = null; f.pinned = 0; if (f.gale) ctrl.tick(f, dt); continue; }   // 倒れた：稲妻の姿・大弓・浮いた体・纏う物を外す
+        if (!f.alive) { if (f.boltForm || f.greatBow || f.lift) moves.cancel(f); f.aura = null; f.launch = null; f.pinned = 0; f.under = false; f.huggedBy = null; if (f.gale) ctrl.tick(f, dt); continue; }   // 倒れた：稲妻の姿・大弓・浮いた体（叢鬼の地中も）・纏う物を外す
         updateAura(f, dt);
         ctrl.tick(f, dt);   // 操の待ち時間・旋風の残り
         if (f.boltForm && f.action?.kind !== 'control' && f.action?.kind !== 'ult') f.boltForm = false;   // 雷步が途切れた   // 必殺技の後に纏う物（水の衣・雷の衣・岩の鎧・紅蓮の衣・光輪）と鷹の目
         if (f.pinned > 0) f.pinned = Math.max(0, f.pinned - dt);
+        // 抱擁で抱えられている：抱えている叢鬼が技をやめた（致命攻撃を受けた・倒れた）なら放される
+        if (f.huggedBy && (f.huggedBy.action?.hugged !== f || !f.huggedBy.alive)) { f.huggedBy = null; f.stun = Math.min(f.stun, 0.2); }
+        if (f.under) f.lift = CREATURES[f.creature]?.burrow?.depth ?? 0;   // 叢鬼が地中にいる：頭だけを出したまま
         if (f.launch) {   // 打ち上げられた（見た目の高さ）
           const L = f.launch;
           L.t += dt;
@@ -1792,7 +1900,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
             // クリーチャーの攻撃（game/creature-ai.js が始める。耕屍の技は creatureMove）：踏み込む分（鎖童の跳びかかり・耕屍の拘束攻撃。
             // lungeAt の間。無ければ振りかぶりの間）だけ前へ進み、windup 秒に当たる。動きの長さは time（無ければ windup + recovery）。
             // 耕屍の一撃目の途中で二撃目を押してあれば（next）、当たった後の link 秒で移る
-            const M = a.move, T = M.time ?? (M.windup + M.recovery), L = a.lunge ?? M.lunge ?? 0;
+            const M = a.move, T = a.cut ?? M.time ?? (M.windup + M.recovery), L = a.lunge ?? M.lunge ?? 0;   // cut：叢鬼の抱擁が空振りした（早く終える）
             if (M.steps) clawSteps(f, a, M.steps);
             // 跳ぶ（鎖童の擲球・騎頸。hop＝[始め, 終わり, 高さ m]）：見た目の高さ f.lift（当たり判定は地面のまま）
             if (M.hop) {
@@ -1816,6 +1924,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
               else if (M.curse) curseWave(f);                       // 誦屍の呪詛：闇の衝撃波
               else meleeHit(f, M);
             }
+            if (a.hugged) hugStep(f, a);   // 叢鬼の抱擁：抱えて刺す
+            else if (M.hug && a.hit && a.cut == null && a.t >= M.windup + 0.05) a.cut = M.windup + (CREATURES[f.creature].hug.miss ?? 0.6);   // 抱擁の空振り：腕を閉じた後、すぐ戻る
             if (f.action !== a) { /* 当たって別の行動に替わった（騎頸で肩に乗った） */ }
             else if (a.next && a.hit && a.t >= (M.link ?? T)) startClaw(f, a.next);
             else if (a.t >= T) { if (M.next) { f._clawCombo = clock + CLAW_COMBO; f._clawNext = M.next; } f.action = null; }
@@ -1824,6 +1934,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
             if (a.t >= a.time) { f.action = null; emit('chantEnd', { fighter: f }); creatureFrenzy(f); }   // 読み終えたら、自分も發狂する
           } else if (a.kind === 'frenzy') {
             if (a.t >= a.time) f.action = null;
+          } else if (a.kind === 'burrow' || a.kind === 'emerge') {
+            if (burrowStep(f, a)) f.action = null;   // 叢鬼が潜る・飛び出す
           } else if (a.kind === 'ride') {
             if (rideStep(f, a)) f.action = null;   // 鎖童の騎頸：肩に乗って頭を叩き、跳び降りる
           } else if (a.kind === 'release' && a.t >= 0.25) {
@@ -1932,6 +2044,11 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     creatureChant: (f, chant) => creatureChantStart(f, chant),
     /** 發狂の動きを始める（誦屍の讀經で狂信になった屍。game/creatures.js）。始めたら true */
     creatureFrenzy: (f) => creatureFrenzy(f),
+    /** 叢鬼が潜る・飛び出す（2026-12-06。AI の叢鬼。game/creature-ai.js）。始めたら true */
+    creatureBurrow: (f) => burrowIn(f),
+    creatureEmerge: (f, startled = false) => burrowOut(f, startled),
+    /** 叢鬼が今いる所に潜れるか */
+    canBurrow: (f) => canBurrow(f),
     /** 誦屍の呪詛の衝撃波（広がっている間。見た目・試験用） */
     waves,
     /** 武器の情報（見た目や bot が使う） */

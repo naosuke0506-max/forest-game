@@ -39,6 +39,7 @@ export function createCreature(id, type, slot = null) {
     tilling: false,          // 畑を耕している（見た目は耕す動き。game/creature-ai.js）
     master: null,            // 付いていく誦屍の番号（呼ばれた屍。2026-12-05）
     bornAt: 0,               // 呼ばれた時刻（多すぎると古いものから崩れる）
+    under: false,            // 地中に潜っている（叢鬼。2026-12-06。頭だけが地面の上。game/combat.js の burrow）
   };
   initStance(c);
   return c;
@@ -102,7 +103,7 @@ export function becomeCreature(f, type) {
     creature: type, backstab: !!T.backstab, mutated: true,
     weapon: null, primary: null, sidearm: null, shield: null, left: null, leftLabel: null,
     weight: T.weight, armor: T.armor, size: T.size,
-    energy: T.energy?.max ?? 0, lying: 0, tilling: false, ultLeft: 0,
+    energy: T.energy?.max ?? 0, lying: 0, tilling: false, ultLeft: 0, under: false, lift: 0,
   });
   f.stats.maxHp = hp; f.stats.hp = hp; f.stats.speed = T.speed;
   return f;
@@ -128,7 +129,7 @@ export function fromRect(h, u, v) {
  * @param {object} [o.sight] 視線をさえぎる物（game/sight.js）
  * @param {object} [o.combat] 戦いの計算（誦屍の召喚の知らせ 'summonCall' を聞いて屍を呼ぶ）
  */
-export function createCreatureDirector({ match, rng, plan = null, obstacles, zones = null, insideHouse = null, heightAt, groundAt = null, sight = null, combat = null }) {
+export function createCreatureDirector({ match, rng, plan = null, obstacles, zones = null, insideHouse = null, heightAt, groundAt = null, sight = null, combat = null, soilAt = null }) {
   const pool = match.creatures;
   const listeners = {};
   const emit = (type, data) => (listeners[type] || []).forEach((fn) => fn(data));
@@ -141,9 +142,10 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
   const pick = (arr) => arr[Math.floor(rng.next() * arr.length)];
   const between = (a, b) => a + rng.next() * (b - a);
 
-  /** 出してよい所か：出せるなら床の高さ、だめなら null */
-  function okSpot(x, z) {
+  /** 出してよい所か：出せるなら床の高さ、だめなら null。soil：土の上だけ（地中に潜んで出る叢鬼） */
+  function okSpot(x, z, soil = false) {
     if (Math.hypot(x, z) > match.areaRadius - 4) return null;
+    if (soil && soilAt && !soilAt(x, z, null)) return null;
     if (!obstacles.isFree(x, z, 0.8, true)) return null;
     if (zones?.wet && zones.wet(x, z) > 0.05) return null;
     if (zones?.caveArea && zones.caveArea(x, z) > 0) return null;
@@ -181,6 +183,17 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
       }
       if (plazas.length) { const p = pick(plazas), a = rng.next() * Math.PI * 2, r = p.r * between(0.3, 0.95); return { x: p.x + Math.cos(a) * r, z: p.z + Math.sin(a) * r }; }
       if (houses.length) return nearHouse(2, 5);
+    } else if (type === 'thicket') {
+      // 叢鬼（2026-12-06）：畑の縁の草むらか、村の外の草地（家から 14 m より遠い所）。地中に潜んで待つ
+      if (fields.length && rng.next() < 0.4) {
+        const f = pick(fields), side = rng.next() < 0.5, s = rng.next() < 0.5 ? 1 : -1, off = between(1.2, 3.5);
+        return side ? fromRect(f, s * (f.w / 2 + off), between(-f.d / 2, f.d / 2)) : fromRect(f, between(-f.w / 2, f.w / 2), s * (f.d / 2 + off));
+      }
+      for (let k = 0; k < 8; k++) {
+        const a = rng.next() * Math.PI * 2, r = 10 + Math.sqrt(rng.next()) * (match.areaRadius - 20);
+        const p = { x: Math.cos(a) * r, z: Math.sin(a) * r };
+        if (!houses.some((h) => Math.hypot(h.x - p.x, h.z - p.z) < 14)) return p;
+      }
     } else if (houses.length) return nearHouse(0.9, 2.5);
     // 村の無い所（計算の試験など）：森のどこか
     const a = rng.next() * Math.PI * 2, r = 10 + Math.sqrt(rng.next()) * (match.areaRadius - 20);
@@ -190,7 +203,7 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
   function findSpot(type) {
     for (let k = 0; k < 30; k++) {
       const p = candidate(type);
-      const y = okSpot(p.x, p.z);
+      const y = okSpot(p.x, p.z, !!CREATURES[type].burrow);
       if (y !== null) return { x: p.x, z: p.z, y, yaw: rng.next() * 360 - 180, field: p.field || null };
     }
     return null;
@@ -198,6 +211,9 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
 
   function spawn(c, p) {
     wake(c, p);
+    // 叢鬼（2026-12-06）：地中に潜んだ姿で出る（頭だけが出ている）
+    const B = CREATURES[c.creature].burrow;
+    if (B) { c.under = true; c.lift = B.depth; }
     emit('spawn', { creature: c });
   }
 

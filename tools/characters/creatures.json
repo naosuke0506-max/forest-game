@@ -136,6 +136,36 @@
         "ax_crit": { "from": "moves:hatchet_moves", "clip": "ax_crit" },
         "ax_frenzy": { "from": "moves:hatchet_moves", "clip": "ax_frenzy" }
       }
+    },
+    "thicket": {
+      "source": "thicket.glb",
+      "rig": "tripo",
+      "targetTris": 8000,
+      "textureSize": 1024,
+      "grip": { "R": 70, "L": 70 },
+      "sockets": {},
+      "clips": {
+        "walk":   { "from": "meshy", "clip": "Slow_Orc_Walk", "loop": true },
+        "back":   { "from": "meshy", "clip": "Slow_Orc_Walk", "loop": true, "reverse": true },
+        "run":    { "from": "meshy", "clip": "Running", "loop": true },
+        "hit":    { "from": "hero:cleric", "clip": "hit" },
+        "stagger": { "from": "hero:cleric", "clip": "stagger" },
+        "death":  { "from": "meshy", "clip": "Dead", "trim": [0.4, 3.0], "move": true },
+        "prone_up": { "from": "meshy", "clip": "Arise" },
+        "as_back_v":  { "from": "hero:cleric", "clip": "as_back_v", "move": true },
+        "as_blunt_v": { "from": "hero:cleric", "clip": "as_blunt_v", "move": true },
+        "as_slide_v": { "from": "hero:cleric", "clip": "as_slide_v", "move": true },
+        "supine_up":  { "from": "hero:cleric", "clip": "supine_up", "move": true },
+        "idle":   { "from": "moves:thicket_moves", "clip": "gr_idle", "loop": true },
+        "gr_c1":  { "from": "moves:thicket_moves", "clip": "gr_c1" },
+        "gr_c2":  { "from": "moves:thicket_moves", "clip": "gr_c2" },
+        "gr_heavy": { "from": "moves:thicket_moves", "clip": "gr_heavy" },
+        "gr_hug": { "from": "moves:thicket_moves", "clip": "gr_hug" },
+        "gr_burrow": { "from": "moves:thicket_moves", "clip": "gr_burrow" },
+        "gr_under": { "from": "moves:thicket_moves", "clip": "gr_under", "loop": true },
+        "gr_emerge": { "from": "moves:thicket_moves", "clip": "gr_emerge" },
+        "gr_frenzy": { "from": "moves:thicket_moves", "clip": "gr_frenzy" }
+      }
     }
   }
 }

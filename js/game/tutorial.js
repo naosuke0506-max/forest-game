@@ -317,9 +317,30 @@ export const LESSONS = {
       { text: '無防備な間に、正面から攻擊ボタン（「致命」に変わる）で、鉄球を頭の上から叩きつける', done: (S) => S.fatals >= 1 },
     ],
   },
+  // 叢鬼を操作する（2026-12-06。利用者の指示「大体地中に潜伏しており、姿を現しているのは頭部のみ。敵が近くを通ったら、地上に飛び出ます」）：
+  //   大廳の教練で「魔物」→ 叢鬼。案山子は 3 人：前の少し先（潜って近づき、飛び出して連擊）・左の先（強擊のツル）・右（抱擁）。教練では氣力が 5 倍の速さで溜まる
+  thicket: {
+    name: '叢鬼', creature: 'thicket', desc: '叢鬼を操作する。地中に潜み、近づいて飛び出す。腕とツルの連擊・ツルの強擊・抱擁を覚える（致命攻撃は受けない）',
+    bots: [{ char: 'sword', role: 'dummy' }, { char: 'blunt', role: 'dummy' }, { char: 'shield', role: 'guard' }],
+    setup({ me, bots }) {
+      me.energyFast = 0.2;
+      place(bots[0], me, 4.6, 0);     // 前の少し先
+      place(bots[1], me, 5.2, -55);   // 左の先
+      place(bots[2], me, 3.6, 60);    // 右（楯を構える）
+    },
+    steps: [
+      { text: '移動スティック（PC は W A S D）で 3 m 歩く', done: (S) => S.moved >= 3 },
+      { text: '潛地ボタン（PC は B）で地中に潜る。頭だけが地面から出る（土の上だけ。道・広場・家の中・水の中は潜れない）', done: (S) => S.burrows >= 1 },
+      { text: '地中のまま、前の案山子の方へ 1.5 m 這う（地中はゆっくり。遠くからは見えない）', done: (S) => S.crawled >= 1.5 },
+      { text: '案山子のそばで攻擊ボタン（PC は J）を押して、地上へ飛び出す。地中ではボタンが「躍出」に変わる。飛び出す瞬間は受ける傷が半分', done: (S) => S.emerges >= 1 },
+      { text: '前の案山子に、攻擊ボタンを続けて 2 回押す。1 回目は右腕で殴り、2 回目は腕からツルが伸びて叩く', done: (S) => S.vines >= 1 },
+      { text: '左の先の案山子を向いて、攻擊ボタンを長押し（PC は J を長押し）。深くかがんで震え、ツルを伸ばして遠くまで叩きつける', done: (S) => S.lashes >= 1 },
+      { text: '氣力が満ちたら、右の楯を構えた案山子のそばで抱擁ボタン（PC は G）。両腕を広げて抱きしめ、全身の草で刺す（楯では防げない）', done: (S) => S.hugs >= 1 },
+    ],
+  },
 };
 /** 大廳に並べる順（creature の教練は、大廳で「魔物」を選んだ時だけ出る） */
-export const LESSON_ORDER = ['basic', 'fatal', 'backstab', 'search', 'searchBed', 'ambush', 'cover', 'ult', 'control', 'shield', 'miracle', 'miracleStrike', 'farmer', 'preacher', 'thrall'];
+export const LESSON_ORDER = ['basic', 'fatal', 'backstab', 'search', 'searchBed', 'ambush', 'cover', 'ult', 'control', 'shield', 'miracle', 'miracleStrike', 'farmer', 'preacher', 'thrall', 'thicket'];
 
 /** 相手を、自分の向きから右へ ang 度の向きに d m、さらに右へ side m ずらして置き、こちらを向かせる */
 function place(f, me, d, ang = 0, side = 0) {
@@ -402,7 +423,8 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
     miracles: {}, ignited: 0, strikeHits: { pillar: 0, fireball: 0, thunder: 0 },
     blown: 0, slammed: 0, hooked: 0, bleeds: 0,     // 耕屍の教練：吹き飛ばした・叩きつけた・引き倒した・出血させた
     pushes: 0, zealous: false, summons: 0, curseHits: 0, chains: 0, cursedKills: 0,   // 誦屍の教練：押し返した・狂信になった・呼んだ・呪詛が当たった・連鎖させた・呪い殺した
-    leaps: 0, spins: 0, rides: 0 };   // 鎖童の教練：擲球が当たった・連擊の 4 段目が当たった・騎頸で肩に乗った（引き倒しは耕屍と同じ数え方）
+    leaps: 0, spins: 0, rides: 0,   // 鎖童の教練：擲球が当たった・連擊の 4 段目が当たった・騎頸で肩に乗った（引き倒しは耕屍と同じ数え方）
+    burrows: 0, crawled: 0, emerges: 0, vines: 0, lashes: 0, hugs: 0 };   // 叢鬼の教練：潜った・地中で這った m・飛び出した・ツルの二撃目・強擊・抱擁が当たった
   const ultHit = new Set();
   let lastX = me.x, lastZ = me.z, lastYaw = me.yaw;
   combat.on('hit', ({ attacker, target, amount, guarded, kind }) => {
@@ -430,6 +452,15 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
   combat.on('hit', ({ attacker, target }) => { if (attacker === me && target !== me && me.creature === 'thrall' && me.action?.kind === 'claw' && me.action.key === 'heavy') S.leaps++; });   // 鎖童の擲球
   combat.on('hit', ({ attacker, target }) => { if (attacker === me && target !== me && me.creature === 'thrall' && me.action?.kind === 'claw' && me.action.key === 'c4') S.spins++; });   // 鎖童の連擊の 4 段目
   combat.on('rideOn', ({ fighter }) => { if (fighter === me) S.rides++; });   // 鎖童の騎頸
+  // 叢鬼（2026-12-06）
+  combat.on('burrowed', ({ fighter }) => { if (fighter === me) S.burrows++; });
+  combat.on('emerge', ({ fighter }) => { if (fighter === me) S.emerges++; });
+  combat.on('hit', ({ attacker, target }) => {
+    if (attacker !== me || target === me || me.creature !== 'thicket' || me.action?.kind !== 'claw') return;
+    if (me.action.key === 'c2') S.vines++;
+    if (me.action.key === 'heavy') S.lashes++;
+  });
+  combat.on('hug', ({ fighter }) => { if (fighter === me) S.hugs++; });
   combat.on('summoned', ({ by }) => { if (by === me) S.summons++; });            // 屍を呼んだ
   combat.on('curseHit', ({ by }) => { if (by === me) S.curseHits++; });          // 呪詛が当たった
   combat.on('curseWave', ({ fighter, chain }) => { if (fighter === me && chain) S.chains++; });   // 付いてくる屍から連鎖した
@@ -448,6 +479,7 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
     /** 毎フレーム：歩いた距離・向きを変えた角度などを数え、手順を進める。返り値：手順が進んだか */
     update(dt, { insideHouse = null } = {}) {
       S.moved += Math.hypot(me.x - lastX, me.z - lastZ);
+      if (me.under) S.crawled += Math.hypot(me.x - lastX, me.z - lastZ);   // 叢鬼が地中を這った
       S.turned += Math.abs(wrap(me.yaw - lastYaw));
       lastX = me.x; lastZ = me.z; lastYaw = me.yaw;
       if (me.sprinting) S.sprinted = true;

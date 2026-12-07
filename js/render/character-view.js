@@ -9,6 +9,7 @@ import { techSetOf } from '../game/techniques.js';
 import { stanceShape } from '../game/stance.js';
 import { createWeaponModel, createShieldModel, createArrowModel } from './weapons.js';
 import { COVER_SPEED } from '../game/cover.js';
+import { ATTACK_KINDS } from '../game/movement.js';
 import { BUILD } from '../version.js';
 import { CHARACTERS } from '../game/data.js';
 import { loadCape, createCape } from './cape.js';
@@ -49,6 +50,38 @@ const BOW_HOLD = new pc.Quat().setFromAxisAngle(new pc.Vec3(1, 1, 1).normalize()
 const fpAxis = new pc.Vec3();
 const RUN_FROM = 1.6;   // これより速いと走りの動き（m/秒）
 const BLEND = 0.15;     // 動きを切り替えるときに混ぜる時間（秒）
+
+// 一人称の攻撃中に、目のすぐ前を通る武器の所を描かない（2026-12-06）：質感の色を決める所（エンジンの diffusePS）に、
+//   目（uFpEye）から uFpNear m より近く、握り（uFpGrip）より後ろ（uFpAxis の向きの逆）の点を描かない処理を足す。
+//   握りより前（刃）は消さない（消すと鍔だけが宙に浮いて見えるので、刃は武器ごと隠す＝guardEye）。uFpNear が 0 の間は何もしない（ほかの人の武器・三人称・大廳）
+const NEAR_PS = /* glsl */ `
+uniform vec3 material_diffuse;
+uniform float uFpNear;
+uniform vec3 uFpEye;
+uniform vec3 uFpGrip;
+uniform vec3 uFpAxis;
+void getAlbedo() {
+	if (uFpNear > 0.0 && distance(vPositionW, uFpEye) < uFpNear && dot(vPositionW - uFpGrip, uFpAxis) < 0.0) discard;
+	dAlbedo = material_diffuse.rgb;
+	#ifdef STD_DIFFUSE_TEXTURE
+		dAlbedo *= {STD_DIFFUSE_TEXTURE_DECODE}(texture2DBias({STD_DIFFUSE_TEXTURE_NAME}, {STD_DIFFUSE_TEXTURE_UV}, {STD_TEXTURE_BIAS})).{STD_DIFFUSE_TEXTURE_CHANNEL};
+	#endif
+	#ifdef STD_DIFFUSE_VERTEX
+		dAlbedo *= saturate(vVertexColor.{STD_DIFFUSE_VERTEX_CHANNEL});
+	#endif
+}
+`;
+const nearClipped = new WeakSet();
+function applyNearClip(material) {
+  if (!material || nearClipped.has(material) || !material.getShaderChunks) return;
+  nearClipped.add(material);
+  material.getShaderChunks(pc.SHADERLANGUAGE_GLSL).set('diffusePS', NEAR_PS);
+  material.setParameter('uFpNear', 0);
+  material.setParameter('uFpEye', new Float32Array(3));
+  material.setParameter('uFpGrip', new Float32Array(3));
+  material.setParameter('uFpAxis', new Float32Array([0, 0, 1]));
+  material.update();
+}
 
 /**
  * @param {object} opt asset・meta・cape：模型（loadCharacterModel）。size：体の大きさの倍率（鎖童は小さい）。
@@ -464,6 +497,146 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   let bowFp = 0;   // 一人称で弓を引いている割合（0〜1。なめらかに変える）
   const EYE_UP = -0.04, EYE_FWD = 0.1;                    // 頭の骨の付け根から目までの高さ・前（m。目の高さが今までの 1.65 m になるように）
   const EYE_SIDE = 0.2;                                   // 首を横へ 45 度より向けた時に、目を見ている向きへ出す m（肩の鎧の外へ）
+  // 攻撃の間は、振る腕を肩から先まで描かない（2026-12-06。利用者が選んだ案 (1)。振りかぶった腕と肩の鎧の内側が、目の前を埋めたため）。
+  //   腕の骨を潰すと、子の武器まで潰れる。そこで肘・手首は元の所へ、手の点（武器を付ける所）は元の所と大きさへ戻す
+  //   （腕の皮だけが肩・肘・手首の所へ縮み、武器はふだんどおり振られて見える）
+  const ARM_S = 0.002;
+  const armChain = (side) => {
+    const up = body.findByName(`${side}_Upperarm`), fore = body.findByName(`${side}_Forearm`), hand = body.findByName(`${side}_Hand`);
+    if (!up || !fore || !hand) return null;
+    const socks = (side === 'R' ? ['socket_R'] : ['socket_L', 'socket_L2', 'socket_bow']).map((n) => body.findByName(n))
+      .filter((n) => n && n.parent === hand)
+      .map((n) => ({ node: n, pos: n.getLocalPosition().clone(), scale: n.getLocalScale().clone() }));   // 手の点は動きが書かないので、元を覚えておく
+    return { up, kids: [fore, hand], socks, wrote: new Map(), on: false };
+  };
+  const arms = { R: armChain('R'), L: armChain('L') };
+  function hideArm(c, on) {
+    if (!c || (!on && !c.on)) return;
+    if (on) {
+      c.up.setLocalScale(ARM_S, ARM_S, ARM_S);
+      for (const k of c.kids) {
+        const p = k.getLocalPosition(), w = c.wrote.get(k);
+        if (w && p.equals(w)) continue;   // 動きがこのフレームに書き直していない（時間が止まっている間）：前に割ったままにする
+        k.setLocalPosition(p.x / ARM_S, p.y / ARM_S, p.z / ARM_S);
+        if (!w) c.wrote.set(k, new pc.Vec3());
+        c.wrote.get(k).copy(k.getLocalPosition());
+      }
+      for (const sk of c.socks) {
+        sk.node.setLocalPosition(sk.pos.x / ARM_S, sk.pos.y / ARM_S, sk.pos.z / ARM_S);
+        sk.node.setLocalScale(sk.scale.x / ARM_S, sk.scale.y / ARM_S, sk.scale.z / ARM_S);
+      }
+      c.on = true;
+      return;
+    }
+    c.on = false;
+    c.up.setLocalScale(1, 1, 1);
+    for (const k of c.kids) {
+      const p = k.getLocalPosition(), w = c.wrote.get(k);
+      if (w && p.equals(w)) k.setLocalPosition(p.x * ARM_S, p.y * ARM_S, p.z * ARM_S);   // 動きが書き直していなければ、割った分を戻す
+    }
+    c.wrote.clear();
+    for (const sk of c.socks) { sk.node.setLocalPosition(sk.pos); sk.node.setLocalScale(sk.scale); }
+  }
+  // 振りかぶった刃が目のすぐ前を通る間も、刃を描かない（2026-12-06。撮り直して分かった：画面を埋めていたのは腕の鎧ではなく、
+  //   蒼牙のような大きな刃が目の前を通る所だった）。2 つを組み合わせる：
+  //   ① 握りから先の刃が画面を大きく覆う間は、武器ごと隠す（大きな刃は、目に近い所だけ消しても遠い所が画面を埋めるため）。
+  //      覆う広さは、刃の芯（握り → 先）をカメラの画面へ写した長さ × 見かけの幅で測り、画面の BLADE_COVER より広いか、
+  //      芯が目から BLADE_NEAR m より近ければ隠す（距離だけで決めると、構えた時に右下に見える刃（目から 0.41〜0.43 m）まで消えた。
+  //      画面を埋めたのは、振りかぶった刃が画面の真ん中を 0.4 m ほどで横切る所）
+  //   ② 握りより後ろは、目から CLIP_NEAR m より近い点だけ描かない（質感の色を決める所 NEAR_PS。巖嶽槍王の穿嶽の石突きのように、握りの後ろへ出て
+  //      目の横を通る所。①に入れると、突きの間に穂先まで消えたため。刃の側まで点で消すと、鍔だけが宙に浮いて見えた）。
+  //      質感は同じ武器の人どうしで共有なので、決まりは質感に付け（強さ 0＝何もしない）、強さと目・握りの位置は自分の武器の形（meshInstance）にだけ渡す
+  // BLADE_HALF：刃の見かけの幅の半分（m）。隠すのは画面の BLADE_COVER より広い時、隠した後に戻すのは BLADE_KEEP より狭くなった時
+  //（構えた刃は 0.14〜0.16 ほどを覆うので、1 つの値で分けると、隠す・出すが毎フレーム入れ替わってちらついた）
+  const BLADE_NEAR = 0.3, BLADE_COVER = 0.2, BLADE_KEEP = 0.12, BLADE_HALF = 0.045, CLIP_NEAR = 0.45;
+  const bladeLen = new Map();   // 武器の模型 → 握りから先の長さ（m。初めて要る時に測る）
+  const segA = new pc.Vec3(), segD = new pc.Vec3(), eyeW = new pc.Vec3(), tmpV = new pc.Vec3(), eyeArr = new Float32Array(3);
+  const gripOf = new Map();   // 武器の模型 → 握りの位置と向き（形に渡す入れ物。右手と左手で別々に持つ）
+  function measureBlade(model) {
+    let len = 0;
+    const a = model.getPosition(), d = model.forward;
+    for (const r of model.findComponents('render')) for (const mi of r.meshInstances) {
+      const bb = mi.aabb, c = bb.center, h = bb.halfExtents;
+      for (let i = 0; i < 8; i++) {
+        tmpV.set(c.x + (i & 1 ? h.x : -h.x), c.y + (i & 2 ? h.y : -h.y), c.z + (i & 4 ? h.z : -h.z)).sub(a);
+        len = Math.max(len, tmpV.dot(d));
+      }
+    }
+    return Math.max(0.3, len);
+  }
+  const camInv = new pc.Mat4(), camP = new pc.Vec3();
+  function bladeBlocks(model, hidden) {
+    if (!bladeLen.has(model)) bladeLen.set(model, measureBlade(model));
+    const len = bladeLen.get(model);
+    segA.copy(model.getPosition()); segD.copy(model.forward);
+    const t = Math.max(0, Math.min(len, tmpV.sub2(eyeW, segA).dot(segD)));
+    tmpV.copy(segD).mulScalar(t).add(segA);
+    if (tmpV.distance(eyeW) < BLADE_NEAR) { fighter._bladeCover = 1; return true; }
+    // 画面を覆う広さ（画面の広さを 1 とする）。カメラの向きの座標で、芯を 12 に分けて写す
+    const cam = app.systems.camera.cameras.find((c) => c.enabled && c.entity.enabled && !c.renderTarget);
+    if (!cam) return false;
+    camInv.copy(cam.entity.getWorldTransform()).invert();
+    const dev = app.graphicsDevice, aspect = dev.width / Math.max(1, dev.height);
+    const tf = Math.tan((cam.fov * Math.PI) / 360);
+    const tv = cam.horizontalFov ? tf / aspect : tf, th = cam.horizontalFov ? tf : tf * aspect;
+    let cover = 0, px = 0, py = 0, prev = false;
+    for (let i = 0; i <= 12; i++) {
+      tmpV.copy(segD).mulScalar((len * i) / 12).add(segA);
+      camInv.transformPoint(tmpV, camP);
+      if (camP.z > -0.05) { prev = false; continue; }   // カメラの後ろ
+      const sx = camP.x / -camP.z, sy = camP.y / -camP.z;
+      if (prev && Math.abs(sx) < th * 1.1 && Math.abs(sy) < tv * 1.1) cover += Math.hypot(sx - px, sy - py) * ((2 * BLADE_HALF) / -camP.z);
+      px = sx; py = sy; prev = true;
+    }
+    cover /= 4 * th * tv;
+    fighter._bladeCover = cover;   // 確認用（自動テストが読む。この iPad だけの覚え）
+    return cover > (hidden ? BLADE_KEEP : BLADE_COVER);
+  }
+  const nearMis = new Map();   // 武器の模型 → その形（meshInstance）の並び
+  function nearClipOf(model) {
+    let list = nearMis.get(model);
+    if (list) return list;
+    list = [];
+    for (const r of model.findComponents('render')) for (const mi of r.meshInstances) {
+      applyNearClip(mi.material);
+      mi.setParameter('uFpNear', 0);
+      list.push(mi);
+    }
+    nearMis.set(model, list);
+    return list;
+  }
+  const bladeHidden = new Set();
+  let nearOn = false;
+  /** look：一人称で攻撃している（目の位置 eyeW を求めてある） */
+  function guardEye(holder, look) {
+    const model = holder?.children[0];
+    if (!model) return;
+    let gp = gripOf.get(model);
+    if (!gp) gripOf.set(model, gp = { grip: new Float32Array(3), axis: new Float32Array(3) });
+    if (look) {
+      const g = model.getPosition(), d = model.forward;
+      gp.grip[0] = g.x; gp.grip[1] = g.y; gp.grip[2] = g.z; gp.axis[0] = d.x; gp.axis[1] = d.y; gp.axis[2] = d.z;
+    }
+    for (const mi of nearClipOf(model)) {
+      mi.setParameter('uFpNear', look ? CLIP_NEAR : 0);
+      if (look) { mi.setParameter('uFpEye', eyeArr); mi.setParameter('uFpGrip', gp.grip); mi.setParameter('uFpAxis', gp.axis); }
+    }
+    const hide = look && bladeBlocks(model, bladeHidden.has(model));
+    if (!hide) { if (bladeHidden.delete(model)) model.enabled = true; }
+    else if (!bladeHidden.has(model)) { bladeHidden.add(model); model.enabled = false; }
+  }
+  /** 一人称の攻撃の間に隠す腕：右腕はいつも。両手で持つ武器（槍・戰鎚・長柄鎚）と雙劍は左腕も。刃は目の前を通る間だけ */
+  function attackArms() {
+    const on = firstPerson && fighter.alive && !fighter.creature && ATTACK_KINDS.has(fighter.action?.kind);
+    const w = WEAPONS[fighter.weapon];
+    hideArm(arms.R, on);
+    hideArm(arms.L, on && !!w && (w.dual || w.stance === 'wh' || w.stance === 'lc' || fighter.weapon === 'spear'));
+    // 刃：一人称の間は前もって質感に決まりを付けておく（初めて振った時に、質感の作り直しで止まらないように）
+    const look = on && eyeReady && w?.kind !== 'bow';
+    if (look) { eyeW.copy(eyeLocal); root.getWorldTransform().transformPoint(eyeW, eyeW); eyeArr[0] = eyeW.x; eyeArr[1] = eyeW.y; eyeArr[2] = eyeW.z; }
+    if (look || nearOn || (firstPerson && !fighter.creature)) for (const h of [weaponHolder, leftHolder]) if (h) guardEye(h, look);
+    nearOn = look;
+  }
   function applyFirstPerson(dt) {
     if (!headBone) return;
     // 魔物（2026-12-06。利用者の指示「クリーチャーも一人称視点を」）：目の位置と上体の傾け方は CREATURES の look.fp
@@ -622,6 +795,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       if (headBone && fighter.alive && !fighter.action && !fighter.hidden && vel < 2 && Math.abs(fighter.headYaw || 0) < 3) calibrateHead();
       if (firstPerson && fighter.alive) applyFirstPerson(dt);
       else if (headHidden && headBone) headBone.setLocalScale(0.001, 0.001, 0.001);   // 三人称のカメラが頭のすぐ後ろまで寄った
+      attackArms();   // 一人称の攻撃の間は振る腕を隠す（三人称・攻撃の後は戻す）
       if (nocked) placeArrow();
       updateCape(dt);   // マントは、体の動き（腰のひねり・頭の向きも）を決めた後で揺らす
       chainView?.update(dt);   // 鎖童の鎖と鉄球も
@@ -932,6 +1106,17 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       // タンス・ベッドに隠れる・出る・覗く・引きずり出される（game/hide-acts.js）：その動きを最後まで
       if (a && (a.kind === 'hideIn' || a.kind === 'hideOut' || a.kind === 'search' || a.kind === 'dragged')) {
         if (a !== lastAction) { lastAction = a; if (has(a.clip)) restart(a.clip, 1); }
+        return;
+      }
+      // 叢鬼が潜る・飛び出す（combat.js の burrowStep。2026-12-06）：その動きを行動の長さに合わせて最後まで。地中にいる間は、頭だけ出して待つ動き
+      if (a?.kind === 'burrow' || a?.kind === 'emerge') {
+        if (a !== lastAction) { lastAction = a; if (has(a.clip)) restart(a.clip, clip(a.clip).duration / a.time); }
+        return;
+      }
+      if (fighter.under) {
+        const U = CREATURES[fighter.creature]?.burrow?.under;
+        play(U && has(U) ? U : loco('idle'), vel > 0.15 ? 1.6 : 1, 0.3);   // 這っている間は少し速く（体はほとんど地中で、頭だけ見える）
+        lastAction = null;
         return;
       }
       // 引きずり出す：片手劍・雙劍はその動き（床に倒した所まで）。ほかの武器は、覗いた姿のまま

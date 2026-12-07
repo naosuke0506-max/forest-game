@@ -9,6 +9,7 @@
 //     誦屍：近寄らず、相手から keep の間合いを保って讀經（まわりの仲間が狂信になる）。近づかれると本で 3 回打って押し返し、下がる。
 //       氣力で屍を呼び（召喚）、氣力が満ちて相手が前の間合いにいれば呪詛（2026-12-05。利用者の指示で誦屍に氣力 2 つ）
 //     呼ばれた屍（耕屍・斧屍。c.master＝主の誦屍の番号）：主のまわりを付いて歩き（遅れると速く歩く）、主から leash m の内の英雄を狙う
+//     叢鬼（2026-12-06）：地中に潜んで待ち、英雄が近くを通ると飛び出す。拳 → ツル、離れていればツルを叩きつけ、氣力があれば抱擁。しばらく誰も追わなければ、また潜る
 //     鎖童：小さく静かに寄り（ただし鎖の音は遠くまで聞こえる）、from の間合いから跳びかかって、鎖の重りを振り回す（まわり全部に当たる）
 //   考えるのは 1 秒に CREATURE_RULES.mindHz 回。英雄の誰からも doze m より遠いと、考えるのを間引き、立ち止まる
 import { CREATURES, CREATURE_RULES as R } from './data.js';
@@ -159,7 +160,7 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
     if (T.moves) {
       const AI = T.ai, M = T.moves;
       if (m.cool <= 0 && facing < 30 && t.helpless > 0 && combat.tryCritical(c)) { m.cool = AI.cool; return true; }
-      const gk = M.hook ? 'hook' : M.bind ? 'bind' : null, G = gk && M[gk];
+      const gk = M.hook ? 'hook' : M.bind ? 'bind' : M.hug ? 'hug' : null, G = gk && M[gk];   // hug：叢鬼の抱擁（2026-12-06）
       // 氣力を使う技が 2 つある（鎖童の騎頸と縛鎖）：氣力が満ちるたびに、どちらを使うかを決める（rideOdds の割合で騎頸）
       const full = (c.energy || 0) >= 1 - 1e-6;
       if (!full) m.pick = null;
@@ -171,12 +172,18 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
           if (combat.creatureMove(c, 'ride', Math.max(0, d - RD.pull))) { m.cool = AI.cool + RD.time; m.pick = null; return true; }
         }
       }
-      if (G && AI.hookFrom && m.pick !== 'ride') {
-        const [h0, h1] = AI.hookFrom;
-        if (m.cool <= 0 && m.seen && (c.energy || 0) >= G.energy && d >= h0 && d <= h1 && facing < 15 && !(t.helpless > 0)) {
-          // 待ち時間は、縛った相手が無防備な間に終わるように（無防備の半ばまで）。終われば上の致命攻撃に移れる
-          if (combat.creatureMove(c, gk, d - G.pull)) { m.cool = Math.min(AI.cool + G.time, G.windup + G.helpless * 0.5); m.pick = null; return true; }
+      const gFrom = AI.hookFrom || AI.hugFrom;
+      if (G && gFrom && m.pick !== 'ride') {
+        const [h0, h1] = gFrom;
+        if (m.cool <= 0 && m.seen && (c.energy || 0) >= G.energy && d >= h0 && d <= h1 && facing < 15 && !(t.helpless > 0) && !t.huggedBy) {
+          // 待ち時間は、縛った相手が無防備な間に終わるように（無防備の半ばまで）。終われば上の致命攻撃に移れる。無防備にしない技（抱擁）は動きの終わりまで
+          if (combat.creatureMove(c, gk, Math.max(0, d - G.pull))) { m.cool = G.helpless ? Math.min(AI.cool + G.time, G.windup + G.helpless * 0.5) : AI.cool + G.time; m.pick = null; return true; }
         }
+      }
+      // 離れた所から叩きつける（叢鬼のツル。heavyFrom の間合いで前にいれば）
+      if (M.heavy && AI.heavyFrom && m.seen) {
+        const [f0, f1] = AI.heavyFrom;
+        if (m.cool <= 0 && d >= f0 && d <= f1 && facing < 12 && combat.creatureMove(c, 'heavy')) { m.cool = AI.cool + M.heavy.time; return true; }
       }
       if (M.heavy?.lunge && AI.leapFrom) {
         const [l0, l1] = AI.leapFrom;
@@ -238,6 +245,22 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
     const busy = !!c.action || c.stun > 0 || c.pinned > 0 || c.helpless > 0 || c.paralyzed > 0 || c.lying > 0;
     c.tilling = false;
     if (SCRIPTED.has(c.action?.kind)) return 0;
+    // 叢鬼（2026-12-06。利用者の指示「大体地中に潜伏しており…敵が近くを通ったら、地上に飛び出ます」）：地中で待ち、英雄が near m に来たら
+    //   その英雄の方を向いて飛び出す。地上で追っていない間が hide 秒続いたら、また潜る（潜れない所なら、1 秒ごとに試す）
+    const B = T.burrow;
+    if (B) {
+      if (c.under) {
+        c.gait = 'still'; c.moving = 0;
+        const h = busy ? null : heroNear(c, B.near);
+        if (h) { c.yaw = yawTo(c, h.x, h.z); if (combat.creatureEmerge(c)) alert(c, h); }
+        return 0;
+      }
+      m.calm = c.mood === 'chase' || c.action ? 0 : (m.calm || 0) + dt;
+      if (!busy && m.calm >= B.hide) {
+        if (combat.creatureBurrow(c)) { m.calm = 0; c.mood = 'idle'; m.goal = null; m.target = null; return 0; }
+        m.calm = B.hide - 1;
+      }
+    }
     // 連擊の段が当たる時刻を過ぎた：まだ相手が近ければ、次の段を続ける（当たって相手がひるんでいれば、つながる。耕屍・斧屍は 2 段、誦屍は 3 段）
     const ca = c.action;
     if (m.combo && ca?.kind === 'claw' && ca.hit && ca !== m.comboOn) {
@@ -313,6 +336,17 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
     } else { m.stuckT = 0; m.sx = c.x; m.sz = c.z; }
     c.moving = Math.hypot(c.x - x0, c.z - z0) > 1e-4 ? mag : 0;
     return c.moving;
+  }
+
+  /** within m の内にいる、一番近い英雄（叢鬼が飛び出す相手。隠れている人・高さの違う人は数えない） */
+  function heroNear(c, within) {
+    let best = null, bd = within;
+    for (const h of match.fighters) {
+      if (!h.alive || h.creature || h.hidden) continue;
+      const d = Math.hypot(h.x - c.x, h.z - c.z);
+      if (d <= bd && Math.abs((h.y ?? 0) - (c.y ?? 0)) < 2) { bd = d; best = h; }
+    }
+    return best;
   }
 
   /** 攻められた：攻めた英雄に気づいて追う */

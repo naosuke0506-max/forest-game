@@ -28,7 +28,8 @@ const VOICE = {
 };
 // クリーチャー（2026-12-04）：英雄の声の録音を高さを変えて使う（専用の声ができるまで）。鎖童は子供なので高く、誦屍は低く
 const CREATURE_VOICE = { farmer: { pitch: 0.74, death: 'v_death_3' }, preacher: { pitch: 0.66, death: 'v_death_4' }, thrall: { pitch: 1.3, death: 'v_death_2' },
-  hatchet: { pitch: 0.8, death: 'v_death_1' } };   // 斧屍（2026-12-05）
+  hatchet: { pitch: 0.8, death: 'v_death_1' },   // 斧屍（2026-12-05）
+  thicket: { pitch: 0.6, death: 'v_death_3' } };   // 叢鬼（2026-12-06）：低い、こもった声
 const voiceOf = (f) => (f?.creature ? CREATURE_VOICE[f.creature] : VOICE[f?.char]) || VOICE.shield;
 
 // 武器の種類：斬る（剣・ダガー）・突く（槍・矢）・打つ（メイス）
@@ -359,6 +360,44 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
       if (!d) return;
       noiseHit(d, { dur: 1.1, type: 'lowpass', freq: 900, freqEnd: 200, q: 0.7, attack: 0.05, gain: 0.35 });
       playSample(d, 'body_fall', { t: 0.1, rate: 1.25, gain: 0.45 });
+    },
+    /** 叢鬼（2026-12-06）：潜る（土をかき分けて沈む）・飛び出す（土と草がはじける。驚いた時は叫ぶ） */
+    burrow(f) {
+      const d = at(f, 0.8, { ref: 3, max: 25 });
+      if (!d) return;
+      noiseHit(d, { dur: 1.1, type: 'lowpass', freq: 700, freqEnd: 180, q: 0.8, attack: 0.15, gain: 0.32 });
+      [0.1, 0.32, 0.55, 0.8].forEach((t, i) => playSample(d, 'step_grass', { t, rate: (0.7 - i * 0.05) * jitter(0.1), gain: 0.6 }));
+    },
+    emerge(f, startled) {
+      const d = at(f, 1, { ref: 4, max: 35 });
+      if (!d) return;
+      noiseHit(d, { dur: 0.5, type: 'lowpass', freq: 1200, freqEnd: 250, q: 0.7, attack: 0.01, gain: 0.5 });   // 土がはじける
+      playSample(d, 'step_grass', { rate: 1.3 * jitter(0.1), gain: 0.9 });
+      playSample(d, 'bed_rustle', { t: 0.05, rate: 1.2 * jitter(0.1), gain: 0.6 });
+      playSample(d, 'body_fall', { t: 0.3, rate: 1.5, gain: 0.35 });
+      voice(f, startled ? 'v_hurt' : 'v_attack', 0.9, { t: 0.08 });
+    },
+    /** 叢鬼の技：ツルがしなる・叩きつける（秒は動きの中の時刻。data.js の CREATURES.thicket.moves）・抱擁で腕を閉じる */
+    vineMove(f, key) {
+      const d = at(f, 1, { ref: 3, max: 30 });
+      if (!d) return;
+      if (key === 'c2' || key === 'heavy') {
+        const M = CREATURES[f.creature]?.moves?.[key];
+        const [v0] = M?.vine || [0.3], hit = M?.windup ?? 0.44;
+        noiseHit(d, { t: v0, dur: hit - v0 + 0.05, type: 'bandpass', freq: 900, freqEnd: 2600, q: 1.6, attack: 0.6, gain: 0.22 });   // しなる風
+        playSample(d, 'bed_rustle', { t: v0, rate: 1.4 * jitter(0.1), gain: 0.5 });
+        noiseHit(d, { t: hit, dur: 0.12, type: 'highpass', freq: 1800, q: 0.7, gain: key === 'heavy' ? 0.45 : 0.3 });   // ぴしっ
+        if (key === 'heavy') playSample(d, 'body_fall', { t: hit, rate: 0.9, gain: 0.5 });
+      }
+      if (key === 'hug') playSample(d, 'bed_rustle', { t: 0.3, rate: 0.85 * jitter(0.1), gain: 0.7 });
+    },
+    /** 抱擁で刺す（棘が刺さる）。n：何回目 */
+    hugPrick(t, n) {
+      const d = at(t, 1, { ref: 3, max: 25 });
+      if (!d) return;
+      playSample(d, 'hit_flesh', { rate: (1.5 + (n % 3) * 0.1) * jitter(0.08), gain: 0.45 });
+      playSample(d, 'step_grass', { rate: 1.6 * jitter(0.1), gain: 0.5 });
+      if (n === 1 || n === 5) voice(t, 'v_hurt', 0.7, { t: 0.02 });
     },
     /**
      * 鎖童の技（2026-12-05。2026-12-06 に作り直した技に合わせた）：鎖が鳴る（鉄球を振り上げる・振り下ろす・まわる・身震い・投げる・飛びかかる・
@@ -1014,7 +1053,13 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
   combat.on('clawMove', ({ fighter, key }) => {
     if (key === 'curse') sfx.curseCharge(fighter, CREATURES[fighter.creature]?.moves?.curse?.windup ?? 1.35);
     if (fighter.creature === 'thrall') sfx.chainMove(fighter, key);   // 鎖童の鎖（2026-12-05）
+    if (fighter.creature === 'thicket') sfx.vineMove(fighter, key);   // 叢鬼のツル（2026-12-06）
   });
+  // 叢鬼（2026-12-06）：潜る・飛び出す・抱擁で刺す・突き放す
+  combat.on('burrow', ({ fighter }) => sfx.burrow(fighter));
+  combat.on('emerge', ({ fighter, startled }) => sfx.emerge(fighter, startled));
+  combat.on('hugPrick', ({ target, n }) => sfx.hugPrick(target, n));
+  combat.on('hugOff', ({ target, push }) => { if (push) sfx.blown?.(target); });
   combat.on('curseWave', ({ from, fighter, chain }) => sfx.curseWave(from || fighter, chain));
   combat.on('curseHit', ({ fighter }) => sfx.curseHit(fighter));
   combat.on('cursed', ({ fighter }) => sfx.cursed(fighter));

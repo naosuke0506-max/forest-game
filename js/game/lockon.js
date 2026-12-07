@@ -4,7 +4,7 @@
 //   ・選ぶ：範囲（LOCK.range）の中で、見ている向きの前（左右 LOCK.fov 度）にいて、体の点の LOCK.visible 以上が目から直接見える敵。
 //     見ている向きの真ん中に近く、近い敵ほど先に選ぶ
 //   ・続ける：相手が倒れる・隠れる・LOCK.keep より遠い・LOCK.lost 秒続けて見えない、のどれかで外れる
-import { LOCK, DIVE } from './data.js';
+import { LOCK, DIVE, CREATURES } from './data.js';
 import { stanceShape } from './stance.js';
 
 const DEG = Math.PI / 180;
@@ -25,7 +25,8 @@ export function createLockOn({ senses, sight = null, heightAt }) {
     return seen / pts.length;
   }
   /** 捕まえられる相手か（倒れていない・隠れていない・深く潜っていない） */
-  const fair = (me, t) => t !== me && t.alive && !t.hidden && !(t.diving && (t.diveK || 0) > 0.6 && Math.hypot(t.x - me.x, t.z - me.z) > DIVE.seen);
+  const fair = (me, t) => t !== me && t.alive && !t.hidden && !(t.diving && (t.diveK || 0) > 0.6 && Math.hypot(t.x - me.x, t.z - me.z) > DIVE.seen)
+    && !(t.under && Math.hypot(t.x - me.x, t.z - me.z) > (CREATURES[t.creature]?.burrow?.seen ?? 6));   // 地中の叢鬼（頭だけ。2026-12-06）は近くでだけ
 
   return {
     /**

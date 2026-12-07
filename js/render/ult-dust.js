@@ -4,6 +4,7 @@
 import * as pc from 'playcanvas';
 
 const N = 48;
+const SAND = [0.62, 0.54, 0.42];   // ふだんの砂煙の色（tint を渡さない時）
 
 function dotTexture(device) {
   const c = document.createElement('canvas');
@@ -50,25 +51,28 @@ export function createUltDust(app, camera) {
   app.root.addChild(ent);
 
   // 粒：位置・速さ・残りの時間・大きさ。lift：斬り上げで舞い上がるまでの秒
-  const P = Array.from({ length: N }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 0.3, grow: 0.6, shade: 1 }));
+  const P = Array.from({ length: N }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 0.3, grow: 0.6, shade: 1, tint: SAND }));
   const lifts = [];
   const right = new pc.Vec3(), up = new pc.Vec3(), eye = new pc.Vec3();
 
-  function spawn(p, x, y, z, a, speed, vy, life, size) {
-    Object.assign(p, { x, y, z, vx: Math.cos(a) * speed, vy, vz: Math.sin(a) * speed, life, max: life, size, grow: 0.5 + Math.random() * 0.6, shade: 0.8 + Math.random() * 0.3 });
+  function spawn(p, x, y, z, a, speed, vy, life, size, tint = SAND) {
+    Object.assign(p, { x, y, z, vx: Math.cos(a) * speed, vy, vz: Math.sin(a) * speed, life, max: life, size, grow: 0.5 + Math.random() * 0.6, shade: 0.8 + Math.random() * 0.3, tint });
   }
 
   return {
-    /** 砂煙を立てる（x, y, z：めり込んだ所。lift：斬り上げまでの秒） */
-    burst({ x, y, z, lift = 0.7 }) {
+    /**
+     * 砂煙を立てる（x, y, z：めり込んだ所。lift：斬り上げまでの秒。null なら舞い上げない）。
+     * tint：粒の色（叢鬼が潜る・飛び出す時の土は濃い茶色）、spread：広がる速さの倍、count：粒の数
+     */
+    burst({ x, y, z, lift = 0.7, tint = SAND, spread = 1, count = 32 }) {
       let k = 0;
       for (const p of P) {
         if (p.life > 0) continue;
-        const a = (k / 32) * Math.PI * 2 + Math.random() * 0.3;
-        spawn(p, x + Math.cos(a) * 0.2, y + 0.05, z + Math.sin(a) * 0.2, a, 1.6 + Math.random() * 1.6, 0.4 + Math.random() * 0.8, 1.6 + Math.random() * 1.2, 0.25 + Math.random() * 0.2);
-        if (++k >= 32) break;
+        const a = (k / count) * Math.PI * 2 + Math.random() * 0.3;
+        spawn(p, x + Math.cos(a) * 0.2 * spread, y + 0.05, z + Math.sin(a) * 0.2 * spread, a, (1.6 + Math.random() * 1.6) * spread, 0.4 + Math.random() * 0.8, 1.6 + Math.random() * 1.2, (0.25 + Math.random() * 0.2) * Math.max(0.6, spread), tint);
+        if (++k >= count) break;
       }
-      lifts.push({ t: lift, x, y, z });
+      if (lift != null) lifts.push({ t: lift, x, y, z, tint });
       ent.enabled = true;
     },
     update(dt) {
@@ -82,7 +86,7 @@ export function createUltDust(app, camera) {
         let k = 0;
         for (const p of P) {
           if (p.life > 0) continue;
-          spawn(p, L.x + (Math.random() - 0.5) * 0.5, L.y + 0.1, L.z + (Math.random() - 0.5) * 0.5, Math.random() * 6.283, 0.4 + Math.random() * 0.6, 3 + Math.random() * 2.5, 1.4 + Math.random() * 0.8, 0.22);
+          spawn(p, L.x + (Math.random() - 0.5) * 0.5, L.y + 0.1, L.z + (Math.random() - 0.5) * 0.5, Math.random() * 6.283, 0.4 + Math.random() * 0.6, 3 + Math.random() * 2.5, 1.4 + Math.random() * 0.8, 0.22, L.tint);
           if (++k >= 14) break;
         }
       }
@@ -112,7 +116,7 @@ export function createUltDust(app, camera) {
           pos[o + 1] = p.y + right.y * sx + up.y * sy;
           pos[o + 2] = p.z + right.z * sx + up.z * sy;
           const q = (i * 4 + c) * 4;
-          col[q] = 0.62 * p.shade; col[q + 1] = 0.54 * p.shade; col[q + 2] = 0.42 * p.shade; col[q + 3] = a;
+          col[q] = p.tint[0] * p.shade; col[q + 1] = p.tint[1] * p.shade; col[q + 2] = p.tint[2] * p.shade; col[q + 3] = a;
         }
       }
       mesh.setPositions(pos); mesh.setColors(col);
