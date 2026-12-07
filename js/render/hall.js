@@ -10,6 +10,7 @@ import { createFighter } from '../game/match.js';
 import { becomeCreature } from '../game/creatures.js';
 import { CREATURES } from '../game/data.js';
 import { loadCharacterModel, createCharacterView } from './character-view.js';
+import { createCageView } from './cage-view.js';
 import { loadWeaponModels, createWeaponModel, createShieldModel } from './weapons.js';
 import { loadBallChain } from './ball-chain.js';
 import { buildRoom, DAIS, FIRE, TORCHES, BRAZIERS } from './hall-room.js';
@@ -260,7 +261,8 @@ export function createHall(app, config) {
     ]);
     if (my !== token) return;   // 読み込む間に別の人物が選ばれた
     view?.destroy();
-    view = T ? createCharacterView(app, f, null, { ...model, cape: null, size: T.size, tools: (T.look.tools || []).map((t) => ({ socket: t.socket, rot: t.rot, model: createWeaponModel(t.id) })), chain: chain || null })
+    view = T?.look.rig ? createCageView(app, f, null, model)   // 籠屍（2026-12-07）：脚を計算で動かす
+      : T ? createCharacterView(app, f, null, { ...model, cape: null, size: T.size, tools: (T.look.tools || []).map((t) => ({ socket: t.socket, rot: t.rot, model: createWeaponModel(t.id) })), chain: chain || null })
       : createCharacterView(app, f, null, model);
     view.update(0);
     view.root.reparent(root);

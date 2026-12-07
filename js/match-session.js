@@ -12,6 +12,7 @@ import { createCombat } from './game/combat.js';
 import { createRandom } from './core/random.js';
 import { createFighterView } from './render/fighter-view.js';
 import { loadCharacterModel, createCharacterView } from './render/character-view.js';
+import { createCageView } from './render/cage-view.js';
 import { loadWeaponModels, createWeaponModel } from './render/weapons.js';
 import { loadBallChain } from './render/ball-chain.js';
 import { createViewModel } from './render/viewmodel.js';
@@ -548,8 +549,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   });
   // 叢鬼の知らせ（2026-12-06）：抱擁された・抱えた・潜れない所
   combat.on('hug', ({ fighter, target }) => {
-    if (target === me) hud.centerMsg('抱擁', '叢鬼に抱きしめられ、全身の草で刺されている（動けない）', 2);
-    else if (fighter === me) hud.addFeed(`${target.name}を抱えた`);
+    const cage = fighter.creature === 'cage';   // 籠屍の押潰（2026-12-07）：脚で捕まえて、籠で押し潰す
+    if (target === me) hud.centerMsg(cage ? '押潰' : '抱擁', cage ? '籠屍の脚に捕まり、籠で押し潰されている（動けない）' : '叢鬼に抱きしめられ、全身の草で刺されている（動けない）', 2);
+    else if (fighter === me) hud.addFeed(`${target.name}を${cage ? '捕まえた' : '抱えた'}`);
   });
   combat.on('burrowNo', ({ fighter }) => { if (fighter === me) hud.addFeed('ここには潜れない（土の上だけ。道・広場・家の中・水の中・橋の上は潜れない）'); });
   // 誦屍の技の知らせ（2026-12-05）：召喚・崩れる・呪詛・呪い
@@ -1004,6 +1006,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   function creatureView(c) {
     const T = CREATURES[c.creature], m = creatureModels.get(c.creature);
     if (!m) return createFighterView(app, c, terrain);
+    if (T.look.rig) return createCageView(app, c, terrain, m);   // 籠屍：脚を計算で動かす（render/cage-view.js）
     const tools = (T.look.tools || []).map((t) => ({ socket: t.socket, rot: t.rot, model: createWeaponModel(t.id) }));
     return createCharacterView(app, c, terrain, { ...m, cape: null, size: T.size, tools, chain: T.look.chain ? ballChain : null });
   }
@@ -1119,7 +1122,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     get begun() { return begun; },
     /** 三人称のときは自分の体を見せ、手元の武器を隠す */
     /** 三人称のカメラの大きさ：小さい魔物（鎖童 0.66 倍）を操作する時は、その大きさ（0.65 より小さくはしない）。英雄は 1 */
-    get cameraScale() { const s = me.creature ? CREATURES[me.creature]?.size ?? 1 : 1; return Math.max(0.65, Math.min(1, s)); },
+    // look.cam：体の大きさと違うカメラの大きさ（籠屍は高さ 2.8 m なので、カメラを高く遠くする。2026-12-07）
+    get cameraScale() { const L = me.creature ? CREATURES[me.creature]?.look : null; if (L?.cam) return L.cam; const s = me.creature ? CREATURES[me.creature]?.size ?? 1 : 1; return Math.max(0.65, Math.min(1, s)); },
     showMyBody(v) {
       thirdPerson = v;   // 魔物も一人称にできる（2026-12-06。利用者の指示「クリーチャーも一人称視点を」）
       if (me.hidden) hideView.className = `hideview ${v ? 'third' : me.hidden.kind}`;   // 隠れている間に視點を替えた：覗く見た目も替える
@@ -1257,6 +1261,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       else if (me.alive && !me.hidden && !me.cover && !scripted) {
         me.x = player.position.x; me.z = player.position.z; me.y = player.position.y; me.pitch = player.pitch; me.headYaw = player.headYaw;
         if (!holdsFacing(me)) me.yaw = player.yaw;   // 攻撃の間は、体の向きは試合の計算の向き（攻撃を入れた時の向き）のまま（2026-12-06。下の holdYaw）
+        // 大きい体（籠屍）の中へは入れない：外へ押し出し、操作の位置も合わせる（2026-12-07。game/combat.js の bodyBlock）
+        if (combat.bodyBlock(me)) { player.position.x = me.x; player.position.z = me.z; }
       }
       // 川（game/swim.js）：足もとの水の深さ・泳いでいるか。泳ぐ速さはキャラの速さとスタミナで決まる
       if (!me.alive && player.ladder) { player.leaveLadder(); me.ladder = null; }   // 梯子に掴まったまま倒れたら、手を離す
