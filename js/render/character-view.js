@@ -546,7 +546,9 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   //   ② 握りより後ろは、目から CLIP_NEAR m より近い点だけ描かない（質感の色を決める所 NEAR_PS。巖嶽槍王の穿嶽の石突きのように、握りの後ろへ出て
   //      目の横を通る所。①に入れると、突きの間に穂先まで消えたため。刃の側まで点で消すと、鍔だけが宙に浮いて見えた）。
   //      質感は同じ武器の人どうしで共有なので、決まりは質感に付け（強さ 0＝何もしない）、強さと目・握りの位置は自分の武器の形（meshInstance）にだけ渡す
-  const BLADE_NEAR = 0.3, BLADE_COVER = 0.15, BLADE_HALF = 0.045, CLIP_NEAR = 0.45;   // BLADE_HALF：刃の見かけの幅の半分（m）
+  // BLADE_HALF：刃の見かけの幅の半分（m）。隠すのは画面の BLADE_COVER より広い時、隠した後に戻すのは BLADE_KEEP より狭くなった時
+  //（構えた刃は 0.14〜0.16 ほどを覆うので、1 つの値で分けると、隠す・出すが毎フレーム入れ替わってちらついた）
+  const BLADE_NEAR = 0.3, BLADE_COVER = 0.2, BLADE_KEEP = 0.12, BLADE_HALF = 0.045, CLIP_NEAR = 0.45;
   const bladeLen = new Map();   // 武器の模型 → 握りから先の長さ（m。初めて要る時に測る）
   const segA = new pc.Vec3(), segD = new pc.Vec3(), eyeW = new pc.Vec3(), tmpV = new pc.Vec3(), eyeArr = new Float32Array(3);
   const gripOf = new Map();   // 武器の模型 → 握りの位置と向き（形に渡す入れ物。右手と左手で別々に持つ）
@@ -563,7 +565,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     return Math.max(0.3, len);
   }
   const camInv = new pc.Mat4(), camP = new pc.Vec3();
-  function bladeBlocks(model) {
+  function bladeBlocks(model, hidden) {
     if (!bladeLen.has(model)) bladeLen.set(model, measureBlade(model));
     const len = bladeLen.get(model);
     segA.copy(model.getPosition()); segD.copy(model.forward);
@@ -588,7 +590,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     }
     cover /= 4 * th * tv;
     fighter._bladeCover = cover;   // 確認用（自動テストが読む。この iPad だけの覚え）
-    return cover > BLADE_COVER;
+    return cover > (hidden ? BLADE_KEEP : BLADE_COVER);
   }
   const nearMis = new Map();   // 武器の模型 → その形（meshInstance）の並び
   function nearClipOf(model) {
@@ -619,7 +621,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       mi.setParameter('uFpNear', look ? CLIP_NEAR : 0);
       if (look) { mi.setParameter('uFpEye', eyeArr); mi.setParameter('uFpGrip', gp.grip); mi.setParameter('uFpAxis', gp.axis); }
     }
-    const hide = look && bladeBlocks(model);
+    const hide = look && bladeBlocks(model, bladeHidden.has(model));
     if (!hide) { if (bladeHidden.delete(model)) model.enabled = true; }
     else if (!bladeHidden.has(model)) { bladeHidden.add(model); model.enabled = false; }
   }
