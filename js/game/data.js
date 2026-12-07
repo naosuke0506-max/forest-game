@@ -998,8 +998,8 @@ export const CREATURES = {
   //   hitR：当たる太さ（m。英雄は COMBAT.bodyRadius）・shape：目と体の高さ（m。英雄は STANCES）
   cage: { name: '籠屍', era: '現代', kind: 'dead', backstab: false, noFatal: true, toughness: 'heavy', hp: 160, armor: 0.8, weight: 'heavy', size: 1.0,
     speed: 0.45, run: 1.0, sight: 30, hear: 1.1, home: 12, give: 14, radius: 0.62, hitR: 0.95, shape: { eye: 2.3, height: 2.8 },
-    // rig：骨の動きを計算で付ける模型（render/cage-view.js）・cam：三人称のカメラの大きさ・fp.eye：一人称の目（体の向きの座標。前は -Z。籠の前の上）
-    look: { model: 'cage', rig: true, cam: 1.7, frenzy: 'frenzy', fp: { eye: [0, 2.45, -1.0] } },
+    // rig：骨の動きを計算で付ける模型（render/cage-view.js）・cam：三人称のカメラの大きさ・hall：大廳のカメラ（画角の倍・見る所を上げる m）・fp.eye：一人称の目（体の向きの座標。前は -Z。籠の前の上）
+    look: { model: 'cage', rig: true, cam: 1.7, hall: { fov: 1.3, up: 0.35 }, frenzy: 'frenzy', fp: { eye: [0, 2.45, -1.0] } },
     energy: { max: 2, refill: 16 },   // 氣力：2 本まで（利用者の指示）。1 本溜まるのに refill 秒
     play: { hp: 240, icon: 'cage', ult: 'leap', ctrl: 'crush', desc: '亡者の詰まった大きな鳥籠が、人の脚 8 本で歩く。遅いが重く、ふつうの攻撃ではひるまない。体当たりで転び、籠を転がして轢く。致命の一撃は効かない',
       moves: [['連擊', '短く押す：手足で薙ぎ払う → 手足で叩きつける → 籠を揺らしながら手足をまばらに叩きつける'],

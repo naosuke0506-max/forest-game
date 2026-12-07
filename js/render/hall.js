@@ -218,15 +218,17 @@ export function createHall(app, config) {
     } catch (err) { console.warn('大廳の仕上げ（CameraFrame）を使えません', err); frameFx = null; }
   }
   const target = new pc.Vec3();
+  // 大きい魔物（籠屍。2026-12-07）は、画角を広げて少し上を見る（CREATURES の look.hall＝{ fov: 画角の倍, up: 見る所を上げる m }）。籠の上が切れていたため
+  let roomy = null;
   /** 画面の形に合わせて人物を置く：横長は人物を左に（右に選ぶ画面）、縦長は真ん中の上に */
   function frame() {
     const c = app.graphicsDevice.canvas, aspect = c.clientWidth / Math.max(1, c.clientHeight);
     const wide = aspect > 1.05;
     const side = wide ? Math.min(1.25, 0.55 + (aspect - 1) * 1.4) : 0;
     cam.setLocalPosition(side * 0.8, 1.5, 5.4);
-    target.set(ORIGIN[0] + side, ORIGIN[1] + (wide ? 1.02 : 0.7), ORIGIN[2]);
+    target.set(ORIGIN[0] + side, ORIGIN[1] + (wide ? 1.02 : 0.7) + (roomy?.up || 0), ORIGIN[2]);
     cam.lookAt(target);
-    cam.camera.fov = wide ? 38 : 50;
+    cam.camera.fov = (wide ? 38 : 50) * (roomy?.fov || 1);
   }
   frame();
   window.addEventListener('resize', frame);
@@ -253,6 +255,7 @@ export function createHall(app, config) {
     const T = loadout?.creature ? CREATURES[loadout.creature] : null;
     if (T) becomeCreature(f, loadout.creature);
     figure = f;
+    if ((T?.look.hall || null) !== roomy) { roomy = T?.look.hall || null; frame(); }
     const toolIds = (T?.look.tools || []).map((t) => t.id);
     const [model, , chain] = await Promise.all([
       T ? loadCharacterModel(app, T.look.model, 'creatures') : loadCharacterModel(app, char),
