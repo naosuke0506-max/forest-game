@@ -1721,7 +1721,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       const bx = f.x - Math.sin(yaw) * r, bz = f.z - Math.cos(yaw) * r;
       blocked = (f.y === undefined || f.y > heightAt(bx, bz) - 2.5) && !obstacles.isFree(bx, bz, 0.15, true);   // 地下では地上の物に当てない
     }
-    if (!quiet || hits) emit('strike', { fighter: f, weapon: f.weapon, hits, blocked, grind: quiet });   // quiet：チェーンソーの 2 回目からの一削り（振る音は鳴らさない）
+    if (!quiet) emit('strike', { fighter: f, weapon: f.weapon, hits, blocked });   // quiet：チェーンソーの 2 回目からの一削り（振り終わりの音は鳴らさない）
   }
 
   /**
