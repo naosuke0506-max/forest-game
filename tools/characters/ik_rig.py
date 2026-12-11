@@ -319,6 +319,12 @@ class Rig:
                     wrist = (hh + V(*spec['wrist']) * AR).lerp(self.world(spec['wrist_w']), min(1.0, max(0.0, spec['w_mix'])))
                 elif 'wrist_w' in spec:
                     wrist = self.world(spec['wrist_w'])
+                elif s == 'L' and 'front' in spec:
+                    # 前の取っ手（處刑人のチェーンソー。2026-12-11）：右手の持ち手の点から、持ち手の向き（+Z 刃・+X 切る縁）で front m の所を握る。
+                    # 取っ手の棒は持ち手の Y の向き（左右）に渡っているので、拳の中をその向きに通す
+                    sp_r, q_r = side_targets['R_sock']
+                    hp = sp_r + q_r @ (Vector(spec['front']) * self.K)
+                    Wh, wrist = self.grip_solve('L', hh, hp, q_r @ Vector((0, spec.get('bar', 1.0), 0)), spec.get('roll', 0.0), V(*spec['pole']), W, H, self.sL2)
                 elif s == 'L' and 'hilt' in spec:
                     # 両手持ち：右手の持ち手の点から刃と反対（柄頭）の側へ hilt m の所を左手で握る（手首は肩の側へ少し戻した所）
                     sp_r, q_r = side_targets['R_sock']

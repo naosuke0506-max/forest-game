@@ -1,0 +1,102 @@
+{
+ "scale": 1.8005,
+ "tris": 9000,
+ "group": "creature",
+ "clips": {
+  "hit": {
+   "duration": 0.4,
+   "loop": false,
+   "speed": 0
+  },
+  "stagger": {
+   "duration": 1.2667,
+   "loop": false,
+   "speed": 0
+  },
+  "death": {
+   "duration": 2.5667,
+   "loop": false,
+   "speed": 0
+  },
+  "prone_up": {
+   "duration": 1.8333,
+   "loop": false,
+   "speed": 0
+  },
+  "as_back_v": {
+   "duration": 2.2,
+   "loop": false,
+   "speed": 0
+  },
+  "as_blunt_v": {
+   "duration": 2.2,
+   "loop": false,
+   "speed": 0
+  },
+  "as_slide_v": {
+   "duration": 2.6,
+   "loop": false,
+   "speed": 0
+  },
+  "crit_v": {
+   "duration": 1.5,
+   "loop": false,
+   "speed": 0
+  },
+  "supine_up": {
+   "duration": 1.4667,
+   "loop": false,
+   "speed": 0
+  },
+  "idle": {
+   "duration": 3.0,
+   "loop": true,
+   "speed": 0
+  },
+  "hs_c1": {
+   "duration": 1.1333,
+   "loop": false,
+   "speed": 0
+  },
+  "hs_c2": {
+   "duration": 1.3333,
+   "loop": false,
+   "speed": 0
+  },
+  "hs_charge": {
+   "duration": 1.6,
+   "loop": false,
+   "speed": 0
+  },
+  "hs_spin": {
+   "duration": 2.0,
+   "loop": false,
+   "speed": 0
+  },
+  "hs_roar": {
+   "duration": 1.8,
+   "loop": false,
+   "speed": 0
+  },
+  "hs_crit": {
+   "duration": 2.4,
+   "loop": false,
+   "speed": 0
+  },
+  "hs_frenzy": {
+   "duration": 1.5,
+   "loop": false,
+   "speed": 0
+  },
+  "walk": {
+   "duration": 5.5,
+   "loop": true,
+   "speed": 0.2803
+  },
+  "back": {
+   "duration": 5.5,
+   "loop": true,
+   "speed": 0.2803
+  }
+ }
+}
