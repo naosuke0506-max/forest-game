@@ -998,6 +998,9 @@ export const CREATURES = {
   //   hitR：当たる太さ（m。英雄は COMBAT.bodyRadius）・shape：目と体の高さ（m。英雄は STANCES）
   cage: { name: '籠屍', era: '現代', kind: 'dead', backstab: false, noFatal: true, toughness: 'heavy', hp: 160, armor: 0.8, weight: 'heavy', size: 1.0,
     speed: 0.45, run: 1.0, sight: 30, hear: 1.1, home: 12, give: 14, radius: 0.62, hitR: 0.95, shape: { eye: 2.3, height: 2.8 },
+    // hull：籠の形（m。r＝太さの半分・len＝長さの半分・lieFwd＝前へ倒れた時の真ん中が前へ何 m。render/cage-view.js の RIG.cageR・cageH・LIE_H と同じ）。
+    //   倒れた籠の中へ人を入れない（combat.js の cageLying・bodyBlock）・籠に叩きつけられて倒れた人を籠の外へ滑らせる（cageClear）
+    hull: { r: 0.78, len: 1.0, lieFwd: 0.95 },
     // rig：骨の動きを計算で付ける模型（render/cage-view.js）・cam：三人称のカメラの大きさ・hall：大廳のカメラ（画角の倍・見る所を上げる m）・fp.eye：一人称の目（体の向きの座標。前は -Z。籠の前の上）
     look: { model: 'cage', rig: true, cam: 1.7, hall: { fov: 1.3, up: 0.35 }, frenzy: 'frenzy', fp: { eye: [0, 2.45, -1.0] } },
     energy: { max: 2, refill: 16 },   // 氣力：2 本まで（利用者の指示）。1 本溜まるのに refill 秒

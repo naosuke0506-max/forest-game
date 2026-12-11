@@ -1193,7 +1193,11 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       damage(t, dmg, f, { fromX: f.x, fromZ: f.z, power: H.power || 'l', grab: true });
       if (t.alive && H.bleed && lastHit && lastHit.amount > 0) afflict(t, 'bleed', H.bleed, f);
       emit('hugPrick', { fighter: f, target: t, n: a.pricks });
-      if (H.slamLast && a.pricks === H.hits.length && t.alive && lastHit && !lastHit.broke) { slamDown(f, t); a.slammed = true; }
+      if (H.slamLast && a.pricks === H.hits.length && t.alive && lastHit && !lastHit.broke) {
+        slamDown(f, t); a.slammed = true;
+        const B = CREATURES[f.creature]?.hull;
+        if (B) cageClear(t, cageRound(B, f.x, f.z));   // 籠屍の押し潰し：起き上がる籠の下に頭が入らないよう、少し離す
+      }
     }
   }
   /** 放す。push：突き放す（相手はよろめいて hug.push m 下がる） */
@@ -1321,11 +1325,26 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   const BIG_BODY = 0.5;
   function bodyBlock(f) {
     if (!f.alive || f.hidden || f.ladder || f.falling || f.dormant) return false;
+    if (f.react?.clear && f.react.t <= f.react.time) return false;   // 籠の下から滑り出している間（cageClear）は、その滑りに任せる
     let moved = false;
     for (const b of fighters) {
       if (b === f || !b.alive || b.dormant || f.huggedBy === b) continue;
       const R = b.creature && CREATURES[b.creature]?.radius;
       if (!R || R < BIG_BODY || b.under || (b.lift || 0) > 1.2 || Math.abs(yOf(f) - yOf(b)) > 1.5) continue;
+      // 倒れている籠（体当たりの後・転がる間・起き上がる間）：前へ伸びた箱の外へ、近い方の辺から出す
+      const L = cageLying(b);
+      if (L) {
+        const q = localOf(b, f.x, f.z), rf = radiusOf(f);
+        const ox = L.r + rf - Math.abs(q.sx), oz = L.half + rf - Math.abs(q.fz - L.c);
+        if (ox <= 0 || oz <= 0) continue;
+        let sx = q.sx, fz = q.fz;
+        if (ox < oz) sx = (q.sx < 0 ? -1 : 1) * (L.r + rf);
+        else fz = L.c + (q.fz < L.c ? -1 : 1) * (L.half + rf);
+        const p = aheadOf(b, sx, fz);
+        shove(f, p.x - f.x, p.z - f.z);
+        moved = true;
+        continue;
+      }
       const dx = f.x - b.x, dz = f.z - b.z, d = Math.hypot(dx, dz), need = R + radiusOf(f);
       if (d >= need) continue;
       const nx = d > 1e-4 ? dx / d : 1, nz = d > 1e-4 ? dz / d : 0;
@@ -1338,6 +1357,76 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   function aheadOf(f, sx, fz) {
     const rad = f.yaw * DEG, c = Math.cos(rad), s = Math.sin(rad);
     return { x: f.x + c * sx - s * fz, z: f.z - s * sx - c * fz };
+  }
+  /** 世界の所 (x, z) を、f の体から見た所（右 sx m・前 fz m）へ（aheadOf の逆） */
+  function localOf(f, x, z) {
+    const rad = f.yaw * DEG, c = Math.cos(rad), s = Math.sin(rad), dx = x - f.x, dz = z - f.z;
+    return { sx: c * dx - s * dz, fz: -s * dx - c * dz };
+  }
+  /**
+   * 籠屍の籠が倒れている間、地面のどこを占めるか（2026-12-07。CREATURES の hull。見た目は render/cage-view.js の
+   * poseTackle・lying・poseRoll・poseRise と同じ秒・同じ形）。体の向きの座標で、前 c m を真ん中に前後 half m・左右 r m の箱。
+   * 立っている間は null（体の円 radius で押す）
+   */
+  function cageLying(b) {
+    const H = CREATURES[b.creature]?.hull;
+    if (!H) return null;
+    const a = b.action, M = a?.kind === 'claw' ? a.move : null, P = M?.pose;
+    let c, p;   // c：籠の真ん中が前へ何 m・p：籠の傾き（度。90＝横に寝ている・180＝逆さに立つ）
+    if (b.lying > 0) { b._lieDir = b.lieRise === 'prone' ? 1 : -1; c = H.lieFwd * b._lieDir; p = 90; }
+    else if (P === 'tackle' && M.fall && a.t >= M.fall.at - 0.15) { b._lieDir = 1; c = H.lieFwd; p = 90; }
+    else if (P === 'roll') {
+      const [r0, r1] = M.lungeAt;
+      if (a.t >= r1) return null;
+      const u = a.t < r0 ? 0 : (a.t - r0) / (r1 - r0);
+      c = H.lieFwd * (1 - u); p = 90 + 270 * u;
+    } else if (P === 'rise' || a?.kind === 'getup') {
+      const time = M?.time ?? a.time ?? 1.25, x = Math.min(1, Math.max(0, (a.t - 0.25) / Math.max(0.1, time - 0.35)));
+      const u = x * x * (3 - 2 * x);
+      if (u > 0.9) return null;
+      c = H.lieFwd * (b._lieDir || 1) * (1 - u); p = 90 * (1 - u);
+    } else return null;
+    const r = p * DEG;
+    return { c, half: Math.max(H.r, Math.abs(Math.sin(r)) * H.len + Math.abs(Math.cos(r)) * H.r), r: H.r };
+  }
+  /**
+   * 籠に叩きつけられて突っ伏した人を、籠の外へ滑らせる（2026-12-07。前は籠の下・中で倒れたままになり、一人称の目が籠の中に入った）。
+   * 倒れた体（腰から前へ頭・後ろへ足。LIE_BODY m）が、籠の占める所（inside。体の幅 LIE_W m の分を広げて調べる）から出る、
+   * いちばん近い向きと長さを探し、叩きつけの動き（REACT.slam_v）の間にその分を滑らせる（押されて下がるのと同じ仕組み。壁などは越えない）
+   */
+  const LIE_BODY = [-0.95, 0.85], LIE_W = 0.22;
+  function cageClear(t, inside) {
+    const r = t.react;
+    if (!r || r.kind !== 'slam_v' || r.t > 0.05 || !t.alive) return;   // 今叩きつけられたばかりの人だけ
+    const rad = t.yaw * DEG, fx = -Math.sin(rad), fz = -Math.cos(rad);
+    const blocked = (ox, oz) => {
+      for (let i = 0; i <= 8; i++) {
+        const k = LIE_BODY[0] + (LIE_BODY[1] - LIE_BODY[0]) * i / 8;
+        if (inside(t.x + ox + fx * k, t.z + oz + fz * k)) return true;
+      }
+      return false;
+    };
+    if (!blocked(0, 0)) return;
+    let best = null;
+    for (let i = 0; i < 16; i++) {
+      const ang = i * Math.PI / 8, dx = Math.cos(ang), dz = Math.sin(ang);
+      for (let s = 0.1; s <= 2.8 && (!best || s < best.s); s += 0.1) {
+        if (!blocked(dx * s, dz * s)) { best = { s, dx, dz }; break; }
+      }
+    }
+    if (!best) return;
+    r.px = best.dx; r.pz = best.dz; r.push = best.s; r.done = 0; r.clear = true;
+  }
+  /** 籠の占める所の調べ方：立っている籠（真ん中 (x, z) の円）・体の向きの箱（前 f0〜f1 m・左右 hull.r m） */
+  function cageRound(H, x, z) {
+    const R = H.r + LIE_W;
+    return (px, pz) => Math.hypot(px - x, pz - z) < R;
+  }
+  function cageBox(b, H, f0, f1) {
+    return (px, pz) => {
+      const q = localOf(b, px, pz);
+      return Math.abs(q.sx) < H.r + LIE_W && q.fz > f0 - LIE_W && q.fz < f1 + LIE_W;
+    };
   }
   /** 円（中心 (x, z)・半径 r m）に体が掛かる相手（英雄。クリーチャー同士は当たらない） */
   function inCircle(f, x, z, r, dy = 1.8) {
@@ -1369,9 +1458,11 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     if (F && !a.fell && a.t >= F.at) {
       a.fell = true;
       const p = aheadOf(f, 0, F.fwd);
+      const H = CREATURES[f.creature]?.hull;
       for (const t of inCircle(f, p.x, p.z, F.r)) {
         damage(t, F.damage, f, { fromX: f.x, fromZ: f.z, power: 'h', impact: 60 });
         clawEffects(f, t, { slam: true }, lastHit);
+        if (H) cageClear(t, cageBox(f, H, H.lieFwd - H.len, H.lieFwd + H.len));   // 倒れた籠の下から出す
       }
       emit('cageFall', { fighter: f, x: p.x, z: p.z });
     }
@@ -1386,6 +1477,12 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       hit.add(t);
       damage(t, R.damage, f, { fromX: f.x, fromZ: f.z, power: 'h', impact: 60, grab: true });
       clawEffects(f, t, { slam: true }, lastHit);
+      // これから転がって行く道（残りの踏み込みの分）の外へ出す
+      const H = CREATURES[f.creature]?.hull, M = a.move;
+      if (H && M.lungeAt) {
+        const [l0, l1] = M.lungeAt, left = (M.lunge || 0) * (1 - Math.min(1, Math.max(0, (a.t - l0) / (l1 - l0))));
+        cageClear(t, cageBox(f, H, -H.len, left + H.len));
+      }
       emit('cageRollHit', { fighter: f, target: t });
     }
   }
@@ -1400,8 +1497,11 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       damage(t, direct ? Q.damage : Q.outerDamage, f, { fromX: f.x, fromZ: f.z, power: 'h', impact: 80, grab: true });
       const r = lastHit;
       if (!r || r.broke || !t.alive) continue;
-      if (direct) clawEffects(f, t, { slam: true }, r);
-      else if (!r.steady && !(t.lying > 0)) blowFrom(t, f.x, f.z, Q.blow, f);
+      if (direct) {
+        clawEffects(f, t, { slam: true }, r);
+        const H = CREATURES[f.creature]?.hull;
+        if (H) cageClear(t, cageRound(H, f.x, f.z));   // 落ちてきた籠の下から出す
+      } else if (!r.steady && !(t.lying > 0)) blowFrom(t, f.x, f.z, Q.blow, f);
     }
     emit('cageLand', { fighter: f, x: f.x, z: f.z, inner: Q.inner, outer: Q.outer });
   }
