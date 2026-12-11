@@ -134,7 +134,9 @@
         "ax_c1":  { "from": "moves:hatchet_moves", "clip": "ax_c1" },
         "ax_c2":  { "from": "moves:hatchet_moves", "clip": "ax_c2" },
         "ax_crit": { "from": "moves:hatchet_moves", "clip": "ax_crit" },
-        "ax_frenzy": { "from": "moves:hatchet_moves", "clip": "ax_frenzy" }
+        "ax_frenzy": { "from": "moves:hatchet_moves", "clip": "ax_frenzy" },
+        "ax_throw": { "from": "moves:hatchet_moves", "clip": "ax_throw" },
+        "ax_leap":  { "from": "moves:hatchet_moves", "clip": "ax_leap" }
       }
     },
     "thicket": {
