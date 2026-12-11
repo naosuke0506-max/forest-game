@@ -155,6 +155,33 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       if (m.chantCool <= 0 && combat.creatureChant(c, T.chant)) m.chantCool = T.chant.cool + T.chant.time;   // 間合いにいる：讀經
       return true;
     }
+    // 籠屍（2026-12-07。Claude の案）：氣力が 2 本あり、少し離れていれば跳躍（相手の上へ落ちる）。近くで氣力があれば押し潰し。
+    //   中ほどの間合いでは体当たり（rollOdds の割合で、転んだ後に轢く）。届けば連擊（3 段）
+    if (c.creature === 'cage') {
+      const AI = T.ai, M = T.moves, en = c.energy || 0;
+      if (m.cool <= 0 && m.seen && facing < 15 && !(t.helpless > 0)) {
+        const [l0, l1] = AI.leapFrom, [k0, k1] = AI.crushFrom, [h0, h1] = AI.tackleFrom;
+        if (en >= M.leap.energy - 1e-6 && d >= l0 && d <= l1) {
+          if (combat.creatureMove(c, 'leap', d)) { m.cool = AI.cool + M.leap.time; return true; }
+        }
+        if (en >= M.crush.energy - 1e-6 && d >= k0 && d <= k1 && !t.huggedBy && !t.riddenBy && rng.next() < AI.crushOdds) {
+          if (combat.creatureMove(c, 'crush', Math.max(0, d - M.crush.pull))) { m.cool = AI.cool + M.crush.time; return true; }
+        }
+        if (d >= h0 && d <= h1 && rng.next() < (t.guarding ? AI.guardOdds : AI.heavyOdds)) {
+          if (combat.creatureMove(c, 'heavy', Math.max(0, d - M.heavy.pull))) {
+            const roll = rng.next() < AI.rollOdds;
+            m.combo = roll;   // 轢くなら、体当たりが当たった後に次の段（heavy2）を押す（step の連擊のつなぎ）
+            m.cool = AI.cool + M.heavy.time + (roll ? M.heavy2.time - (M.heavy.time - M.heavy.link) : M.rise.time);
+            return true;
+          }
+        }
+      }
+      if (d <= M.c1.reach * 0.9) {
+        if (m.cool <= 0 && facing < 25 && combat.creatureMove(c, 'c1')) { m.combo = true; m.cool = AI.cool + comboTime(M); }
+        return true;
+      }
+      return null;
+    }
     // 技（moves）を持つもの（耕屍・斧屍・鎖童）：寄って、届けば一撃目（二撃目は step が続ける）か強攻撃。エネルギーがあれば拘束攻撃（耕屍）・縛鎖（鎖童）。
     //   鎖童は少し離れた所から跳躍で跳びかかる（leapFrom）。無防備な相手には致命攻撃。強攻撃・拘束攻撃は、持っているものだけ（斧屍は持たない）
     if (T.moves) {
@@ -266,7 +293,7 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
     if (m.combo && ca?.kind === 'claw' && ca.hit && ca !== m.comboOn) {
       m.comboOn = ca;
       const nk = ca.move.next, N = nk && T.moves?.[nk], t = m.target;
-      if (N && t && t.alive && Math.hypot(t.x - c.x, t.z - c.z) < N.reach + 0.6 + stepIn(N)) combat.creatureMove(c, nk);
+      if (N && t && t.alive && Math.hypot(t.x - c.x, t.z - c.z) < (N.reach ?? N.range ?? 2) + 0.6 + stepIn(N)) combat.creatureMove(c, nk);
       else m.combo = false;
     }
     if (m.combo && !ca) m.combo = false;

@@ -81,7 +81,7 @@
     動きは耕屍の模型に入った Meshy の動き＋英雄の被弾・よろめきを骨ごとに移し、足を地面へそろえる。作り直したら、作業用の場所の `footz.py` で動きごとの足の高さを測る）。持つ道具（鍬・本）は `weapons.js` の `MODEL_FILES`、鎖童の鎖と鉄球は `js/render/ball-chain.js`
     （`tools/make_ball_chain.py`）。どの模型・道具・点かは `data.js` の `CREATURES` の `look`、動きの名前は `attack.clip`・`chant.clip`。作るのは `match-session.js` の `creatureView`。
     **クリーチャーを足すときは** `CREATURES`（`look`・背刺を取れるかの `backstab` も）・`CREATURE_WAVES`・`creature-ai.js` の `fight`・`creatures.js` の `candidate`（出る所）・音・ふりがな・`creatures.json` に足す。
-    處刑人・籠屍の模型（チェーンソー）は 2026-12-04 に届いて `source_models/` に置いた（動き・戦い方はまだ。叢鬼は 2026-12-06 に入れた＝下）。斧屍（手斧）は 2026-12-05 に入れた（誦屍の召喚だけで出る。動きは `tools/characters/hatchet_moves.py`。確かめは作業用の場所の `hatchettest.mjs`）。
+    處刑人の模型（チェーンソー）は 2026-12-04 に届いて `source_models/` に置いた（動き・戦い方はまだ。叢鬼は 2026-12-06、籠屍は 2026-12-07 に入れた＝下）。斧屍（手斧）は 2026-12-05 に入れた（誦屍の召喚だけで出る。動きは `tools/characters/hatchet_moves.py`。確かめは作業用の場所の `hatchettest.mjs`）。
     確かめは作業用の場所の `creaturetest.mjs`（計算だけ 31 項目）と `creatureshot.js`（本物のページ）・`nettest_cr.js`（2 つのタブでマルチ。この機械は 1 秒に 1 回ほどしか描けないので、決まった秒ではなく出来事を待つ）。`?creatures=0` で出さない
 - 大廳の背景は時代ごとにランダムで替わる予定（今は中世の城だけ）。時代を足すときは、広間の形・小物（`hall-room.js`・`hall-props.js`）を時代ごとに作り、
   曲は `music.js` の `HALL_MUSIC` に足す（曲は 8 小節を切り出して継ぎ目なく繰り返す。切り方は `assets/music/CREDITS.md` の大廳の行。切り出しは `tools/music/cut_hall_loop.py`＝
@@ -293,6 +293,14 @@
     潜れる所は `match-session.js` の `soilAt`（createCombat・createCreatureDirector に渡す）。抱擁は `hugOn`・`holdHug`・`hugStep`・`hugOff`（抱えられた人は `t.huggedBy`）。
     致命の一撃を受けないのは `CREATURES` の `noFatal`（`critical.js` の `fatalProof`）。ツルの見た目は `js/render/vine-fx.js`（技の `vine`＝[伸び始め, 戻り終わり] 秒）。
     動きは `tools/characters/thicket_moves.py`。確かめは作業用の場所の `thickettest.mjs`（計算だけ 45 項目）と `grtut.js`（本物のページで教練「叢鬼」を最後まで）
+  - **籠屍を操作できる**（2026-12-07。利用者の指示＝技の姿。数・出る所・背刺を取れないことは Claude の案。`docs/DESIGN.md` の「籠屍」）：**骨の動き（クリップ）が無い模型**。
+    模型は `tools/characters/build_cage.py`（籠と脚 8 本・骨は籠と腿・脛だけ。`cage.json` の `rig` に脚の並び）、見た目は `js/render/cage-view.js`（脚の先を地面に置いて半分ずつ踏み直す・2 本の骨の IK・
+    技ごとの籠の姿は `CREATURES.cage.moves` の `pose`＝sweep・smash・rattle・tackle・roll・rise・crush・leap）。`look.rig` の魔物は `creatureView`・大廳の `show` が cage-view を使う（character-view と同じ口を持つ）。
+    技：連擊 3 段（c3 の `strikes`＝まばらな踏みつけ）・強擊（体当たり → 倒れる `fall` → 押せば heavy2 で転がって轢く `roll`、押さなければ `after` の rise）・押潰（操ボタン・`hug`）・跳躍（必殺ボタン・`quake`）。
+    計算は `combat.js` の `cageStrikes`（踏みつけと倒れる籠）・`cageRoll`・`cageQuake`（出来事 cageStomp・cageFall・cageRollHit・cageLand）、大きい体の押し出しは `bodyBlock`（`CREATURES` の `radius` が 0.5 以上。倒れている籠は前へ伸びた箱＝`cageLying`・`CREATURES.cage.hull`）。
+    籠に叩きつけられて突っ伏した人は、倒れた体が籠の外に出るまで滑らせる（`cageClear`。叩きつけの react の push。2026-12-07：跳躍の直撃で子の一人称の目が籠の中に入っていた）。
+    致命の一撃は `noFatal`、背刺は `backstab: false`。体の太さは `movement.js` の `radiusOf`・`hitRadius`（扉 1.2 m を通れない＝家に入れない）。
+    確かめは作業用の場所の `cagetest.mjs`（計算だけ 57 項目）・`nettest_cage.js`（2 つのタブ：子のそばに籠屍を起こし、技と跳躍の後の子の目を見る）・`cagelab.js`（`lab/cage.html` で籠だけを出して技の姿を撮る。`node cagelab.js 名前 技`）・`cagetut.js`（本物のページで教練「籠屍」を最後まで）
 - **攻撃中の向き**（2026-12-06。利用者の指示「全キャラ共通：攻撃中、画面スクロールしても体の向きは変わらず入力した時の体の向きで攻撃」）：攻撃の行動は `movement.js` の `ATTACK_KINDS`、
   その間は `holdsFacing(f)` が true で、`moveFighter` は向きを写さない（bot・AI も同じ）。自分の画面はカメラだけ回る（`controller.js` の `holdYaw`。終わったら `CATCH_UP` で体が追いつく）。
   **攻撃の行動の種類を足したら `ATTACK_KINDS` にも足す**。一人称の攻撃中は振る腕（肩から先）を描かず、刃が目の前を通る間は武器ごと隠し、握りの後ろ（石突き）は目に近い所だけ描かない（`character-view.js` の `attackArms`・`guardEye`・`NEAR_PS`。
@@ -307,6 +315,7 @@
   体力の板は 2026-12-05 から左上の地図の下（`.vitals`。その下に効き目の札 `.buffs`・教練の札 `.tutor`）。幅 1024 px でも重ならないことを確かめる。
   ボタンの中身は `setBtn(el, 絵, 名前, 秒)`、待ち時間は `.cool` と `--cd`。見た目だけを素早く確かめるには、作業用の場所の `hudlab.js`
   （index.html の `#hud` の中身だけを、3D を読み込まずに撮る）
+- **作業用の場所は消えることがある**（2026-12-11：作業の機械が替わり、作業用の場所の試験・写し・撮った絵と、コミットしていなかった直しが消えた）。直したら、試験の前でもすぐコミットして送る。書き直したのは `lib.js`（serve・open・toHall・toFight。snap/ は serve が作り直す）・`flowtest.js`・`cagetest.mjs`・`nettest_cage.js` だけ。この文書に出てくるほかの作業用の試験（`thickettest.mjs`・`cagetut.js` など）は今は無いので、要る時に書き直す
 - 画面の確かめ（2026-11-15 から）：長く動かす試験用サーバーは時間切れで止まるので、試験の中で小さなサーバーを立てる（作業用の場所の `lib.js` の `serve`）。
   10 分を越える試験は裏で回す。開戰の後の流れを飛ばすときは `?intro=0`。
   `lib.js` は作業中の版と分けた写し（作業用の場所の `snap/`。js・css・index.html だけが写しで、ほかはリポジトリへのリンク）を配る。

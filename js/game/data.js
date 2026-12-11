@@ -987,20 +987,69 @@ export const CREATURES = {
     // 考え（AI の叢鬼。Claude の案）：hugFrom＝氣力があり、この間合いで前にいれば抱擁・heavyFrom＝この間合いで前にいればツルを叩きつける
     ai: { cool: 1.0, heavyOdds: 0.2, guardOdds: 0.5, hugFrom: [0.8, 2.2], heavyFrom: [3.0, 4.2] },
     attack: { reach: 1.7, arc: 70, windup: 0.30, recovery: 0.45, damage: 8, power: 'l', cool: 1.0, clip: 'gr_c1' } },
+  // 籠屍（かごかばね。2026-12-07。利用者の指示「籠蜘蛛」。名前は Claude の案。叢鬼と一緒に、名前を替えるかをプルリクエストで聞く）：
+  //   亡者の詰まった大きな鳥籠（高さ 2 m）が、人の脚 8 本で蜘蛛のように歩く。模型は tools/characters/build_cage.py、見た目は js/render/cage-view.js
+  //   （動きのクリップは無い。脚は計算で地面に置き、技ごとの籠と脚の姿も計算で決める。技の pose がその名前）。
+  //   技（利用者の指示）：連擊 1 段目＝手足で薙ぎ払う・2 段目＝手足で叩きつける・3 段目＝籠を揺らしながら手足をまばらに叩きつける・
+  //   強擊 1 段目＝深く溜めて籠ごと傾かせ、体当たり → 転倒（転倒にも傷）・強擊 2 段目＝手足をばたつかせながら籠を回転させて轢く → 立ち上がる・
+  //   氣力 2 本：1 本＝手足で拘束して籠で押し潰す・2 本＝低く溜めて高く跳び、落ちて潰す（直撃は突っ伏す・当たった相手は吹き飛ぶ）。
+  //   致命の一撃は入れられない（noFatal。利用者の指示）。背刺も取れない（Claude の案：籠に背中が無い。プルリクエストで聞く）。数は Claude の案。
+  //   toughness 'heavy'：ヘビーアーマー（ふつうの攻撃ではひるまない）。radius：動く時の体の太さ（m。家の扉 1.2 m は通れない）・
+  //   hitR：当たる太さ（m。英雄は COMBAT.bodyRadius）・shape：目と体の高さ（m。英雄は STANCES）
+  cage: { name: '籠屍', era: '現代', kind: 'dead', backstab: false, noFatal: true, toughness: 'heavy', hp: 160, armor: 0.8, weight: 'heavy', size: 1.0,
+    speed: 0.45, run: 1.0, sight: 30, hear: 1.1, home: 12, give: 14, radius: 0.62, hitR: 0.95, shape: { eye: 2.3, height: 2.8 },
+    // hull：籠の形（m。r＝太さの半分・len＝長さの半分・lieFwd＝前へ倒れた時の真ん中が前へ何 m。render/cage-view.js の RIG.cageR・cageH・LIE_H と同じ）。
+    //   倒れた籠の中へ人を入れない（combat.js の cageLying・bodyBlock）・籠に叩きつけられて倒れた人を籠の外へ滑らせる（cageClear）
+    hull: { r: 0.78, len: 1.0, lieFwd: 0.95 },
+    // rig：骨の動きを計算で付ける模型（render/cage-view.js）・cam：三人称のカメラの大きさ・hall：大廳のカメラ（画角の倍・見る所を上げる m）・fp.eye：一人称の目（体の向きの座標。前は -Z。籠の前の上）
+    look: { model: 'cage', rig: true, cam: 1.7, hall: { fov: 1.3, up: 0.35 }, frenzy: 'frenzy', fp: { eye: [0, 2.45, -1.0] } },
+    energy: { max: 2, refill: 16 },   // 氣力：2 本まで（利用者の指示）。1 本溜まるのに refill 秒
+    play: { hp: 240, icon: 'cage', ult: 'leap', ctrl: 'crush', desc: '亡者の詰まった大きな鳥籠が、人の脚 8 本で歩く。遅いが重く、ふつうの攻撃ではひるまない。体当たりで転び、籠を転がして轢く。致命の一撃は効かない',
+      moves: [['連擊', '短く押す：手足で薙ぎ払う → 手足で叩きつける → 籠を揺らしながら手足をまばらに叩きつける'],
+        ['強擊', '長く押す：深く溜め、籠ごと傾いて体当たり（そのまま転び、倒れる籠にも傷）。転んだ間にもう一度押すと、籠を回して轢き、立ち上がる'],
+        ['押潰', '操ボタン・氣力 1 本：手足で相手を捕まえ、籠で 2 度押し潰す（楯では防げない。回避で避けられる）'],
+        ['跳躍', '必殺ボタン・氣力 2 本：低く溜めて高く跳び、相手の上へ落ちる。直撃は突っ伏し、まわりは吹き飛ぶ（楯では防げない）']] },
+    // 技。pose：見た目の姿（render/cage-view.js）。c3 の strikes：まばらな踏みつけ（[秒, 右 m, 前 m, 半径 m, 傷, 強さ]。chain でひるむ）。
+    //   heavy（体当たり）：lungeAt の間に lunge m 突っ込み、windup 秒に当たって吹き飛ばす（blow）。籠は fall の秒に前へ倒れ、倒れた所（前 fwd m・半径 r m）の相手にも傷（突っ伏す）。
+    //     転んだ後の link 秒からもう一度押すと heavy2、押さなければ after（rise＝立ち上がる）。heavy2（轢く）：籠を回しながら lunge m 転がり、
+    //     roll の間に籠に触れた相手を 1 度ずつ轢く（突っ伏す）。終わりに立ち上がる（動きの中）。
+    //   crush（押し潰し）：手足で捕まえる（grab＝楯では防げない）。当たると下の hug の間、相手を籠の前に押さえて潰す。
+    //   leap（跳躍）：windup までに lunge m 先（相手の所まで）へ hop の高さで跳び、着いた所のまわり quake に当たる（inner＝直撃で突っ伏す・outer＝吹き飛ぶ）
+    moves: {
+      c1:     { pose: 'sweep', windup: 0.55, time: 1.15, link: 0.68, next: 'c2', reach: 2.6, arc: 160, damage: 11, power: 'l', chain: 0.75 },
+      c2:     { pose: 'smash', windup: 0.62, time: 1.3, link: 0.8, next: 'c3', reach: 2.5, arc: 100, damage: 15, power: 'h', chain: 0.9 },
+      c3:     { pose: 'rattle', windup: 0.42, time: 1.85, range: 2.6,
+        strikes: [[0.42, 0.7, 1.7, 0.8, 5, 'l'], [0.62, -0.8, 2.0, 0.8, 5, 'l'], [0.82, 0.3, 2.4, 0.8, 5, 'l'], [1.02, -0.4, 1.5, 0.8, 5, 'l'], [1.24, 0.9, 2.2, 0.8, 9, 'h']], chain: 0.45 },
+      heavy:  { pose: 'tackle', windup: 1.12, time: 2.35, link: 1.62, next: 'heavy2', after: 'rise', reach: 1.9, arc: 110, damage: 20, power: 'h', impact: 60, blow: 2.6,
+        lunge: 2.6, lungeAt: [0.86, 1.14], pull: 1.0, fall: { at: 1.5, fwd: 1.9, r: 1.3, damage: 14 } },
+      heavy2: { pose: 'roll', windup: 0.2, time: 2.6, range: 5.5, aim: false, lunge: 5.3, lungeAt: [0.2, 1.45], lungeEase: 'lin', roll: { from: 0.2, to: 1.45, r: 1.1, damage: 16 } },
+      rise:   { pose: 'rise', windup: 0, time: 1.25, quiet: true },
+      crush:  { pose: 'crush', windup: 0.5, time: 2.9, reach: 1.9, arc: 80, damage: 4, power: 'l', grab: true, hug: true, lunge: 1.2, lungeAt: [0.05, 0.45], pull: 1.05, energy: 1 },
+      leap:   { pose: 'leap', windup: 1.95, time: 2.85, lunge: 8.0, lungeAt: [0.95, 1.95], lungeEase: 'lin', pull: 0, hop: [0.95, 1.95, 4.2], energy: 2,
+        quake: { inner: 1.4, outer: 3.8, damage: 26, outerDamage: 14, blow: 3.2 } },
+    },
+    // 押し潰し（Claude の案の数）：捕まえた相手を籠の前 gap m に押さえ、hits の秒に籠で潰す（damage。楯では防げない）。
+    //   最後の一回で突っ伏させる（slamLast）。off 秒に放す。籠屍が強くひるむ（stun が break 秒より長い）か倒れると、その場で放す。空振りは windup + miss 秒で終える
+    hug: { gap: 1.05, hits: [1.35, 2.05], damage: [12, 20], power: 'h', off: 2.35, push: 0, slamLast: true, break: 0.7, miss: 0.7 },
+    // 考え（AI の籠屍。Claude の案）：leapFrom＝氣力が 2 本あり、この間合いで前にいれば跳ぶ・crushFrom＝氣力があり、この間合いなら押し潰す・
+    //   tackleFrom＝この間合いで前にいれば体当たり（heavyOdds の割合。楯を構えていれば guardOdds）・rollOdds＝体当たりの後に轢く割合
+    ai: { cool: 1.3, heavyOdds: 0.35, guardOdds: 0.6, rollOdds: 0.6, leapFrom: [4.5, 9.0], crushFrom: [1.2, 2.6], crushOdds: 0.5, tackleFrom: [2.4, 4.3] },
+    attack: { reach: 2.6, arc: 160, windup: 0.55, recovery: 0.6, damage: 11, power: 'l', cool: 1.3 } },
 };
-/** クリーチャーの種類の並び（出す順・圖鑑の順）。斧屍は森には出ない（誦屍の召喚だけ）。叢鬼は 2026-12-06 から */
-export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall', 'hatchet', 'thicket'];
+/** クリーチャーの種類の並び（出す順・圖鑑の順）。斧屍は森には出ない（誦屍の召喚だけ）。叢鬼は 2026-12-06、籠屍は 2026-12-07 から */
+export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall', 'hatchet', 'thicket', 'cage'];
 /**
  * 刻ごとに森にいるクリーチャーの数（Claude の案）。第 1 刻（朝）から順に。最後の行より後の刻は、最後の行のまま
  * 倒されると、CREATURE_RULES.respawn 秒の後に、誰にも見られていない所へまた出る
  */
 // 叢鬼（thicket。2026-12-06）：村の外の草地・畑の縁に、地中に潜んで出る（game/creatures.js の candidate。数は Claude の案）
+// 籠屍（cage。2026-12-07）：大きく強いので、第 2 刻から 1 体、夜から 2 体（村の広場か、村の外の開けた所。数は Claude の案）
 export const CREATURE_WAVES = [
-  { farmer: 3, preacher: 0, thrall: 1, thicket: 1 },   // 第 1 刻（朝）
-  { farmer: 4, preacher: 1, thrall: 2, thicket: 1 },   // 第 2 刻（昼）
-  { farmer: 5, preacher: 1, thrall: 2, thicket: 2 },   // 第 3 刻（昼）
-  { farmer: 5, preacher: 2, thrall: 3, thicket: 2 },   // 第 4 刻（夕日）
-  { farmer: 6, preacher: 2, thrall: 4, thicket: 3 },   // 第 5 刻（夜）から
+  { farmer: 3, preacher: 0, thrall: 1, thicket: 1, cage: 0 },   // 第 1 刻（朝）
+  { farmer: 4, preacher: 1, thrall: 2, thicket: 1, cage: 1 },   // 第 2 刻（昼）
+  { farmer: 5, preacher: 1, thrall: 2, thicket: 2, cage: 1 },   // 第 3 刻（昼）
+  { farmer: 5, preacher: 2, thrall: 3, thicket: 2, cage: 1 },   // 第 4 刻（夕日）
+  { farmer: 6, preacher: 2, thrall: 4, thicket: 3, cage: 2 },   // 第 5 刻（夜）から
 ];
 /**
  * クリーチャーの決まり（Claude の案）

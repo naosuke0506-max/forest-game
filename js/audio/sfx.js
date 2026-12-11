@@ -29,7 +29,8 @@ const VOICE = {
 // クリーチャー（2026-12-04）：英雄の声の録音を高さを変えて使う（専用の声ができるまで）。鎖童は子供なので高く、誦屍は低く
 const CREATURE_VOICE = { farmer: { pitch: 0.74, death: 'v_death_3' }, preacher: { pitch: 0.66, death: 'v_death_4' }, thrall: { pitch: 1.3, death: 'v_death_2' },
   hatchet: { pitch: 0.8, death: 'v_death_1' },   // 斧屍（2026-12-05）
-  thicket: { pitch: 0.6, death: 'v_death_3' } };   // 叢鬼（2026-12-06）：低い、こもった声
+  thicket: { pitch: 0.6, death: 'v_death_3' },   // 叢鬼（2026-12-06）：低い、こもった声
+  cage: { pitch: 0.55, death: 'v_death_4' } };   // 籠屍（2026-12-07）：籠の中の亡者たちの、とても低いうめき
 const voiceOf = (f) => (f?.creature ? CREATURE_VOICE[f.creature] : VOICE[f?.char]) || VOICE.shield;
 
 // 武器の種類：斬る（剣・ダガー）・突く（槍・矢）・打つ（メイス）
@@ -390,6 +391,63 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
         if (key === 'heavy') playSample(d, 'body_fall', { t: hit, rate: 0.9, gain: 0.5 });
       }
       if (key === 'hug') playSample(d, 'bed_rustle', { t: 0.3, rate: 0.85 * jitter(0.1), gain: 0.7 });
+    },
+    /**
+     * 籠屍の技（2026-12-07）：鉄の籠が軋み、揺れて鳴る（格子と鎖）・脚が地面を叩く・倒れる・転がる。秒は技の中の時刻（data.js の CREATURES.cage.moves）
+     */
+    cageMove(f, key) {
+      const d = at(f, 1, { ref: 4, max: 40 });
+      if (!d) return;
+      const M = CREATURES[f.creature]?.moves?.[key];
+      const rattle = (t, n = 1, g = 0.55) => { for (let i = 0; i < n; i++) playSample(d, i % 2 ? 'armor_plate' : 'armor_chain', { t: t + i * 0.07, rate: (0.55 + R() * 0.15), gain: g }); };
+      const creak = (t, dur = 0.6, g = 0.08) => toneHit(d, { t, dur, f0: 140 * jitter(0.1), f1: 95, type: 'sawtooth', attack: 0.1, gain: g, curve: 'lin' });
+      const clang = (t, g = 0.12) => metal(d, { t, base: 380 * jitter(0.1), ratios: [1, 1.48, 2.3, 3.1], dur: 0.7, gain: g, decay: 0.8 });
+      if (key === 'c1') { rattle(0.1, 2); playSample(d, 'swing_heavy', { t: (M?.windup ?? 0.55) - 0.12, rate: 0.7, gain: 0.8 }); }
+      else if (key === 'c2') {   // 前の脚を地面へ叩きつける（当たらなくても鳴る）
+        const w = M?.windup ?? 0.62;
+        creak(0.05, 0.45); rattle(0.15, 2);
+        playSample(d, 'body_fall', { t: w, rate: 0.95, gain: 0.8 }); noiseHit(d, { t: w, dur: 0.35, type: 'lowpass', freq: 380, freqEnd: 90, attack: 0.003, gain: 0.5 }); rattle(w + 0.02, 2, 0.5);
+      }
+      else if (key === 'c3') { for (let t = 0.15; t < 1.45; t += 0.11) playSample(d, R() < 0.5 ? 'armor_chain' : 'armor_plate', { t, rate: 0.5 + R() * 0.25, gain: 0.45 }); clang(0.3, 0.08); }
+      else if (key === 'heavy') { creak(0.1, 0.9, 0.11); rattle(0.6, 2, 0.4); playSample(d, 'swing_heavy', { t: (M?.lungeAt?.[0] ?? 0.86), rate: 0.55, gain: 0.9 }); }
+      else if (key === 'heavy2') {
+        // 転がる：籠が地面を打つたびに、ごつん・がしゃん
+        for (const t of [0.4, 0.72, 1.05, 1.42]) { playSample(d, 'body_fall', { t, rate: 0.7 * jitter(0.08), gain: 0.75 }); rattle(t + 0.02, 2, 0.5); clang(t, 0.07); }
+      } else if (key === 'rise') { creak(0.2, 0.8, 0.09); rattle(0.4, 2, 0.4); }
+      else if (key === 'crush') { rattle(0.1, 1); playSample(d, 'pick_cloth', { t: M?.windup ?? 0.5, rate: 0.7, gain: 0.8 }); creak(0.7, 0.5, 0.1); }
+      else if (key === 'leap') {
+        creak(0.15, 0.7, 0.12); rattle(0.5, 2, 0.4);
+        const h0 = M?.hop?.[0] ?? 0.95;
+        noiseHit(d, { t: h0 - 0.05, dur: 0.6, type: 'bandpass', freq: 500, freqEnd: 1800, q: 1.2, attack: 0.05, gain: 0.25 });   // 跳ぶ風
+        playSample(d, 'body_fall', { t: h0 - 0.05, rate: 1.3, gain: 0.5 });   // 地面を蹴る
+      }
+      if (key === 'c2' || key === 'heavy' || key === 'leap' || key === 'crush') voice(f, 'v_attack', 0.7, { t: 0.1 });   // 籠の中の亡者がうめく
+    },
+    /** 籠屍の脚が地面を叩いた（連擊の踏みつけ）。heavy：最後の強い一撃 */
+    cageStomp(p, heavy) {
+      const d = at(p, heavy ? 1 : 0.75, { ref: 4, max: 35 });
+      if (!d) return;
+      playSample(d, 'body_fall', { rate: (heavy ? 0.85 : 1.25) * jitter(0.08), gain: heavy ? 0.9 : 0.55 });
+      noiseHit(d, { dur: heavy ? 0.4 : 0.2, type: 'lowpass', freq: 380, freqEnd: 90, attack: 0.003, gain: heavy ? 0.6 : 0.35 });
+    },
+    /** 籠屍が前へ倒れた（体当たりの後）・跳躍で落ちた（land：大きい）：地面が揺れるほどの音と、籠の鉄が鳴る */
+    cageCrash(p, land = false) {
+      const d = at(p, 1, { ref: 6, max: 55 });
+      if (!d) return;
+      noiseHit(d, { dur: land ? 1.3 : 0.8, type: 'lowpass', freq: land ? 520 : 420, freqEnd: 60, attack: 0.004, gain: land ? 1 : 0.75 });
+      playSample(d, 'body_fall', { rate: land ? 0.6 : 0.7, gain: 1.1 });
+      playSample(d, 'body_fall', { t: 0.09, rate: 0.9, gain: 0.5 });
+      metal(d, { t: 0.01, base: 300 * jitter(0.08), ratios: [1, 1.52, 2.27, 3.3, 4.1], dur: 1.1, gain: land ? 0.16 : 0.12, decay: 0.9 });
+      for (let i = 0; i < 4; i++) playSample(d, i % 2 ? 'armor_plate' : 'armor_chain', { t: 0.03 + i * 0.08, rate: 0.5 + R() * 0.2, gain: 0.6 });
+    },
+    /** 籠屍の押潰：籠で押し潰された（n：何回目。最後は地面に叩きつけられる） */
+    cageCrush(t, n) {
+      const d = at(t, 1, { ref: 4, max: 35 });
+      if (!d) return;
+      playSample(d, 'hit_blunt', { rate: 0.7 * jitter(0.05), gain: 1 });
+      playSample(d, 'body_fall', { t: 0.03, rate: 0.8, gain: 0.8 });
+      metal(d, { t: 0.01, base: 330 * jitter(0.08), ratios: [1, 1.5, 2.4], dur: 0.8, gain: 0.12, decay: 0.85 });
+      voice(t, 'v_hurt', 0.85, { t: 0.04 });
     },
     /** 抱擁で刺す（棘が刺さる）。n：何回目 */
     hugPrick(t, n) {
@@ -1054,11 +1112,17 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
     if (key === 'curse') sfx.curseCharge(fighter, CREATURES[fighter.creature]?.moves?.curse?.windup ?? 1.35);
     if (fighter.creature === 'thrall') sfx.chainMove(fighter, key);   // 鎖童の鎖（2026-12-05）
     if (fighter.creature === 'thicket') sfx.vineMove(fighter, key);   // 叢鬼のツル（2026-12-06）
+    if (fighter.creature === 'cage') sfx.cageMove(fighter, key);      // 籠屍の籠（2026-12-07）
   });
+  // 籠屍（2026-12-07）：脚の踏みつけ・倒れる・跳躍の着地・轢く（hit の音は打撃と同じ）
+  combat.on('cageStomp', ({ x, z, heavy, fighter }) => sfx.cageStomp({ x, z, y: fighter.y }, heavy));
+  combat.on('cageFall', ({ x, z, fighter }) => sfx.cageCrash({ x, z, y: fighter.y }));
+  combat.on('cageLand', ({ x, z, fighter }) => sfx.cageCrash({ x, z, y: fighter.y }, true));
+  combat.on('cageRollHit', ({ target }) => sfx.cageCrush(target, 0));
   // 叢鬼（2026-12-06）：潜る・飛び出す・抱擁で刺す・突き放す
   combat.on('burrow', ({ fighter }) => sfx.burrow(fighter));
   combat.on('emerge', ({ fighter, startled }) => sfx.emerge(fighter, startled));
-  combat.on('hugPrick', ({ target, n }) => sfx.hugPrick(target, n));
+  combat.on('hugPrick', ({ fighter, target, n }) => (fighter.creature === 'cage' ? sfx.cageCrush(target, n) : sfx.hugPrick(target, n)));   // 籠屍の押潰は押し潰す音
   combat.on('hugOff', ({ target, push }) => { if (push) sfx.blown?.(target); });
   combat.on('curseWave', ({ from, fighter, chain }) => sfx.curseWave(from || fighter, chain));
   combat.on('curseHit', ({ fighter }) => sfx.curseHit(fighter));

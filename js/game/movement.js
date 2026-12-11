@@ -5,11 +5,15 @@ import { stanceSpeed, canRun } from './stance.js';
 import { applyWater, swimSpeed, wadeScale } from './swim.js';
 import { slopeSpeed, slopeAhead } from './slope.js';
 import { fallStep } from './fall.js';
-import { FALL } from './data.js';
+import { FALL, CREATURES, COMBAT } from './data.js';
 
 export const WALK_SPEED = 3.0; // m/s
 export const RUN_SPEED = 4.5;   // 歩きの 1.5 倍（利用者の指示 2026-11-16：走る速度が速い。前は 5.2）
 export const BODY_RADIUS = 0.35;
+/** 動く時の体の太さ（m）。大きいクリーチャー（籠屍。2026-12-07）は CREATURES の radius */
+export const radiusOf = (f) => (f.creature && CREATURES[f.creature]?.radius) || BODY_RADIUS;
+/** 攻撃が当たる体の太さ（m）。大きいクリーチャー（籠屍）は CREATURES の hitR。ほかは COMBAT.bodyRadius */
+export const hitRadius = (f) => (f.creature && CREATURES[f.creature]?.hitR) || COMBAT.bodyRadius;
 
 /**
  * 攻撃の間（2026-12-06。利用者の指示「全キャラ共通：攻撃中、画面スクロールしても体の向きは変わらず、入力した時の体の向きで攻撃をします」）：
@@ -47,7 +51,7 @@ export function moveFighter(f, input, dt, world) {
     f.x += mx * k;
     f.z += mz * k;
   }
-  world.obstacles.resolve(f, BODY_RADIUS);
+  world.obstacles.resolve(f, radiusOf(f));
   keepInside(f, world.areaRadius);
   if (world.groundAt) {
     const g = world.groundAt(f.x, f.z, f.y);   // 家の床・階段の高さ

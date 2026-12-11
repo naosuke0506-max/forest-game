@@ -338,9 +338,30 @@ export const LESSONS = {
       { text: '氣力が満ちたら、右の楯を構えた案山子のそばで抱擁ボタン（PC は G）。両腕を広げて抱きしめ、全身の草で刺す（楯では防げない）', done: (S) => S.hugs >= 1 },
     ],
   },
+  // 籠屍を操作する（2026-12-07。利用者の指示「籠蜘蛛」）：大廳の教練で「魔物」→ 籠屍。案山子は 4 人：すぐ前（連擊）・左の先（体当たりと転がり）・
+  //   右の楯を構えた案山子（押潰）・後ろの遠く（跳躍）。教練では氣力が 5 倍の速さで溜まる
+  cage: {
+    name: '籠屍', creature: 'cage', desc: '籠屍を操作する。人の脚 8 本で歩く大きな籠。脚で薙ぎ払い・叩きつけ・踏み鳴らす連擊、体当たりと転がり、押潰、跳躍を覚える（致命攻撃は受けない）',
+    bots: [{ char: 'sword', role: 'dummy' }, { char: 'blunt', role: 'dummy' }, { char: 'shield', role: 'guard' }, { char: 'polearm', role: 'dummy' }],
+    setup({ me, bots }) {
+      me.energyFast = 0.2;
+      place(bots[0], me, 2.4, 0);     // すぐ前
+      place(bots[1], me, 4.4, -50);   // 左の先
+      place(bots[2], me, 2.6, 62);    // 右（楯を構える）
+      place(bots[3], me, 7.0, 180);   // 後ろの遠く
+    },
+    steps: [
+      { text: '移動スティック（PC は W A S D）で 3 m 歩く（籠屍は遅く、走れない。大きいので家には入れない）', done: (S) => S.moved >= 3 },
+      { text: '前の案山子に、攻擊ボタンを続けて 3 回押す（PC は J）。脚で薙ぎ払い・叩きつけ、3 回目は籠を揺らして脚をばらばらに叩きつける', done: (S) => S.stomps >= 1 },
+      { text: '左の先の案山子を向いて、攻擊ボタンを長押し（PC は J を長押し）。深く溜めて籠ごと体当たりし、そのまま前へ倒れる（倒れる籠にも当たる）', done: (S) => S.tackles >= 1 },
+      { text: '倒れている間に、もう一度攻擊ボタンを長押し。籠を転がして前の相手を轢き、起き上がる（押さなければ、そのまま起き上がる）', done: (S) => S.rolls >= 1 },
+      { text: '氣力が満ちたら、右の楯を構えた案山子のそばで押潰ボタン（PC は B）。脚で捕まえ、籠を振り上げて 2 回押し潰す（楯では防げない）', done: (S) => S.crushes >= 1 },
+      { text: '氣力が 2 つ満ちたら、後ろの遠くの案山子を向いて跳躍ボタン（PC は G）。低く溜めて高く跳び、落ちた所のまわりを吹き飛ばす（真下は突っ伏す）', done: (S) => S.leapHits >= 1 },
+    ],
+  },
 };
 /** 大廳に並べる順（creature の教練は、大廳で「魔物」を選んだ時だけ出る） */
-export const LESSON_ORDER = ['basic', 'fatal', 'backstab', 'search', 'searchBed', 'ambush', 'cover', 'ult', 'control', 'shield', 'miracle', 'miracleStrike', 'farmer', 'preacher', 'thrall', 'thicket'];
+export const LESSON_ORDER = ['basic', 'fatal', 'backstab', 'search', 'searchBed', 'ambush', 'cover', 'ult', 'control', 'shield', 'miracle', 'miracleStrike', 'farmer', 'preacher', 'thrall', 'thicket', 'cage'];
 
 /** 相手を、自分の向きから右へ ang 度の向きに d m、さらに右へ side m ずらして置き、こちらを向かせる */
 function place(f, me, d, ang = 0, side = 0) {
@@ -424,7 +445,8 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
     blown: 0, slammed: 0, hooked: 0, bleeds: 0,     // 耕屍の教練：吹き飛ばした・叩きつけた・引き倒した・出血させた
     pushes: 0, zealous: false, summons: 0, curseHits: 0, chains: 0, cursedKills: 0,   // 誦屍の教練：押し返した・狂信になった・呼んだ・呪詛が当たった・連鎖させた・呪い殺した
     leaps: 0, spins: 0, rides: 0,   // 鎖童の教練：擲球が当たった・連擊の 4 段目が当たった・騎頸で肩に乗った（引き倒しは耕屍と同じ数え方）
-    burrows: 0, crawled: 0, emerges: 0, vines: 0, lashes: 0, hugs: 0 };   // 叢鬼の教練：潜った・地中で這った m・飛び出した・ツルの二撃目・強擊・抱擁が当たった
+    burrows: 0, crawled: 0, emerges: 0, vines: 0, lashes: 0, hugs: 0,   // 叢鬼の教練：潜った・地中で這った m・飛び出した・ツルの二撃目・強擊・抱擁が当たった
+    stomps: 0, tackles: 0, rolls: 0, crushes: 0, leapHits: 0 };   // 籠屍の教練：踏みつけ・体当たり（倒れる籠）・轢いた・押し潰した・跳躍の着地が当たった
   const ultHit = new Set();
   let lastX = me.x, lastZ = me.z, lastYaw = me.yaw;
   combat.on('hit', ({ attacker, target, amount, guarded, kind }) => {
@@ -461,6 +483,16 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
     if (me.action.key === 'heavy') S.lashes++;
   });
   combat.on('hug', ({ fighter }) => { if (fighter === me) S.hugs++; });
+  // 籠屍（2026-12-07）：当たった技で数える（轢くは回しただけでも数える。倒れた相手を轢けないこともあるので）
+  combat.on('hit', ({ attacker, target }) => {
+    if (attacker !== me || target === me || me.creature !== 'cage' || me.action?.kind !== 'claw') return;
+    const k = me.action.key;
+    if (k === 'c3') S.stomps++;
+    if (k === 'heavy') S.tackles++;
+    if (k === 'leap') S.leapHits++;
+  });
+  combat.on('clawMove', ({ fighter, key }) => { if (fighter === me && me.creature === 'cage' && key === 'heavy2') S.rolls++; });
+  combat.on('hugPrick', ({ fighter, n }) => { if (fighter === me && me.creature === 'cage' && n >= 2) S.crushes++; });
   combat.on('summoned', ({ by }) => { if (by === me) S.summons++; });            // 屍を呼んだ
   combat.on('curseHit', ({ by }) => { if (by === me) S.curseHits++; });          // 呪詛が当たった
   combat.on('curseWave', ({ fighter, chain }) => { if (fighter === me && chain) S.chains++; });   // 付いてくる屍から連鎖した

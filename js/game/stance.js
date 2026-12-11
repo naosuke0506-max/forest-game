@@ -61,6 +61,9 @@ export const canRun = (f) => (f.stance || 'stand') === 'stand' && !(f.stanceT > 
  */
 export function stanceShape(f) {
   const a = STANCES[f.stance || 'stand'];
+  // 形の決まった体（籠屍。2026-12-07。CREATURES の shape）：目と体の高さはいつも同じ
+  const S = f.creature && CREATURES[f.creature]?.shape;
+  if (S) return { eye: S.eye, height: S.height, prone: 0 };
   // 小さい体（クリーチャーの鎖童など。f.size）：目の高さと体の高さを縮める（姿勢は変えない）
   if (f.size && f.size !== 1) return { eye: a.eye * f.size, height: a.height * f.size, prone: 0 };
   if (!(f.stanceT > 0)) return { eye: a.eye, height: a.height, prone: f.stance === 'prone' ? 1 : 0 };
