@@ -1,6 +1,6 @@
 // 飛んでいる矢の見た目：計算（game/combat.js の projectiles）に合わせて、矢の模型を置く
 import * as pc from 'playcanvas';
-import { createArrowModel } from './weapons.js';
+import { createArrowModel, createWeaponModel } from './weapons.js';
 
 export function createProjectileViews(app, combat) {
   const views = new Map(); // projectile → entity
@@ -29,14 +29,45 @@ export function createProjectileViews(app, combat) {
     return st;
   }
 
+  // 斧屍の投げた手斧（2026-12-11。game/combat.js の throwAxe）：手斧の模型が回りながら飛び、刺さる・落ちる。
+  //   模型は柄の付け根が原点・頭が -Z（手に持つ時と同じ）。回る芯は柄の真ん中より頭の側（SPIN_AT m）
+  const axePool = [];
+  const SPIN = 1100, SPIN_AT = 0.16;   // 回る速さ（度/秒）
+  function axeView() {
+    const e = axePool.pop() || (() => {
+      const root = new pc.Entity('thrown-axe');
+      const m = createWeaponModel('hand_axe');
+      m.setLocalPosition(0, 0, SPIN_AT);
+      root.addChild(m);
+      return root;
+    })();
+    if (!e.parent) app.root.addChild(e);
+    e.enabled = true;
+    return e;
+  }
+  function placeAxe(p, e) {
+    e.setPosition(p.x, p.y, p.z);
+    const yaw = (Math.atan2(-(p.vx || 0), -(p.vz || 1)) * 180) / Math.PI;
+    if (p.dropped) { e.setEulerAngles(0, yaw, 0); e.rotateLocal(0, 0, 90); return; }   // 足もとへ落ちた：地面に寝かせる
+    if (p.stuck) return;   // 地面・木・壁に刺さった：刺さった時の向きのまま
+    e.setEulerAngles(0, yaw, 0);
+    e.rotateLocal(-((4 - (p.life ?? 4)) * SPIN) % 360, 0, 0);   // 前へ回る（頭が上 → 前 → 下）
+  }
+
   return {
     update() {
       const live = new Set(combat.projectiles);
       for (const [p, e] of views) {
-        if (!live.has(p)) { e.enabled = false; pool.push(e); views.delete(p); }
+        if (!live.has(p)) { e.enabled = false; (e._axe ? axePool : pool).push(e); views.delete(p); }
       }
       for (const p of combat.projectiles) {
         if (p.storm) continue;   // 嵐の大矢（颶風一矢）は render/ult-hero-fx.js が描く
+        if (p.kind === 'axe') {
+          let e = views.get(p);
+          if (!e) { e = axeView(); e._axe = true; views.set(p, e); }
+          placeAxe(p, e);
+          continue;
+        }
         let e = views.get(p);
         if (!e) {
           e = pool.pop() || createArrowModel();

@@ -519,6 +519,24 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
       toneHit(d, { dur: 0.25, f0: 200, f1: 180, type: 'triangle', gain: 0.16 });   // 弦が鳴る
       playSample(d, 'swing_light', { rate: 1.6, gain: 0.45 });                    // 矢が空を切る
     },
+    /** 斧屍の投斧（2026-12-11）：振りかぶって投げる風の音と、回りながら飛ぶ「ヒュンヒュン」 */
+    axeThrow(f) {
+      const d = at(f, 1);
+      if (!d) return;
+      playSample(d, 'swing_heavy', { rate: 1.15 * jitter(0.05), gain: 0.9 });
+      for (let i = 0; i < 5; i++) playSample(d, 'swing_light', { t: 0.08 + i * 0.11, rate: 1.7 + i * 0.05, gain: 0.32 * (1 - i * 0.15) });
+      voice(f, 'v_attack', 0.8, { t: 0.02 });
+    },
+    /** 手斧を拾う：金属が擦れる音 */
+    axePick(f) {
+      const d = at(f, 0.6);
+      if (d) playSample(d, 'pick_metal', { rate: 1.0 * jitter(0.05), gain: 0.7 });
+    },
+    /** 刺さった手斧：木や土に重く食い込む音 */
+    axeStuck(p) {
+      const d = at({ x: p.x, y: p.y - 1, z: p.z }, 1, { ref: 3, max: 40 });
+      if (d) { playSample(d, 'hit_wood', { rate: 0.8 * jitter(0.06), gain: 0.85 }); playSample(d, 'hit_metal', { rate: 1.3, gain: 0.25 }); }
+    },
     arrowStuck(p) {
       const d = at({ x: p.x, y: p.y - 1, z: p.z }, 1, { ref: 3, max: 40 });
       if (d) playSample(d, 'hit_wood', { rate: 1.35 * jitter(0.06), gain: 0.55 });
@@ -1095,7 +1113,7 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
 export function wireSounds(sfx, { combat, match, hiding, me }) {
   combat.on('swing', ({ fighter, heavy, tech }) => sfx.swing(fighter, heavy, tech));
   match.on('creatureDown', ({ victim }) => sfx.death(victim));   // クリーチャーが倒れた（2026-12-04）
-  combat.on('hit', ({ attacker, target, guarded, kind }) => { if (kind === 'melee' || kind === 'arrow') sfx.hit(attacker, target, guarded, kind); });
+  combat.on('hit', ({ attacker, target, guarded, kind }) => { if (kind === 'melee' || kind === 'arrow' || kind === 'axe') sfx.hit(attacker, target, guarded, kind); });   // axe：斧屍の投げた手斧
   combat.on('strike', ({ fighter, hits, blocked }) => { if (!hits && blocked) sfx.strikeObstacle(fighter); });
   combat.on('guardBreak', ({ fighter }) => sfx.guardBreak(fighter));
   // 耕屍の技（2026-12-05）
@@ -1202,7 +1220,12 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
   combat.on('ignite', ({ fighter }) => sfx.miracle('ignite', fighter));
   combat.on('miracleBroken', ({ fighter }) => sfx.miracle('broken', fighter));
   combat.on('miracleNotReady', ({ fighter }) => { if (fighter === me) sfx.miracle('notReady', fighter); });
-  combat.on('projectileStuck', ({ projectile }) => sfx.arrowStuck(projectile));
+  combat.on('projectileStuck', ({ projectile }) => (projectile.kind === 'axe' ? sfx.axeStuck(projectile) : sfx.arrowStuck(projectile)));
+  // 斧屍の投斧（2026-12-11）：投げる・拾う・腰の予備を出す・手斧が無くて出せない
+  combat.on('axeThrow', ({ fighter }) => sfx.axeThrow(fighter));
+  combat.on('axePick', ({ fighter }) => sfx.axePick(fighter));
+  combat.on('axeSpare', ({ fighter }) => sfx.axePick(fighter));
+  combat.on('noAxe', ({ fighter }) => { if (fighter === me) sfx.energyShort(fighter); });
   combat.on('dodge', ({ fighter }) => sfx.dodge(fighter));
   combat.on('dodged', ({ target }) => sfx.perfectDodge(target));
   combat.on('switch', ({ fighter }) => sfx.switchWeapon(fighter));

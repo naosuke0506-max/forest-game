@@ -219,6 +219,8 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   // クリーチャーの道具（武器ではない。持ち替えない）：手の点に付ける。向きは武器と同じ決まり（模型の -Z が点の +Y へ起きる rot [90, 0, 0]）
   const toolHolders = {};   // 道具の入れ物（socket の名前 → 入れ物。誦屍の本の頁と闇は render/curse-fx.js が付ける）
   for (const t of tools) toolHolders[t.socket] = attach(t.socket, t.model, t.rot || [0, 0, 0]);
+  // 投げる道具（斧屍の手斧。2026-12-11）：投げている間（fighter.axeOut）は手に持たない
+  const thrownTools = tools.filter((t) => t.thrown).map((t) => toolHolders[t.socket]).filter(Boolean);
   // 鎖童の鎖と鉄球：根（地面の所）に付け、骨を世界の所へ動かす（ball-chain.js）
   const chainView = chain ? createBallChain(root, body, chain, size, fighter) : null;
   if (fighter.shield) attach('socket_L', createShieldModel(), [0, 0, 0]);
@@ -830,6 +832,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     /** ヒットストップ（必殺技が放たれた瞬間。自分の画面だけの見た目。render/ult-show.js）：sec 秒、動きを止める（試合の時間は止めない） */
     hitstop(sec) { stopLeft = Math.max(stopLeft, sec); },
     update(dt) {
+      for (const h of thrownTools) h.enabled = !fighter.axeOut;   // 斧屍：投げた手斧を拾うまで、手は空
       placeTalisman(paused || directed ? 0 : dt);   // 祓魔僧の護符（時間が止まっている間・圖鑑では揺らさない）
       // 稲妻の姿（雷霆一閃の稲妻・雷の衣の回避と疾驅）：体と武器を隠す（動きは進める。見た目は render/ult-fx.js の稲妻）
       const bolt = !directed && (!!fighter.boltForm || (fighter.aura?.kind === 'thunder' && (fighter.action?.kind === 'dodge' || !!fighter.sprinting)));

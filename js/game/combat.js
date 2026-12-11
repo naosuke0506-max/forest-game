@@ -1265,6 +1265,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   function startClaw(f, key, lunge = null) {
     const M = CREATURES[f.creature]?.moves?.[key];
     if (!M) return false;
+    if ((M.throw || M.needAxe) && f.axeOut) { emit('noAxe', { fighter: f }); return false; }   // 斧屍：手斧を投げた後（拾うまで）は投斧・跳斬を出せない
     if (M.energy) {
       if ((f.energy || 0) < M.energy - 1e-6) { emit('energyShort', { fighter: f }); return false; }
       f.energy -= M.energy;
@@ -1316,6 +1317,60 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       s.moved = goal;
       if (step > 0) shove(f, fx * step, fz * step);
     }
+  }
+  // ---- 斧屍の投斧（2026-12-11。利用者の指示「斧屍も実装してください」。数は data.js の CREATURES.hatchet.axe） ----
+  /**
+   * 手斧を投げる：体の向きと、見ている上下の向き（f.pitch）＋ up 度へ、speed m/秒で。投げた後は拾うまで素手（f.axeOut）。
+   * AI は投げる前に、相手へ届く上下の向きを f.pitch に入れる（game/creature-ai.js）
+   */
+  function throwAxe(f) {
+    const A = CREATURES[f.creature]?.axe;
+    if (!A || f.axeOut) return;
+    const yaw = f.yaw * DEG, pitch = Math.max(-30, Math.min(50, (f.pitch || 0) + A.up)) * DEG;
+    const dir = [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
+    const x = f.x + dir[0] * 0.6, y = yOf(f) + 1.6, z = f.z + dir[2] * 0.6;
+    const p = { owner: f, kind: 'axe', x, y, z, vx: dir[0] * A.speed, vy: dir[1] * A.speed, vz: dir[2] * A.speed,
+      damage: A.damage, power: 'h', life: 4, stuck: 0, x0: x, y0: y, z0: z, id: Math.random() };
+    projectiles.push(p);
+    f.axeOut = { at: clock };
+    emit('axeThrow', { fighter: f, projectile: p });
+  }
+  /** 素手の連擊（手斧を投げた後）：傷が fist 倍・出血なし・届く所が短い（技ごとに 1 度作って使い回す） */
+  const fists = new Map();
+  function fistOf(f, M) {
+    const A = CREATURES[f.creature]?.axe;
+    if (!A) return M;
+    let w = fists.get(M);
+    if (!w) { w = { ...M, damage: M.damage * A.fist, bleed: 0, reach: M.reach - A.fistReach, fist: true }; fists.set(M, w); }
+    return w;
+  }
+  /**
+   * 落ちている手斧（刺さった・相手の足もとへ落ちた）：投げた斧屍が pick m 以内へ来たら拾う。back 秒拾わなければ（川に落ちた・届かない所）、
+   * 腰の予備を出す。投げた斧屍が倒れていれば、ふつうの矢と同じく 6 秒で消える。残すなら true
+   */
+  function axeOnGround(p) {
+    const f = p.owner, A = f && CREATURES[f.creature]?.axe;
+    if (!A || !f.alive || !f.axeOut) return p.stuck < 6;
+    if (Math.hypot(f.x - p.x, f.z - p.z) <= A.pick && Math.abs(yOf(f) + 0.5 - p.y) < 1.8 && !f.hidden) {
+      f.axeOut = null;
+      emit('axePick', { fighter: f, x: p.x, y: p.y, z: p.z });
+      return false;
+    }
+    return true;   // back 秒たっても拾わなければ、update が腰の予備を出す（この手斧は消える）
+  }
+  /** 投げた手斧が人に当たった：重い一撃と出血（楯で止まる）。その後は相手の足もとへ落ちる */
+  function axeHit(p, t, ox, oz) {
+    const f = p.owner, A = CREATURES[f?.creature]?.axe;
+    damage(t, p.damage, f, { fromX: ox, fromZ: oz, kind: 'axe', power: p.power });
+    const r = lastHit;
+    if (A && r && !r.broke && r.amount > 0 && t.alive) afflict(t, 'bleed', A.bleed * (r.guarded ? 0.5 : 1), f);
+    emit('projectileHit', { projectile: p, target: t, guarded: !!r?.guarded });
+    // 足もとへ落ちる（相手の手前 0.5 m。地面の上）
+    const d = Math.hypot(t.x - ox, t.z - oz) || 1;
+    p.x = t.x - ((t.x - ox) / d) * 0.5; p.z = t.z - ((t.z - oz) / d) * 0.5;
+    p.y = floorAt(p.x, p.z, yOf(t) + 0.5) + 0.05;
+    p.vx = (t.x - ox) / d; p.vz = (t.z - oz) / d; p.vy = 0;   // 落ちた向き（見た目が刃を下にして寝かせる）
+    p.stuck = 1e-4; p.dropped = true;
   }
   // ---- 籠屍の技（2026-12-07。利用者の指示「籠蜘蛛」。数は data.js の CREATURES.cage.moves） ----
   /**
@@ -1707,7 +1762,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   }
 
   function stepProjectile(p, dt) {
-    if (p.stuck) { p.stuck += dt; return p.stuck < 6; }
+    if (p.stuck) { p.stuck += dt; return p.kind === 'axe' ? axeOnGround(p) : p.stuck < 6; }   // 斧屍の手斧は、拾うまで残る
     p.life -= dt;
     if (p.life <= 0) return false;
     const ox = p.x, oz = p.z;
@@ -1719,6 +1774,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (w) {
         hitWall(w, p.damage * (p.owner ? p.owner.stats.attack : 1), p.owner, ox, oz);
         emit('projectileBlocked', { projectile: p, wall: w });
+        if (p.kind === 'axe') { p.x = ox; p.z = oz; p.y = floorAt(ox, oz, p.y) + 0.05; p.vy = 0; p.stuck = 1e-4; p.dropped = true; return true; }   // 手斧は壁の前に落ちる（拾える）
         return false;
       }
     }
@@ -1737,6 +1793,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     for (const t of fighters) {
       if (p.deflected) break;   // 水の衣に弾かれた矢は、もう誰にも当たらない
       if (t === p.owner || !t.alive || (t.hidden && !p.pierce)) continue;   // 隠れている人には当たらない（貫く矢は、隠れ場所ごと貫く）
+      if (p.kind === 'axe' && p.owner?.creature && t.creature) continue;   // 斧屍の手斧は、ほかのクリーチャーに当たらない（クリーチャー同士は争わない）
       const g = yOf(t), wide = p.width || 0;
       if (p.y < g - wide * 0.5 || p.y > g + stanceShape(t).height + wide * 0.5) continue;   // しゃがむ・伏せると体が低い（嵐の大矢は太い）
       const sx = p.x - ox, sz = p.z - oz, len2 = sx * sx + sz * sz || 1e-6;
@@ -1761,6 +1818,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
           emit('projectileHit', { projectile: p, target: t, through: true });
           continue;
         }
+        if (p.kind === 'axe') { axeHit(p, t, ox, oz); return true; }   // 斧屍の手斧：当たった後は足もとへ落ちて、拾われるのを待つ
         damage(t, p.damage, p.owner, { fromX: ox, fromZ: oz, kind: 'arrow', power: p.power });
         enchantHit(t, p.owner, p.damage, ox, oz);   // 纏（属性強化）：矢にも属性
         emit('projectileHit', { projectile: p, target: t });
@@ -2056,6 +2114,12 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         // エネルギー（クリーチャーの必殺技のゲージ。2026-12-05）：時間で溜まる（data.js の CREATURES の energy）
         const EN = f.creature && CREATURES[f.creature]?.energy;
         if (EN && !(f.energy >= EN.max)) f.energy = Math.min(EN.max, (f.energy || 0) + dt / (EN.refill * (f.energyFast || 1)));   // energyFast：教練では早く溜まる
+        // 斧屍の手斧（2026-12-11）：投げてから back 秒拾わなければ（川に落ちた・光壁に止められた・届かない所に刺さった）、腰の予備を出す
+        if (f.axeOut && clock - f.axeOut.at >= (CREATURES[f.creature]?.axe?.back ?? 20)) {
+          f.axeOut = null;
+          for (let i = projectiles.length - 1; i >= 0; i--) if (projectiles[i].owner === f && projectiles[i].kind === 'axe') projectiles.splice(i, 1);
+          emit('axeSpare', { fighter: f });
+        }
         // 燃えている（淨炎）：少しずつ傷が増える。水に入ると消える
         if (f.burn) {
           if (f.swimming) { f.burn = null; emit('extinguish', { fighter: f }); }
@@ -2128,7 +2192,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
               if (M.summon) emit('summonCall', { fighter: f });   // 誦屍の召喚：屍を呼ぶのは game/creatures.js（director.summon）
               else if (M.curse) curseWave(f);                       // 誦屍の呪詛：闇の衝撃波
               else if (M.quake) cageQuake(f, M);                    // 籠屍の跳躍：落ちた所のまわり
-              else if (M.reach) meleeHit(f, M);                     // 籠屍の踏みつけ・轢く・立ち上がりは、下の strikes・roll（reach が無い）
+              else if (M.throw) throwAxe(f);                        // 斧屍の投斧：手斧を投げる（2026-12-11）
+              else if (M.reach) meleeHit(f, f.axeOut ? fistOf(f, M) : M);   // 籠屍の踏みつけ・轢く・立ち上がりは、下の strikes・roll（reach が無い）。斧屍は手斧を投げた後なら素手
             }
             if (M.strikes || M.fall) cageStrikes(f, a, M);   // 籠屍（2026-12-07）：まばらな踏みつけ・倒れる籠
             if (M.roll) cageRoll(f, a, M.roll);

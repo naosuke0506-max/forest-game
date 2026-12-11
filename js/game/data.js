@@ -943,16 +943,38 @@ export const CREATURES = {
   // 斧屍：手斧を持った村人の成れの果て（今の作業着。2026-12-05。利用者の指示「耕屍以外にも斧屍も召喚できる」＝誦屍の召喚で、耕屍か斧屍が出る）。
   //   森には出ない（CREATURE_WAVES に無い。召喚だけ）。技・数は Claude の案（docs/DESIGN.md「クリーチャーとボス（案）」の「近くでは手斧で素早く 2 回叩く」）：
   //   耕屍より体力が少なく少し速い。手斧で素早く 2 回叩く（一撃目は短くひるませ、二撃目につながる）。正面から致命攻撃。背刺を取れる。
-  //   動きは tools/characters/hatchet_moves.py（ax_c1・ax_c2・ax_crit・待機 ax_idle）。手斧を投げる技は、まだ無い
+  //   動きは tools/characters/hatchet_moves.py（ax_c1・ax_c2・ax_crit・待機 ax_idle）。
+  //   2026-12-11（利用者の指示「斧屍も実装してください」＝操作できる魔物に。技は Claude の案＝前の案の「8〜15 m から斧を投げる。投げた後は、
+  //   拾いに行くまで素手（隙になる）」を入れた）：投斧（長押し。heavy）・跳斬（必殺ボタン・氣力 1。leap）。投げた後は拾うまで素手（axe の fist）
   hatchet: { name: '斧屍', era: '現代', kind: 'dead', backstab: true, hp: 55, armor: 1.0, weight: 'medium', size: 1.0, speed: 0.5, run: 1.0, sight: 30, hear: 1.1, home: 8, give: 8,
-    look: { model: 'hatchet', tools: [{ id: 'hand_axe', socket: 'socket_R', rot: [90, 0, 0] }], frenzy: 'ax_frenzy',
+    // tools の thrown：投げている間（f.axeOut）は手に持たない（投げた手斧は render/projectiles.js が描く）
+    look: { model: 'hatchet', tools: [{ id: 'hand_axe', socket: 'socket_R', rot: [90, 0, 0], thrown: true }], frenzy: 'ax_frenzy',
       eyes: [[0.0391, 0.1002, 0.0230], [-0.0117, 0.1002, -0.0278]] },
     moves: {
       c1: { clip: 'ax_c1', windup: 0.28, time: 0.77, link: 0.34, next: 'c2', reach: 1.9, arc: 70, damage: 9, power: 'l', bleed: 14, chain: 0.55 },
       c2: { clip: 'ax_c2', windup: 0.26, time: 0.80, reach: 2.0, arc: 120, damage: 11, power: 'l', bleed: 18 },
+      // 投斧（2026-12-11。長押し）：右肩の後ろへ大きく振りかぶり、windup 秒に手斧を前へ投げる（下の axe。矢と同じく飛び、楯で止まる）。手斧が無いと出せない
+      heavy: { clip: 'ax_throw', windup: 0.50, time: 1.0, throw: true, power: 'h', quiet: true },
+      // 跳斬（2026-12-11。必殺ボタン・氣力 1）：かがんで溜め、hop の間に跳んで lunge m 進み、着地と同時に頭上から叩き下ろす。
+      //   当たると地面に叩きつけて突っ伏させる（slam。重い鎧でもひるむ impact）。手斧が無いと出せない
+      cleave: { clip: 'ax_leap', windup: 0.80, time: 1.55, reach: 1.9, arc: 90, damage: 20, power: 'h', bleed: 30, impact: 60, slam: true, energy: 1, needAxe: true,
+        lunge: 4.0, lungeAt: [0.30, 0.78], lungeEase: 'lin', hop: [0.30, 0.78, 0.9], pull: 1.3 },
     },
     crit: { clip: 'ax_crit', victim: 'crit_v', gap: 1.15, hit: 0.86, vhit: 0.0, time: 1.8, base: 16, end: { r: 0, f: 0, yaw: 0 } },
-    ai: { cool: 0.8 },
+    // 投げた手斧（2026-12-11。game/combat.js の throwAxe）：speed m/秒で、見ている上下の向き＋up 度へ投げる（AI は相手へ届く向き）。回りながら飛ぶ。
+    //   当たると damage（重い一撃）と出血 bleed。楯・防禦で止まる（矢と同じ）。当たった後は相手の足もとへ落ち、外れたら地面・木・壁に刺さる。
+    //   投げた後は素手：連擊の傷が fist 倍・出血なし・届く所が fistReach m 短い。落ちた手斧の pick m 以内へ行くと拾う。back 秒拾わなければ、腰の予備を出す
+    axe: { speed: 17, up: 6, damage: 16, bleed: 22, pick: 1.3, back: 20, fist: 0.5, fistReach: 0.3 },
+    energy: { max: 1, refill: 16 },   // 氣力：1 本（操作する時の跳斬。AI も氣力が満ちると跳ぶ）
+    // 操作する時（教練）：体力・攻擊ボタンの絵（ui/icons.js）・大廳の教練で出す説明と技
+    play: { hp: 130, icon: 'axe', ult: 'cleave', desc: '手斧を持った村人の成れの果て。素早く 2 回叩き、遠くの相手へ手斧を投げる。投げた手斧は拾うまで素手になる。氣力が満ちると跳んで叩き下ろす',
+      moves: [['連擊', '短く押す：右肩の上から叩き下ろす → 横に払う（一撃目がまともに当たると、二撃目につながる）'],
+        ['投斧', '長く押す：大きく振りかぶって手斧を投げる（楯で止まる）。投げた後は拾うまで素手（傷が半分・出血しない）。落ちた手斧のそばへ行くと拾う'],
+        ['跳斬', '必殺ボタン・氣力 1 つ：かがんで跳び、着地と同時に頭上から叩き下ろす（当たると突っ伏す）'],
+        ['致命', '無防備な相手へ、正面から：頭上へ振りかぶって叩き込む']] },
+    // 考え（AI の斧屍。Claude の案）：throwFrom＝この間合いで見えていれば、throwOdds の割合で手斧を投げる（投げた後は拾いに行く）・
+    //   cleaveFrom＝氣力があり、この間合いで前にいれば跳斬
+    ai: { cool: 0.8, throwFrom: [6, 14], throwOdds: 0.5, cleaveFrom: [3.0, 4.6] },
     attack: { reach: 1.9, arc: 70, windup: 0.28, recovery: 0.49, damage: 9, power: 'l', cool: 0.8, clip: 'ax_c1' } },
   // 叢鬼（そうき。2026-12-06。利用者の指示「草人間」。名前は Claude の案のまま。籠屍と一緒に、名前を替えるかをプルリクエストで聞く）：
   //   全身が草に覆われた人の形。利用者の指示「大体地中に潜伏しており、姿を現しているのは頭部のみ。敵が近くを通ったら、地上に飛び出ます（その瞬間 50% カット）」。
