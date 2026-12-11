@@ -83,6 +83,52 @@ function applyNearClip(material) {
   material.update();
 }
 
+// 一人称では、自分の体は手から肘まで（前腕と手）だけを描く（2026-12-11。利用者の指示「一人称視点では、手から肘までしか映さないように」）。
+//   体の皮の点ごとに、前腕・手（と指）の骨に付いている重みの合計を求め（uFpKeep＝骨ごとの 1／0）、0.5 より小さい所は描かない（uFpArms が 1 の間だけ）。
+//   肘の所で、重みが半分ずつの線でちょうど切れる。影を作る時は全部描く（地面の影は体のまま）。骨の数は 128 まで（英雄・魔物は 77〜79）
+const FP_BONES = 128;
+const FP_DECL_VS = /* glsl */ `
+uniform vec4 uFpKeep[${FP_BONES / 4}];
+varying float vFpKeep;
+float fpKeepOf(int i) { return uFpKeep[i / 4][i % 4]; }
+`;
+const FP_END_VS = /* glsl */ `
+#ifdef SKIN
+	{
+		ivec4 fpBi = ivec4(vertex_boneIndices + 0.5);
+		vFpKeep = dot(vertex_boneWeights, vec4(fpKeepOf(fpBi.x), fpKeepOf(fpBi.y), fpKeepOf(fpBi.z), fpKeepOf(fpBi.w)));
+	}
+#else
+	vFpKeep = 1.0;
+#endif
+`;
+const FP_DECL_PS = /* glsl */ `
+uniform float uFpArms;
+varying float vFpKeep;
+`;
+const FP_START_PS = /* glsl */ `
+#ifndef SHADOW_PASS
+	if (uFpArms > 0.5 && vFpKeep < 0.5) discard;
+#endif
+`;
+function applyFpArms(material) {
+  const chunks = material.getShaderChunks?.(pc.SHADERLANGUAGE_GLSL);
+  if (!chunks) return false;
+  chunks.set('litUserDeclarationVS', FP_DECL_VS);
+  chunks.set('litUserMainEndVS', FP_END_VS);
+  chunks.set('litUserDeclarationPS', FP_DECL_PS);
+  chunks.set('litUserMainStartPS', FP_START_PS);
+  material.setParameter('uFpArms', 0);
+  material.setParameter('uFpKeep[0]', new Float32Array(FP_BONES));
+  material.update();
+  return true;
+}
+/** 前腕（ねじれの骨も）・手・指：骨の名前か、前腕の骨の下にあるか */
+function forearmBone(node, top) {
+  for (let n = node; n && n !== top; n = n.parent) if (/^[LR]_Forearm/.test(n.name)) return true;
+  return false;
+}
+
 /**
  * @param {object} opt asset・meta・cape：模型（loadCharacterModel）。size：体の大きさの倍率（鎖童は小さい）。
  *   クリーチャー（2026-12-04）：tools＝手に持つ道具 [{ socket, model（render/weapons.js の createWeaponModel）, rot（度） }]（耕屍の鍬・誦屍の本）、
@@ -110,6 +156,29 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       materials.push(m);
     }
   }
+  // 一人称で手から肘までだけを描く仕組み（上の FP_DECL_VS ほか）。自分（この iPad の人）の体にだけ、作る時に付けておく
+  //   （一人称に切り替えた時に付けると、シェーダーを作り直して一瞬止まるため。ほかの人の体は今までのまま）
+  const fpArmMis = [];
+  let fpArmsShown = false;
+  function prepareFpArms() {
+    if (fpArmMis.length) return;
+    for (const r of body.findComponents('render')) for (const mi of r.meshInstances) {
+      const bones = mi.skinInstance?.bones;
+      if (!bones || bones.length > FP_BONES || !applyFpArms(mi.material)) continue;
+      const keep = new Float32Array(FP_BONES);
+      bones.forEach((b, i) => { if (forearmBone(b, body)) keep[i] = 1; });
+      mi.setParameter('uFpKeep[0]', keep);
+      mi.setParameter('uFpArms', 0);
+      fpArmMis.push(mi);
+    }
+  }
+  function showFpArms(on) {
+    if (on) prepareFpArms();
+    if (on === fpArmsShown) return;
+    fpArmsShown = on;
+    for (const mi of fpArmMis) mi.setParameter('uFpArms', on ? 1 : 0);
+  }
+  if (fighter.isPlayer) prepareFpArms();
   // マント：体の模型の中に付け、背骨に付いて揺れる。攻撃を受けた時の赤い光・焦げるのも体と同じ
   const capeView = cape ? createCape(body, cape, meta.scale) : null;
   for (const m of capeView?.materials || []) { m.emissive = new pc.Color(0.6, 0.06, 0.03); m.emissiveIntensity = 0; m.update(); materials.push(m); }
@@ -625,12 +694,16 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     if (!hide) { if (bladeHidden.delete(model)) model.enabled = true; }
     else if (!bladeHidden.has(model)) { bladeHidden.add(model); model.enabled = false; }
   }
-  /** 一人称の攻撃の間に隠す腕：右腕はいつも。両手で持つ武器（槍・戰鎚・長柄鎚）と雙劍は左腕も。刃は目の前を通る間だけ */
+  /**
+   * 一人称の攻撃の間：刃が目の前を通る間だけ武器を隠す。
+   * 腕は隠さない（2026-12-11。利用者の指示「一人称視点では、手から肘までしか映さないように」：前腕と手はいつも描き、肘から上は描かない＝showFpArms。
+   * 前は振る腕を肩から先まで隠していた＝hideArm。使わなくなったが、仕組みは残してある）
+   */
   function attackArms() {
     const on = firstPerson && fighter.alive && !fighter.creature && ATTACK_KINDS.has(fighter.action?.kind);
     const w = WEAPONS[fighter.weapon];
-    hideArm(arms.R, on);
-    hideArm(arms.L, on && !!w && (w.dual || w.stance === 'wh' || w.stance === 'lc' || fighter.weapon === 'spear'));
+    hideArm(arms.R, false);
+    hideArm(arms.L, false);
     // 刃：一人称の間は前もって質感に決まりを付けておく（初めて振った時に、質感の作り直しで止まらないように）
     const look = on && eyeReady && w?.kind !== 'bow';
     if (look) { eyeW.copy(eyeLocal); root.getWorldTransform().transformPoint(eyeW, eyeW); eyeArr[0] = eyeW.x; eyeArr[1] = eyeW.y; eyeArr[2] = eyeW.z; }
@@ -795,7 +868,8 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       if (headBone && fighter.alive && !fighter.action && !fighter.hidden && vel < 2 && Math.abs(fighter.headYaw || 0) < 3) calibrateHead();
       if (firstPerson && fighter.alive) applyFirstPerson(dt);
       else if (headHidden && headBone) headBone.setLocalScale(0.001, 0.001, 0.001);   // 三人称のカメラが頭のすぐ後ろまで寄った
-      attackArms();   // 一人称の攻撃の間は振る腕を隠す（三人称・攻撃の後は戻す）
+      showFpArms(firstPerson && fighter.alive);   // 一人称は手から肘までだけ
+      attackArms();   // 一人称の攻撃の間は、目の前を通る刃を隠す
       if (nocked) placeArrow();
       updateCape(dt);   // マントは、体の動き（腰のひねり・頭の向きも）を決めた後で揺らす
       chainView?.update(dt);   // 鎖童の鎖と鉄球も
@@ -805,6 +879,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       if (v === firstPerson) return;
       firstPerson = v;
       eyeReady = false;
+      showFpArms(v && fighter.alive);
       if (!v && weaponHolder && WEAPONS[shownWeapon]?.kind === 'bow') { weaponHolder.setLocalRotation(BOW_HOLD); bowFp = 0; }   // 一人称で傾けた弓を戻す
       if (!v && !headHidden) headBone?.setLocalScale(1, 1, 1);
     },
