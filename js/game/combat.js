@@ -1694,7 +1694,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   }
 
   /** 近接の当たり判定：間合いと角度に入っている、ほかの全員に当たる */
-  function meleeHit(f, w) {
+  function meleeHit(f, w, quiet = false) {
     const fy = yOf(f);
     let hits = 0;
     for (const t of fighters) {
@@ -1721,7 +1721,41 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       const bx = f.x - Math.sin(yaw) * r, bz = f.z - Math.cos(yaw) * r;
       blocked = (f.y === undefined || f.y > heightAt(bx, bz) - 2.5) && !obstacles.isFree(bx, bz, 0.15, true);   // 地下では地上の物に当てない
     }
-    emit('strike', { fighter: f, weapon: f.weapon, hits, blocked });
+    if (!quiet || hits) emit('strike', { fighter: f, weapon: f.weapon, hits, blocked, grind: quiet });   // quiet：チェーンソーの 2 回目からの一削り（振る音は鳴らさない）
+  }
+
+  /**
+   * 處刑人のチェーンソー（2026-12-11。Claude の案）：grind＝[始め, 終わり, 間の秒]。その間、間の秒ごとに 1 回ずつ削る（当たった人は毎回ひるみ直す＝
+   * 刃から逃げにくい。楯で受けると毎回スタミナが減る）。最後の一削りだけ blow（突進の吹き飛ばし）。振る音（strike）は最初の一削りだけ
+   */
+  function grindStep(f, a, M) {
+    const [g0, g1, gap] = M.grind;
+    const n = Math.max(1, Math.round((g1 - g0) / gap) + 1);   // 削る回数
+    a.ground = a.ground || 0;
+    while (a.ground < n && a.t >= g0 + a.ground * gap) {
+      const last = a.ground === n - 1;
+      if (!M._tick) {   // 一削りの技（使い回す。blow は最後の一削りだけ）
+        M._tick = { ...M, blow: 0, grind: null };
+        M._last = { ...M, grind: null };
+      }
+      meleeHit(f, last ? M._last : M._tick, a.ground > 0);
+      a.ground++;
+      if (f.action !== a || !f.alive) return;
+    }
+  }
+
+  /** 處刑人の咆哮（2026-12-11）：radius m のまわりの英雄をすくませる（stun 秒動けない）・スタミナを drain 減らす。水の衣・岩の鎧・重・隠れている人は、すくまない */
+  function sawRoar(f, R) {
+    const fy = yOf(f), hit = [];
+    for (const t of fighters) {
+      if (t === f || !t.alive || t.hidden || t.creature) continue;
+      if (Math.hypot(t.x - f.x, t.z - f.z) > R.radius || Math.abs(yOf(t) - fy) > 2.5) continue;
+      spendStamina(t, R.drain);
+      hit.push(t);
+      if (firm(t) || t.invuln > 0 || armorOf(t) === 'super' || t.lying > 0) continue;
+      knock(t, f.x, f.z, 0, R.stun, R.stun);
+    }
+    emit('sawRoar', { fighter: f, targets: hit });
   }
 
   /** 矢を放つ。power：引いた割合（0〜1） */
@@ -2193,8 +2227,11 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
               else if (M.curse) curseWave(f);                       // 誦屍の呪詛：闇の衝撃波
               else if (M.quake) cageQuake(f, M);                    // 籠屍の跳躍：落ちた所のまわり
               else if (M.throw) throwAxe(f);                        // 斧屍の投斧：手斧を投げる（2026-12-11）
+              else if (M.roar) sawRoar(f, M.roar);                  // 處刑人の咆哮：まわりの英雄をすくませる（2026-12-11）
+              else if (M.grind) { /* 處刑人のチェーンソー：下の grindStep が削り続ける */ }
               else if (M.reach) meleeHit(f, f.axeOut ? fistOf(f, M) : M);   // 籠屍の踏みつけ・轢く・立ち上がりは、下の strikes・roll（reach が無い）。斧屍は手斧を投げた後なら素手
             }
+            if (M.grind) grindStep(f, a, M);
             if (M.strikes || M.fall) cageStrikes(f, a, M);   // 籠屍（2026-12-07）：まばらな踏みつけ・倒れる籠
             if (M.roll) cageRoll(f, a, M.roll);
             if (a.hugged) hugStep(f, a);   // 叢鬼の抱擁：抱えて刺す

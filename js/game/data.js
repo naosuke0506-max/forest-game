@@ -976,6 +976,43 @@ export const CREATURES = {
     //   cleaveFrom＝氣力があり、この間合いで前にいれば跳斬
     ai: { cool: 0.8, throwFrom: [6, 14], throwOdds: 0.5, cleaveFrom: [3.0, 4.6] },
     attack: { reach: 1.9, arc: 70, windup: 0.28, recovery: 0.49, damage: 9, power: 'l', cool: 0.8, clip: 'ax_c1' } },
+  // 處刑人（しょけいにん。2026-12-11。利用者の案「タフで強靭な、屈強な処刑人。チェーンソーかノコギリを持ち、頭は隠れている」・
+  //   利用者の指示「チェーンソー男も実装してください」）。技・数・出る所は Claude の案（docs/DESIGN.md「處刑人」。プルリクエストで聞く）：
+  //   体力が多く、ひるまない（ヘビーアーマー）、遅い大振り。チェーンソーは当てている間ずっと削る（moves の grind＝[始め, 終わり, 間の秒]。
+  //   その間 grind の秒ごとに damage の傷。楯で受けると 1 回ごとに drain だけスタミナが減る＝楯が崩れやすい）。エンジンの音が遠くまで聞こえる
+  //   （engine：audio/sfx.js の engine。idle・rev＝回る音の高さ Hz・far＝聞こえる距離 m）。正面から致命攻撃（蹴り倒して振り下ろす）。背刺を取れる。
+  //   動きは tools/characters/headsman_moves.py（hs_c1・hs_c2・hs_charge・hs_spin・hs_roar・hs_crit・hs_frenzy・待機 hs_idle）
+  headsman: { name: '處刑人', era: '現代', kind: 'dead', backstab: true, toughness: 'heavy', hp: 240, armor: 0.8, weight: 'heavy', size: 1.12,
+    speed: 0.42, run: 1.0, sight: 32, hear: 1.0, home: 10, give: 40,
+    look: { model: 'headsman', tools: [{ id: 'chainsaw', socket: 'socket_R', rot: [90, 0, 0] }], frenzy: 'hs_frenzy',
+      eyes: [[0.0169, 0.0477, 0.0101], [-0.0139, 0.0477, -0.0139]] },
+    engine: { idle: 46, rev: 150, far: 55 },
+    moves: {
+      // 連擊：右から左へ横に薙ぐ（まわりの広い範囲）→ 頭の上から振り下ろして押し付ける（前の狭い範囲・長く削る）
+      c1: { clip: 'hs_c1', windup: 0.42, time: 1.15, link: 0.74, next: 'c2', reach: 2.4, arc: 150, damage: 5, power: 'l', bleed: 4, drain: 3, grind: [0.42, 0.68, 0.085] },
+      c2: { clip: 'hs_c2', windup: 0.55, time: 1.35, reach: 2.5, arc: 50, damage: 6, power: 'l', bleed: 5, drain: 4, grind: [0.55, 0.85, 0.075] },
+      // 突進（長押し）：腰を落として溜め、チェーンソーを突き出したまま lunge m 突っ込む（前の相手の手前 pull m で止まる）。最後の一削りで吹き飛ばす（blow）
+      heavy: { clip: 'hs_charge', windup: 0.45, time: 1.6, reach: 2.2, arc: 60, damage: 5, power: 'l', drain: 3, grind: [0.45, 1.0, 0.09], blow: 2.4,
+        lunge: 3.4, lungeAt: [0.28, 0.95], lungeEase: 'lin', pull: 1.5 },
+      // 轟回（必殺ボタン・氣力 2）：チェーンソーを外へ突き出して 2 回まわる（まわり全部）
+      spin: { clip: 'hs_spin', windup: 0.45, time: 2.0, reach: 2.6, arc: 360, damage: 5, power: 'l', bleed: 4, drain: 3, grind: [0.45, 1.55, 0.1], energy: 2 },
+      // 咆哮（操ボタン・氣力 1）：頭の上でエンジンを吹かし、windup 秒に radius m のまわりの英雄をすくませる（stun 秒動けない・スタミナを drain 減らす。
+      //   水の衣・岩の鎧・重の間は、すくまない）
+      roar: { clip: 'hs_roar', windup: 0.60, time: 1.8, roar: { radius: 8, stun: 1.2, drain: 35 }, energy: 1, quiet: true },
+    },
+    crit: { clip: 'hs_crit', victim: 'crit_v', gap: 1.1, hit: 1.45, vhit: 1.10, time: 2.4, base: 22, end: { r: 0, f: 0, yaw: 0 } },
+    energy: { max: 2, refill: 18 },   // 氣力：2 本（咆哮に 1・轟回に 2）
+    play: { hp: 260, icon: 'saw', ult: 'spin', ctrl: 'roar',
+      desc: '頭巾で顔を隠した、屈強な處刑人。チェーンソーを当てている間ずっと削る。ひるまず、遅いが重い。エンジンの音が遠くまで響く',
+      moves: [['連擊', '短く押す：右から左へ横に薙ぐ → 頭の上から振り下ろして押し付ける（当てている間ずっと削る。楯で受けると相手のスタミナが大きく減る）'],
+        ['突進', '長く押す：チェーンソーを突き出したまま突っ込む（最後に吹き飛ばす）'],
+        ['咆哮', '操ボタン・氣力 1 つ：エンジンを吹かして、まわりの英雄をすくませる'],
+        ['轟回', '必殺ボタン・氣力 2 つ：チェーンソーを外へ突き出して 2 回まわる（まわり全部）'],
+        ['致命', '無防備な相手へ、正面から：胸を蹴って倒し、振り下ろす']] },
+    // 考え（AI の處刑人。Claude の案）：leapFrom＝この間合いで前にいれば突進・spinFrom＝氣力が 2 本あり、この近さに相手がいれば轟回・
+    //   roarFrom＝氣力が満ちるたびに roarOdds の割合で、この近さの相手へ咆哮
+    ai: { cool: 1.5, heavyOdds: 0, guardOdds: 0, leapFrom: [3.4, 5.6], crouch: 0, spinFrom: 2.2, roarFrom: 7, roarOdds: 0.4 },
+    attack: { reach: 2.4, arc: 150, windup: 0.42, recovery: 0.73, damage: 5, power: 'l', cool: 1.5, clip: 'hs_c1' } },
   // 叢鬼（そうき。2026-12-06。利用者の指示「草人間」。名前は Claude の案のまま。籠屍と一緒に、名前を替えるかをプルリクエストで聞く）：
   //   全身が草に覆われた人の形。利用者の指示「大体地中に潜伏しており、姿を現しているのは頭部のみ。敵が近くを通ったら、地上に飛び出ます（その瞬間 50% カット）」。
   //   技（利用者の指示）：連擊 1 段目＝右腕で殴る・2 段目＝振り払った右腕の側面から草が伸びて、ツルで叩く・強擊＝ツルを伸ばして叩きつける・
@@ -1067,11 +1104,11 @@ export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall', 'hatchet', 'thick
 // 叢鬼（thicket。2026-12-06）：村の外の草地・畑の縁に、地中に潜んで出る（game/creatures.js の candidate。数は Claude の案）
 // 籠屍（cage。2026-12-07）：大きく強いので、第 2 刻から 1 体、夜から 2 体（村の広場か、村の外の開けた所。数は Claude の案）
 export const CREATURE_WAVES = [
-  { farmer: 3, preacher: 0, thrall: 1, thicket: 1, cage: 0 },   // 第 1 刻（朝）
-  { farmer: 4, preacher: 1, thrall: 2, thicket: 1, cage: 1 },   // 第 2 刻（昼）
-  { farmer: 5, preacher: 1, thrall: 2, thicket: 2, cage: 1 },   // 第 3 刻（昼）
-  { farmer: 5, preacher: 2, thrall: 3, thicket: 2, cage: 1 },   // 第 4 刻（夕日）
-  { farmer: 6, preacher: 2, thrall: 4, thicket: 3, cage: 2 },   // 第 5 刻（夜）から
+  { farmer: 3, preacher: 0, thrall: 1, thicket: 1, cage: 0, headsman: 0 },   // 第 1 刻（朝）
+  { farmer: 4, preacher: 1, thrall: 2, thicket: 1, cage: 1, headsman: 0 },   // 第 2 刻（昼）
+  { farmer: 5, preacher: 1, thrall: 2, thicket: 2, cage: 1, headsman: 1 },   // 第 3 刻（昼）。處刑人（2026-12-11。Claude の案）は第 3 刻から 1 人
+  { farmer: 5, preacher: 2, thrall: 3, thicket: 2, cage: 1, headsman: 1 },   // 第 4 刻（夕日）
+  { farmer: 6, preacher: 2, thrall: 4, thicket: 3, cage: 2, headsman: 1 },   // 第 5 刻（夜）から
 ];
 /**
  * クリーチャーの決まり（Claude の案）

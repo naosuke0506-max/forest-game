@@ -216,6 +216,20 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
         } else if (d < t0 || d > t1) m.throwRoll = null;
       }
     }
+    // 處刑人（2026-12-11。Claude の案）：氣力が 2 本あり、近く（spinFrom）に相手がいれば轟回。氣力が満ちるたびに roarOdds の割合で、
+    //   roarFrom の近さの相手へ咆哮。あとは下の決まり（leapFrom で突進・届けば連擊）
+    if (c.creature === 'headsman') {
+      const AI = T.ai, M = T.moves, en = c.energy || 0;
+      if (m.cool <= 0 && facing < 30 && t.helpless > 0 && combat.tryCritical(c)) { m.cool = AI.cool; return true; }
+      if (m.cool <= 0 && m.seen && en >= M.spin.energy - 1e-6 && d <= AI.spinFrom) {
+        if (combat.creatureMove(c, 'spin')) { m.cool = AI.cool + M.spin.time; return true; }
+      }
+      if (en < M.roar.energy - 1e-6) m.roarRoll = null;
+      else if (m.roarRoll == null) m.roarRoll = rng.next() < AI.roarOdds;   // 咆哮するかは、氣力が満ちるたびに 1 度決める
+      if (m.roarRoll && m.cool <= 0 && m.seen && d <= AI.roarFrom && !(t.helpless > 0)) {
+        if (combat.creatureMove(c, 'roar')) { m.cool = AI.cool + M.roar.time; m.roarRoll = null; return true; }
+      }
+    }
     // 技（moves）を持つもの（耕屍・斧屍・鎖童）：寄って、届けば一撃目（二撃目は step が続ける）か強攻撃。エネルギーがあれば拘束攻撃（耕屍）・縛鎖（鎖童）。
     //   鎖童は少し離れた所から跳躍で跳びかかる（leapFrom）。無防備な相手には致命攻撃。強攻撃・拘束攻撃は、持っているものだけ（斧屍は持たない）
     if (T.moves) {

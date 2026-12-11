@@ -306,7 +306,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     summon: ['#8a7a5a', '#4a3e26', '#1a140a', '#d8c08a'], bind: ['#7d8794', '#3c434c', '#111519', '#cfdbe8'],
     hug: ['#5f9a3a', '#2f5a1a', '#0e1e06', '#a8e070'], burrow: ['#7a6a48', '#3e3220', '#140f08', '#b8d08a'],
     crush: ['#8a6a4a', '#4a3420', '#1a0f06', '#e0b080'], leap: ['#a0582a', '#5a2a10', '#200a02', '#ff9a50'],   // 籠屍（2026-12-07）：押潰＝錆びた鉄・跳躍＝熱い錆
-    cleave: ['#9a3a2a', '#561a10', '#1e0604', '#ff7a5a'] };   // 斧屍（2026-12-11）：跳斬＝血の色の錆
+    cleave: ['#9a3a2a', '#561a10', '#1e0604', '#ff7a5a'],    // 斧屍（2026-12-11）：跳斬＝血の色の錆
+    spin: ['#b08a2a', '#6a4a10', '#241604', '#ffd060'], roar: ['#8a8a7a', '#4a4a3e', '#16160f', '#e8e8c8'] };   // 處刑人（2026-12-11）：轟回＝黄色い機械・咆哮＝排気の煙
   const paintBeast = (btn, key) => {
     const c = BEAST_COLORS[key] || BEAST_COLORS.hook;
     btn.classList.add('beast');
