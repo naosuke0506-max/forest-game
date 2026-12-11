@@ -394,6 +394,13 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
     fx.glow(t.x, y, t.z, 1.2, 0.15, c.map((v) => v * 0.8));
     for (let n = 0; n < 12; n++) burstSpark(t.x, y, t.z, rnd() < 0.6 ? c : [1, 1, 1], 5);
   });
+  // 處刑人のチェーンソー（2026-12-11）：削るたびに、当たった所から火花（血は出さない）。楯の上は多く、明るく
+  combat.on('hit', ({ attacker: a, target: t, guarded, kind }) => {
+    if (a?.creature !== 'headsman' || kind !== 'melee' || !t) return;
+    const dx = a.x - t.x, dz = a.z - t.z, L = Math.hypot(dx, dz) || 1;
+    const x = t.x + (dx / L) * 0.45, z = t.z + (dz / L) * 0.45, y = yOf(t) + (t.lift || 0) + 1.05;
+    for (let n = guarded ? 8 : 4; n > 0; n--) burstSpark(x, y, z, rnd() < 0.5 ? [1, 0.75, 0.3] : [1, 0.95, 0.7], guarded ? 6 : 4);
+  });
   combat.on('combo', ({ fighter: t, combo }) => {
     const y = yOf(t) + (t.lift || 0);
     if (combo === 'shock') { for (let n = 0; n < 2; n++) skyBolts.push({ x: t.x + (rnd() - 0.5) * 0.6, y, z: t.z + (rnd() - 0.5) * 0.6, t: 0, life: 0.22, big: false }); fx.glow(t.x, y + 1, t.z, 2, 0.2, [0.7, 0.85, 1]); }

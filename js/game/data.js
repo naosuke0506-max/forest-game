@@ -981,7 +981,8 @@ export const CREATURES = {
   //   体力が多く、ひるまない（ヘビーアーマー）、遅い大振り。チェーンソーは当てている間ずっと削る（moves の grind＝[始め, 終わり, 間の秒]。
   //   その間 grind の秒ごとに damage の傷。楯で受けると 1 回ごとに drain だけスタミナが減る＝楯が崩れやすい）。エンジンの音が遠くまで聞こえる
   //   （engine：audio/sfx.js の engine。idle・rev＝回る音の高さ Hz・far＝聞こえる距離 m）。正面から致命攻撃（蹴り倒して振り下ろす）。背刺を取れる。
-  //   動きは tools/characters/headsman_moves.py（hs_c1・hs_c2・hs_charge・hs_spin・hs_roar・hs_crit・hs_frenzy・待機 hs_idle）
+  //   血は出さない（出血を溜めない。当たる所は火花＝render/ult-hero-fx.js と音だけ）。
+//   動きは tools/characters/headsman_moves.py（hs_c1・hs_c2・hs_charge・hs_spin・hs_roar・hs_crit・hs_frenzy・待機 hs_idle）
   headsman: { name: '處刑人', era: '現代', kind: 'dead', backstab: true, toughness: 'heavy', hp: 240, armor: 0.8, weight: 'heavy', size: 1.12,
     speed: 0.42, run: 1.0, sight: 32, hear: 1.0, home: 10, give: 40,
     look: { model: 'headsman', tools: [{ id: 'chainsaw', socket: 'socket_R', rot: [90, 0, 0] }], frenzy: 'hs_frenzy',
@@ -989,13 +990,13 @@ export const CREATURES = {
     engine: { idle: 46, rev: 150, far: 55 },
     moves: {
       // 連擊：右から左へ横に薙ぐ（まわりの広い範囲）→ 頭の上から振り下ろして押し付ける（前の狭い範囲・長く削る）
-      c1: { clip: 'hs_c1', windup: 0.42, time: 1.15, link: 0.74, next: 'c2', reach: 2.4, arc: 150, damage: 5, power: 'l', bleed: 4, drain: 3, grind: [0.42, 0.68, 0.085] },
-      c2: { clip: 'hs_c2', windup: 0.55, time: 1.35, reach: 2.5, arc: 50, damage: 6, power: 'l', bleed: 5, drain: 4, grind: [0.55, 0.85, 0.075] },
+      c1: { clip: 'hs_c1', windup: 0.42, time: 1.15, link: 0.74, next: 'c2', reach: 2.4, arc: 150, damage: 5, power: 'l', drain: 3, grind: [0.42, 0.68, 0.085] },
+      c2: { clip: 'hs_c2', windup: 0.55, time: 1.35, reach: 2.5, arc: 50, damage: 6, power: 'l', drain: 4, grind: [0.55, 0.85, 0.075] },
       // 突進（長押し）：腰を落として溜め、チェーンソーを突き出したまま lunge m 突っ込む（前の相手の手前 pull m で止まる）。最後の一削りで吹き飛ばす（blow）
       heavy: { clip: 'hs_charge', windup: 0.45, time: 1.6, reach: 2.2, arc: 60, damage: 5, power: 'l', drain: 3, grind: [0.45, 1.0, 0.09], blow: 2.4,
         lunge: 3.4, lungeAt: [0.28, 0.95], lungeEase: 'lin', pull: 1.5 },
       // 轟回（必殺ボタン・氣力 2）：チェーンソーを外へ突き出して 2 回まわる（まわり全部）
-      spin: { clip: 'hs_spin', windup: 0.45, time: 2.0, reach: 2.6, arc: 360, damage: 5, power: 'l', bleed: 4, drain: 3, grind: [0.45, 1.55, 0.1], energy: 2 },
+      spin: { clip: 'hs_spin', windup: 0.45, time: 2.0, reach: 2.6, arc: 360, damage: 5, power: 'l', drain: 3, grind: [0.45, 1.55, 0.1], energy: 2 },
       // 咆哮（操ボタン・氣力 1）：頭の上でエンジンを吹かし、windup 秒に radius m のまわりの英雄をすくませる（stun 秒動けない・スタミナを drain 減らす。
       //   水の衣・岩の鎧・重の間は、すくまない）
       roar: { clip: 'hs_roar', windup: 0.60, time: 1.8, roar: { radius: 8, stun: 1.2, drain: 35 }, energy: 1, quiet: true },
