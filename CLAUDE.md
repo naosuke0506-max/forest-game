@@ -302,10 +302,19 @@
     致命の一撃は `noFatal`、背刺は `backstab: false`。体の太さは `movement.js` の `radiusOf`・`hitRadius`（扉 1.2 m を通れない＝家に入れない）。
     確かめは作業用の場所の `cagetest.mjs`（計算だけ 57 項目）・`nettest_cage.js`（2 つのタブ：子のそばに籠屍を起こし、技と跳躍の後の子の目を見る）・`cagelab.js`（`lab/cage.html` で籠だけを出して技の姿を撮る。`node cagelab.js 名前 技`）・`cagetut.js`（本物のページで教練「籠屍」を最後まで）
   - **斧屍・處刑人を操作できる**（2026-12-11。利用者の指示「斧屍とチェーンソー男も実装してください」。技・数は Claude の案。`docs/DESIGN.md` の「斧屍を操作できる」「處刑人」）：
-    斧屍の投斧（長押し）は `combat.js` の `throwAxe`（飛ぶ手斧は矢と同じ `projectiles` の `kind: 'axe'`・刺さったら拾うまで残る＝`axeOnGround`・投げている間は `f.axeOut`・素手は `fistOf`）、跳斬は必殺ボタン。
+    斧屍の投斧（長押し）は `combat.js` の `throwAxe`（飛ぶ手斧は矢と同じ `projectiles` の `kind: 'axe'`・刺さったら拾うまで残る＝`axeOnGround`・投げている間は `f.axeOut`・素手は `fistOf`）、叩斬は必殺ボタン（2026-12-12 に跳斬と替えた。木の物を一撃で壊す＝下）。
     處刑人（`CREATURES.headsman`。体 `assets/creatures/headsman.glb`・チェーンソー `chainsaw.glb`）のチェーンソーは当てている間ずっと削る（技の `grind`＝[始め, 終わり, 間の秒]・`combat.js` の `grindStep`）、
-    咆哮は `sawRoar`、エンジンの音は `sfx.js` の `sawUpdate`（いちばん近い 1 人だけ鳴らし続ける）。動きは `tools/characters/headsman_moves.py`（腕を組んだ模型なので、歩きの上半身は `creatures.json` の `arms` で構えた姿に差し替える）。
-    確かめは作業用の場所の `hatchettest.mjs`（39 項目）・`headsmantest.mjs`（28 項目）・`hatchtut.js`・`hstut.js`（本物のページで教練を最後まで）・`hsshot.js`（大廳で處刑人の技の姿）・`hspool.mjs`（處刑人が第 3 刻に本当に森に出るか）・`nettest_hs.js`（2 つのタブで處刑人・斧屍）。試験の `toHall` は、題の画面が出るまで最初の幕に触れ直す（読み込みの前に触れると消える）
+    エンジンの音は `sfx.js` の `sawUpdate`（いちばん近い 1 人だけ鳴らし続ける）。動きは `tools/characters/headsman_moves.py`（腕を組んだ模型なので、歩きの上半身は `creatures.json` の `arms` で構えた姿に差し替える）。
+    2026-12-12（利用者の指示）：處刑人は操ボタン＝點火（氣力 1・20 秒で切れる・切れている間は弱い一撃だけ＝技の `ignite`・`f.engine`）・長押し＝蹴擊（尻もち。英雄の動き sit_v・技の `sit`）・
+    必殺＝轟回（スーパーアーマーで 5 m 進みながら 6 回振り回す）。咆哮と突進は無くした（動きは模型に残している）。斧屍の持ち方は `creatures.json` の `sockets` の `along`・`palm`（`build_creature.py` の `make_socket`）。
+    動きごとに握りを替えるのは `creatures.json` の動きの `grip`、自由な手から柄へ少しずつ移すのは `ik_rig.py` の `gmix`
+    確かめは作業用の場所の `hatchettest.mjs`（38 項目）・`headsmantest.mjs`（46 項目）・`hatchtut.js`・`hstut2.js`（本物のページで教練を最後まで）・`hsshot.js`（大廳で處刑人の技の姿）・`hspool.mjs`（處刑人が第 3 刻に本当に森に出るか）・`nettest_hs.js`（2 つのタブで處刑人・斧屍）。試験の `toHall` は、題の画面が出るまで最初の幕に触れ直す（読み込みの前に触れると消える）
+  - **木の物を壊す**（2026-12-12。利用者の指示：扉・タンス・ベッドは壊せるクリーチャーだけ・木は英雄でも頑張れば。利用者が選んだ：大きい魔物も壊せる）：丈夫さは `data.js` の `WOOD`、
+    壊せる技は技の `breaks`（斧屍の叩斬 999・耕屍の強擊と籠屍の体当たり 100）とエンジンのかかったチェーンソー（`saw`。傷 × `WOOD.saw`）。木だけは英雄のふつうの攻撃の傷でも削れる。
+    当たり・壊れた時の後始末は `js/game/wood.js`（`strike`・`mark`＝親と子の両方で呼ぶ。何度呼んでも 1 回だけ）、`combat.js` の `woodStrike`・`ejectFrom`（隠れていた人を放り出す）、
+    出来事は woodBreak・woodHit・woodEject。扉は `doors.js` の `smash`、家具は `furniture.js` の `breakable`（`spot.box`・`spot.parts`）と `furniture-motion.js` の `smash`、木は `trees.js` の `fell`・`shake`（切り株は描画命令 1 つ）。
+    見た目は `js/render/wood-fx.js`（家の材質のシェーダーで箱の中を描かない `applyBreakClip`＝24 個まで・破片 160 個で描画命令 1 つ。タンス・ベッドの破片は部屋の中で跳ね返す）。木の楯（`SHIELDS` の `wood`）は仕組みだけで、楯の模型はまだ無い。
+    確かめは作業用の場所の `woodtest.mjs`（計算だけ 30 項目）と `woodshot2.js`（本物のページで教練「斧屍」の叩斬でタンス・木を壊して撮る。`woodshot.js` は扉も）
 - **一人称は手から肘まで**（2026-12-11。利用者の指示）：自分の体は、前腕・手・指の骨の重みが半分より多い所だけ描く（`character-view.js` の `FP_DECL_VS`・`showFpArms`。影は体全部）。
   攻撃中に腕を肩から先まで潰すのはやめた（刃を隠す `guardEye`・`bladeBlocks` は残した）
 - **攻撃中の向き**（2026-12-06。利用者の指示「全キャラ共通：攻撃中、画面スクロールしても体の向きは変わらず入力した時の体の向きで攻撃」）：攻撃の行動は `movement.js` の `ATTACK_KINDS`、
@@ -315,7 +324,7 @@
 - **歩きの動き**（2026-11-16。`js/render/character-view.js`）：脚の動きは進む向きで選ぶ（`legs`：歩き・走り・後ろ歩き・横歩き strafe_r/l）。
   斜めは腰から下をひねる（`twistLegs`）。楯を構える・弓を引く・横歩きの間は、上半身の層（背骨から上だけを上書き。`setUpper`）で、
   上半身と脚を別々に動かす。全身の動きを足すときは、歩きながらする物かどうかを考えて、上半身の層に入れるかを決める。
-  模型を作り直すときは、作業用の場所の `kenshi.gltf`（動きの元。非公開）と Blender を使い、作り直した後に
+  模型を作り直すときは、作業用の場所の `kenshi.gltf`（動きの元。非公開。作業用の場所に無い時は、同じ利用者のリポジトリ mi の `models/kenshi.json` から作る＝2026-12-12）と Blender を使い、作り直した後に
   「前からある動き・形・骨が変わっていないか」を、前の `<名前>.json` と比べて確かめる
 - **試合の画面の部品**（2026-11-16。`css/style.css` の `.act-btn` ほか）：黒鉄と古い金。ボタンは金の輪＋色の面＋名前の札で、色は役目で決める。
   ボタンを足す・動かすときは、攻擊ボタンの真ん中（右から 92・下から 124）からの弧の上に置き、輪と札の分（半径 + 9〜11 px）を空ける。
