@@ -468,6 +468,11 @@
    "loop": false,
    "speed": 0.0
   },
+  "sit_v": {
+   "duration": 2.0,
+   "loop": false,
+   "speed": 0.0
+  },
   "guard_break": {
    "duration": 2.0,
    "loop": false,
