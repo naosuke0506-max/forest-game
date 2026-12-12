@@ -2457,5 +2457,20 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     hideOut: (f) => acts?.startExit(f) ?? false,
     /** f が今、攻擊ボタンで致命攻撃・背刺を入れられる相手 { target, type（fatal・back・down）} か null（攻擊ボタンの表示・bot が使う） */
     criticalTarget: (f) => critical.find(f),
+    /**
+     * 訓練場（2026-12-12。利用者の指示「相手を崩れた状態に」。game/training.js）：t をすぐその状態にする。
+     *   kind：break（崩し＝楯を弾かれて無防備。致命の一撃が入る）・属性の名前（fire 火炎・thunder 雷痺・water 濡・earth 重・wind 崩・holy 眩・bleed 出血・curse 呪）。
+     *   属性は、溜まりを 100% にした時と同じ（呪は英雄だけ。100% で闇の輝石が突き出る）。できたら true
+     */
+    trainState(t, kind, by = null) {
+      if (!t?.alive || t.hidden) return false;
+      if (kind === 'break') { guardBreak(t, by, by?.x, by?.z); return true; }
+      if (!ELEMENTS[kind]) return false;
+      if (kind === 'curse' && t.creature) return false;
+      const st = ailOf(t);
+      st[kind] = 0;
+      afflict(t, kind, 100, by);
+      return true;
+    },
   };
 }
