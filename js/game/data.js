@@ -951,8 +951,10 @@ export const CREATURES = {
     look: { model: 'hatchet', tools: [{ id: 'hand_axe', socket: 'socket_R', rot: [90, 0, 0], thrown: true }], frenzy: 'ax_frenzy',
       eyes: [[0.0391, 0.1002, 0.0230], [-0.0117, 0.1002, -0.0278]] },
     moves: {
-      c1: { clip: 'ax_c1', windup: 0.28, time: 0.77, link: 0.34, next: 'c2', reach: 1.9, arc: 70, damage: 9, power: 'l', bleed: 14, chain: 0.55 },
-      c2: { clip: 'ax_c2', windup: 0.26, time: 0.80, reach: 2.0, arc: 120, damage: 11, power: 'l', bleed: 18 },
+      // 一撃目は一歩踏み込む（2026-12-12。利用者の指示「斜め上から斜め下に向かって振り下ろす。（一歩前進）」。steps は tools/characters/hatchet_moves.py の C1_STEPS と同じ）
+      c1: { clip: 'ax_c1', windup: 0.28, time: 0.77, link: 0.34, next: 'c2', reach: 1.9, arc: 70, damage: 9, power: 'l', bleed: 14, chain: 0.55, steps: [[0.04, 0.26, 0.4]] },
+      // 二撃目は低い構えからのかち上げ（2026-12-12。利用者の指示。前は横の払いだったので広かった arc 120 を、前だけの 70 にした）
+      c2: { clip: 'ax_c2', windup: 0.26, time: 0.80, reach: 2.0, arc: 70, damage: 11, power: 'l', bleed: 18 },
       // 投斧（2026-12-11。長押し）：右肩の後ろへ大きく振りかぶり、windup 秒に手斧を前へ投げる（下の axe。矢と同じく飛び、楯で止まる）。手斧が無いと出せない
       heavy: { clip: 'ax_throw', windup: 0.50, time: 1.0, throw: true, power: 'h', quiet: true },
       // 跳斬（2026-12-11。必殺ボタン・氣力 1）：かがんで溜め、hop の間に跳んで lunge m 進み、着地と同時に頭上から叩き下ろす。
