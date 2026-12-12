@@ -85,6 +85,8 @@ export function createTrainingPanel({ me, onAction }) {
       b.setAttribute('aria-pressed', String(b.dataset.role === role));
     }
     for (const b of panel.querySelectorAll('[data-state="curse"]')) b.disabled = !!beast;   // 呪いは英雄だけに溜まる
+    // 背向：魔物の自分は背刺を取れない（game/critical.js。正面からの致命だけ）ので、押せなくする
+    for (const b of panel.querySelectorAll('[data-state="back"]')) b.disabled = !!me.creature;
     const tog = { full, enchant, control };
     for (const b of panel.querySelectorAll('[data-self]')) if (b.dataset.self in tog) b.setAttribute('aria-pressed', String(!!tog[b.dataset.self]));
   }
