@@ -164,8 +164,11 @@
         "hs_roar": { "from": "moves:headsman_moves", "clip": "hs_roar" },
         "hs_crit": { "from": "moves:headsman_moves", "clip": "hs_crit" },
         "hs_frenzy": { "from": "moves:headsman_moves", "clip": "hs_frenzy" },
-        "walk":   { "from": "meshy", "clip": "Slow_Orc_Walk", "loop": true, "arms": { "from": "moves:headsman_moves", "clip": "hs_hold" } },
-        "back":   { "from": "meshy", "clip": "Slow_Orc_Walk", "loop": true, "reverse": true, "arms": { "from": "moves:headsman_moves", "clip": "hs_hold" } }
+        "hs_start": { "from": "moves:headsman_moves", "clip": "hs_start" },
+        "hs_kick": { "from": "moves:headsman_moves", "clip": "hs_kick" },
+        "hs_rush": { "from": "moves:headsman_moves", "clip": "hs_rush" },
+        "walk":   { "from": "moves:headsman_moves", "clip": "hs_walk", "loop": true },
+        "back":   { "from": "moves:headsman_moves", "clip": "hs_walk", "loop": true, "reverse": true }
       }
     },
     "thicket": {

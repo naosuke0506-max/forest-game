@@ -993,8 +993,10 @@ export const CREATURES = {
     engine: { idle: 46, rev: 150, far: 55 },
     moves: {
       // 連擊：右から左へ横に薙ぐ（まわりの広い範囲）→ 頭の上から振り下ろして押し付ける（前の狭い範囲・長く削る）
-      c1: { clip: 'hs_c1', windup: 0.42, time: 1.15, link: 0.74, next: 'c2', reach: 2.4, arc: 150, damage: 5, power: 'l', drain: 3, grind: [0.42, 0.68, 0.085] },
-      c2: { clip: 'hs_c2', windup: 0.55, time: 1.35, reach: 2.5, arc: 50, damage: 6, power: 'l', drain: 4, grind: [0.55, 0.85, 0.075] },
+      // 2026-12-12（利用者の指示）：一撃目は一歩踏み込む（steps は tools/characters/headsman_moves.py の C1_STEPS と同じ）。
+      //   二撃目は胸の高さから低くかがむまで刻み下ろす（前は真上から振り下ろしていた）。削る間が長くなった分、一削りの傷を 6→5
+      c1: { clip: 'hs_c1', windup: 0.42, time: 1.15, link: 0.74, next: 'c2', reach: 2.4, arc: 150, damage: 5, power: 'l', drain: 3, grind: [0.42, 0.68, 0.085], steps: [[0.18, 0.42, 0.45]] },
+      c2: { clip: 'hs_c2', windup: 0.55, time: 1.4, reach: 2.5, arc: 50, damage: 5, power: 'l', drain: 4, grind: [0.55, 0.95, 0.075] },
       // 突進（長押し）：腰を落として溜め、チェーンソーを突き出したまま lunge m 突っ込む（前の相手の手前 pull m で止まる）。最後の一削りで吹き飛ばす（blow）
       heavy: { clip: 'hs_charge', windup: 0.45, time: 1.6, reach: 2.2, arc: 60, damage: 5, power: 'l', drain: 3, grind: [0.45, 1.0, 0.09], blow: 2.4,
         lunge: 3.4, lungeAt: [0.28, 0.95], lungeEase: 'lin', pull: 1.5 },

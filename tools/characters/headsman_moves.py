@@ -72,8 +72,8 @@ def stance(A):
     return base
 
 
-def c1_keys(A, S):
-    """一撃目（1.15 秒）：右へひねって右の後ろへ引き（0.30 秒）、右から左へ横に薙ぐ（刃が当たるのは 0.42〜0.68 秒）。切る縁は左（薙ぐ向き）"""
+def c1_keys_v1(A, S):
+    """（2026-12-11。2026-12-12 に c1_keys へ作り直した。使っていない）一撃目（1.15 秒）：右へひねって右の後ろへ引き（0.30 秒）、右から左へ横に薙ぐ（刃が当たるのは 0.42〜0.68 秒）。切る縁は左（薙ぐ向き）"""
     X = (0.12, -1.0, 0)
     wind = A.pose(S, 34, (24, 6, 0), (0.30, -0.18, 0.22), hd(80, 2), axis=X, hip=(0.0, -0.09, -0.02), pitch=8, pole=(1, -0.3, -0.6),
                   lpole=(-0.4, -1, 0.4), look=(-6, 0), L_foot=(-0.20, 0.20, -6, 0, 0.04), R_foot=(0.24, -0.18, 30, 0, 0))
@@ -89,8 +89,8 @@ def c1_keys(A, S):
     return keys, follow
 
 
-def c2_keys(A, S, start):
-    """二撃目（1.35 秒）：頭の上へ振りかぶり（0.40〜0.48 秒）、前へ振り下ろして（0.55 秒）、押し付けて削る（〜0.85 秒）。切る縁は前・下"""
+def c2_keys_v1(A, S, start):
+    """（2026-12-11。2026-12-12 に c2_keys へ作り直した。使っていない）二撃目（1.35 秒）：頭の上へ振りかぶり（0.40〜0.48 秒）、前へ振り下ろして（0.55 秒）、押し付けて削る（〜0.85 秒）。切る縁は前・下"""
     raise_ = A.pose(S, 8, (4, -10, 0), (0.08, 0.30, 0.10), hd(0, 72), hip=(0.0, -0.05, -0.04), pitch=0, pole=(1, 0.2, -0.4),
                     lpole=(-1, 0.2, -0.3), look=(0, -8), R_clav=14.0, L_clav=10.0)
     top = A.pose(S, 8, (4, -14, 0), (0.06, 0.36, 0.04), hd(0, 86), hip=(0.0, -0.05, -0.06), pitch=-2, pole=(1, 0.2, -0.4),
@@ -105,6 +105,218 @@ def c2_keys(A, S, start):
             (0.85, press, 'o'), (1.05, pull, 'io'), (1.35, S, 'io')]
     return keys
 
+
+
+# ---- 2026-12-12 に作り直した・足した動き（利用者の指示） ----
+#   歩き：前は Meshy の「オークの重い歩き」（5.5 秒で 1 回り・進む速さ 0.28 m/秒）を 4.5 倍の速さで流していたので、体が左右に大きく揺れ、
+#   腕だけ構えの姿に替えたチェーンソーの角度が上下にぶれた。重い歩きを手と足の位置から作る（hs_walk）
+#   一撃目：前は足が止まったまま腕だけで横に振っていた → 一歩踏み込み、腰から振る（C1_STEPS）
+#   二撃目：前は真上まで振り上げていた → 胸の高さに構え、低い姿勢になるまで上から下へ刻みながら切り下ろす
+#   エンジン（hs_start）・蹴り（hs_kick）・轟回（hs_rush）を足した
+C1_STEPS = [(0.18, 0.42, 0.45)]   # 一撃目の踏み込み（game/data.js の CREATURES.headsman.moves.c1 の steps と同じ）
+WALK_T = 31 / 30                    # 歩きの 1 回り（2 歩）の秒（30 コマで割り切れる長さ＝繰り返しの継ぎ目が合う）
+WALK_V = 1.26                      # 歩きの速さ（m/秒。game/data.js の headsman の speed 0.42 × 3 m/秒）
+RUSH = (0.40, 2.00, 5.0)           # 轟回で前へ進む [始め, 終わり, m]（data.js の spin の lungeAt・lunge と同じ）
+
+
+def stepped(t0, t1, dist):
+    """ゲームが体を前へ運ぶ分（game/combat.js の claw の steps と同じ：始めに速く、終わりにゆっくり）。t 秒までに進んだ m"""
+    def moved(t):
+        u = min(1.0, max(0.0, (t - t0) / (t1 - t0)))
+        return dist * (1 - (1 - u) * (1 - u))
+    return moved
+
+
+def gait_foot(phase, x, yaw0, stride, duty, lift):
+    """歩き・走りの足（右, 前, 向き, かかと, 浮き）。phase 0〜1：0 でかかとが着き（前）、duty で離れる（後ろ）。
+    着いている間は同じ速さで後ろへ流れ（地面に止まって見える）、離れている間は浮いて前へ運ぶ"""
+    phase %= 1.0
+    if phase < duty:
+        u = phase / duty
+        z = stride / 2 - stride * u
+        heel = 30 * max(0.0, (u - 0.72) / 0.28)
+        return (x, z, yaw0, heel, 0.0)
+    u = (phase - duty) / (1 - duty)
+    k = u * u * (3 - 2 * u)
+    z = -stride / 2 + stride * k
+    heel = 30 * max(0.0, 1 - u / 0.6)
+    return (x, z, yaw0, heel, lift * math.sin(math.pi * u))
+
+
+def walk_fn(A, S):
+    """重い歩き（1.03 秒で 2 歩）：腰を落とし、着く足に体重を乗せて少し沈み、腰は振る脚の側へ少し回る。
+    胸は腰と逆へ回して、チェーンソーの向きを前に保つ（構えがぶれない）"""
+    duty = 0.62
+    stride = WALK_V * WALK_T * duty
+
+    def fn(t):
+        u = (t / WALK_T) % 1.0
+        c = math.cos(4 * math.pi * u)
+        y = -0.115 + 0.035 * (1 - c) / 2                       # 両足が着いた時に低く
+        x = -0.035 * math.sin(2 * math.pi * (u - 0.06))          # 着いている足の上へ体重
+        yaw = 8 - 7 * math.sin(2 * math.pi * (u - 0.06))         # 振る脚の側へ腰が回る
+        cy = -4 - (yaw - 8) * 0.9                                # 胸は逆へ回す（チェーンソーは前のまま）
+        roll = 3 * math.sin(2 * math.pi * (u - 0.06))
+        p = A.pose(S, yaw, (cy, 10, roll), (0.06, -0.34 + 0.012 * c, 0.36), hd(-4, 10), hip=(x, y, 0.0), pitch=12, look=(0, 2),
+                   L_foot=gait_foot(u, -0.20, -6, stride, duty, 0.11), R_foot=gait_foot(u - 0.5, 0.22, 16, stride, duty, 0.11))
+        return p
+    return fn
+
+
+def c1_keys(A, S):
+    """一撃目（1.15 秒。利用者の指示「一歩前進を忘れずに、手打ちっぽくなってるので修正」）：右へ大きくひねって溜めながら左足を一歩踏み込み、
+    左足が着くと腰から先に左へほどき、腕とチェーンソーが後からついてきて右から左へ横に薙ぐ（刃が当たるのは 0.42〜0.68 秒）。
+    右のかかとを上げて返し、振り切った後で後ろに残った右足を引き寄せる。体はゲームが前へ運ぶ（C1_STEPS）"""
+    X = (0.12, -1.0, 0)
+    a = stepped(*C1_STEPS[0])
+    Rb = -0.16 - C1_STEPS[0][2]
+    wind = A.pose(S, 42, (28, 6, 0), (0.32, -0.18, 0.18), hd(86, 2), axis=X, hip=(0.04, -0.10, -0.02), pitch=8, pole=(1, -0.3, -0.6),
+                  lpole=(-0.4, -1, 0.4), look=(-8, 0), L_foot=(-0.20, 0.16, -6, 0, 0.08), R_foot=(0.22, -0.16 - a(0.30), 30, 0, 0))
+    hit = A.pose(S, 14, (6, 8, 0), (0.30, -0.16, 0.42), hd(50, 0), axis=X, hip=(0.0, -0.13, 0.04), pitch=12, look=(0, 2),
+                 L_foot=(-0.20, 0.16, -6, 0, 0), R_foot=(0.22, Rb, 26, 10, 0))
+    mid = A.pose(S, -18, (-10, 10, -4), (0.10, -0.14, 0.56), hd(18, 0), axis=X, hip=(-0.03, -0.14, 0.06), pitch=14, look=(0, 2),
+                 L_foot=(-0.20, 0.16, -10, 0, 0), R_foot=(0.22, Rb, 10, 34, 0, 20))
+    end = A.pose(S, -40, (-24, 12, -6), (-0.16, -0.16, 0.46), hd(-20, -2), axis=X, hip=(-0.05, -0.14, 0.05), pitch=14, pole=(0.4, -1, 0.4),
+                 lpole=(-1, -0.6, -0.2), look=(-6, 2), L_foot=(-0.20, 0.16, -16, 0, 0), R_foot=(0.20, Rb, -6, 50, 0, 35))
+    follow = A.pose(S, -48, (-28, 12, -6), (-0.24, -0.24, 0.30), hd(-40, -8), axis=X, hip=(-0.05, -0.14, 0.04), pitch=14, pole=(0.3, -1, 0.5),
+                    lpole=(-1, -0.6, -0.4), look=(-10, 4), L_foot=(-0.20, 0.16, -16, 0, 0), R_foot=(0.20, Rb, -6, 50, 0, 35))
+    mid2 = P(S, R_foot=(0.22, (Rb - 0.16) / 2, 20, 10, 0.09), hip=(0.0, -0.10, 0.02))
+    keys = [(0.0, S, None), (0.30, wind, 'io'), (0.42, hit, 'i'), (0.55, mid, 'l'), (0.68, end, 'l'), (0.85, follow, 'o'),
+            (0.98, mid2, 'io'), (1.15, S, 'io')]
+    fn = plant(keys, [('R', C1_STEPS[0][0], C1_STEPS[0][1], C1_STEPS[0][2], -0.16)])
+    return keys, fn, follow
+
+
+def c2_keys(A, S, start):
+    """二撃目（1.4 秒。利用者の指示「上に上げすぎているので、胸あたりにしてください。低い姿勢になるくらい上から下までチェーンソーで切り刻みます」）：
+    後ろに残った右足を引き寄せながら、チェーンソーを胸の高さに構え（刃は前へ少しだけ上向き。0.48 秒）、0.55 秒から腰を落としながら
+    上から下へ、小刻みに押し引きして刻み下ろし（〜0.95 秒）、深くかがんで止まる。切る縁は前・下"""
+    lift = A.pose(S, 6, (2, 4, 0), (0.04, -0.12, 0.38), hd(0, 16), hip=(0.0, -0.06, -0.02), pitch=6, pole=(1, 0.0, -0.4),
+                  lpole=(-1, 0.0, -0.3), look=(0, -2), R_clav=8.0, L_clav=6.0, R_foot=(0.22, -0.10, 20, 0, 0))
+    top = A.pose(S, 6, (2, 2, 0), (0.04, -0.08, 0.42), hd(0, 20), hip=(0.0, -0.05, -0.03), pitch=4, pole=(1, 0.0, -0.4),
+                 lpole=(-1, 0.0, -0.3), look=(0, -4), R_clav=10.0, L_clav=8.0, R_foot=(0.22, -0.10, 20, 0, 0))
+
+    def cut(u, j=0.0):
+        """u：0（胸の高さ）〜1（低い所）。j：押し引きの小刻み（−1〜1）"""
+        return A.pose(S, 4 - 6 * u, (0, 4 + 30 * u, 0), (0.04, -0.08 - 0.50 * u + 0.03 * j, 0.46 + 0.06 * u + 0.04 * j), hd(0, 14 - 56 * u + 4 * j),
+                      hip=(0.0, -0.07 - 0.27 * u, 0.02 + 0.12 * u), pitch=8 + 26 * u, look=(0, 2 + 26 * u),
+                      L_foot=(-0.22, 0.24, -6, 0, 0), R_foot=(0.24, -0.12, 22, 10 * u, 0))
+    keys = [(0.0, start, None), (0.14, P(lift, R_foot=(0.22, -0.40, 20, 0, 0.08)), 'io'), (0.30, lift, 'io'), (0.48, top, 'io'), (0.55, cut(0), 'i')]
+    n = 8
+    for i in range(1, n + 1):
+        u = i / n
+        keys.append((round(0.55 + 0.40 * u, 3), cut(u, 1 if i % 2 else -1), 'l'))
+    low = cut(1.0)
+    keys += [(1.10, P(low, hip=(0.0, -0.33, 0.13)), 'o'), (1.40, S, 'io')]
+    return keys
+
+
+def start_keys(A, S):
+    """エンジンをかける（1.1 秒。2026-12-12。利用者の指示「エンジンをかけるボタンを用意してください」。姿は Claude の案）：
+    チェーンソーを右の下へ振り下ろし（0.25 秒）、体ごと胸の高さへ引き上げてエンジンをかけ（0.42 秒。ゲームは 0.45 秒にかかる）、
+    震えながら吹かして（〜0.85 秒）構えに戻る"""
+    down = A.pose(S, 18, (10, 16, 0), (0.20, -0.50, 0.22), hd(10, -10), hip=(0.0, -0.17, -0.02), pitch=20, pole=(0.8, -0.8, -0.4),
+                  look=(0, 14), L_foot=(-0.20, 0.16, -6, 0, 0), R_foot=(0.22, -0.16, 22, 0, 0))
+
+    def rev(j=0.0):
+        return A.pose(S, -2 + j * 30, (-4 + j * 20, -4, j * 50), (0.06, -0.12 + abs(j) * 0.5, 0.34), hd(-4, 24 + j * 60), hip=(0.0, -0.04, -0.02),
+                      pitch=4, look=(j * 40, -6), R_clav=8.0, L_clav=6.0)
+    keys = [(0.0, S, None), (0.25, down, 'io'), (0.42, rev(), 'o')]
+    t, i = 0.42, 0
+    while t + 0.06 < 0.85:
+        t += 0.06
+        keys.append((round(t, 3), rev(0.04 if i % 2 else -0.04), 'l'))
+        i += 1
+    keys += [(1.10, S, 'io')]
+    return keys
+
+
+def kick_keys(A, S):
+    """蹴り（1.0 秒。2026-12-12。利用者の指示「右足でヤンキーキックをして尻もちを付かせます」）：右の膝を高く抱え上げ（0.20 秒）、
+    体を後ろへ反らしながら足の裏で前へ押し蹴り（0.34 秒に当たる）、足を引いて（0.48 秒）下ろし（0.62 秒）、構えに戻る。
+    チェーンソーは右の腰の前に提げたまま"""
+    hold = dict(mid=(0.10, -0.30, 0.30), d=hd(-6, 6))
+    chamber = A.pose(S, 12, (2, 0, 0), hold['mid'], hold['d'], hip=(0.0, -0.05, -0.05), pitch=-4, look=(0, 6),
+                     L_foot=(-0.18, 0.12, -6, 0, 0), R_foot=(0.16, 0.24, 10, 30, 0.62), R_knee=(0.1, 0.7, 1))
+    kick = A.pose(S, 16, (4, -8, 0), (0.12, -0.24, 0.26), hd(-8, 10), hip=(0.0, -0.03, -0.12), pitch=-20, look=(0, 12),
+                  L_foot=(-0.18, 0.06, -6, 0, 0), R_foot=(0.12, 0.82, 2, -60, 0.78), R_knee=(0.1, 0.5, 1))
+    back = A.pose(S, 12, (2, 0, 0), hold['mid'], hold['d'], hip=(0.0, -0.05, -0.05), pitch=-4, look=(0, 8),
+                  L_foot=(-0.18, 0.12, -6, 0, 0), R_foot=(0.18, 0.28, 12, 10, 0.36), R_knee=(0.1, 0.7, 1))
+    land = A.pose(S, 8, (0, 6, 0), hold['mid'], hold['d'], hip=(0.0, -0.10, 0.0), pitch=8, look=(0, 4),
+                  L_foot=(-0.20, 0.16, -6, 0, 0), R_foot=(0.22, -0.08, 20, 0, 0))
+    keys = [(0.0, S, None), (0.20, chamber, 'io'), (0.34, kick, 'o'), (0.42, P(kick, hip=(0.0, -0.03, -0.11)), 'io'), (0.52, back, 'io'),
+            (0.64, land, 'io'), (1.0, S, 'io')]
+    return keys
+
+
+def rush_keys(A, S):
+    """轟回（2.4 秒。2026-12-12。利用者の指示「スーパーアーマーとなり、乱暴にチェーンソーを振り回しながら突進します。前に向かって前進しながら、
+    チェーンソーを何回も振り回します」）：腰を落として右の後ろへ引き（0.30 秒）、0.40〜2.00 秒は前へ走りながら（体を運ぶのはゲーム。足は rush_fn）、
+    右上から左下・左下から右上へ斜めに 6 回振り回す（振りの端は横、間に体の前を通る）。振りごとに体ごと大きくひねる。走り終えたら低く構えて止まる。
+    切る縁は振る向きに向け、振りの端では下へ向けてつなぐ（刃が裏返るのを、遅い端で済ませる）"""
+    wind = A.pose(S, 34, (22, 12, 0), (0.30, -0.10, 0.22), hd(84, 10), axis=(0.12, -1.0, 0), hip=(0.0, -0.16, -0.04), pitch=14,
+                  pole=(1, -0.3, -0.6), lpole=(-0.4, -1, 0.4), look=(-10, 6))
+
+    def end(sgn, high):
+        up, el = (0.12, 14) if high else (-0.14, -22)
+        d = hd(38 * sgn, el)
+        ax = tuple(Vector(d).cross(Vector((0, -1, 0))))
+        right = sgn > 0
+        return A.pose(S, 24 * sgn, (16 * sgn, 12, -5 * sgn), (0.30 * sgn, -0.16 + up, 0.38), d, axis=ax, hip=(0.0, -0.13, 0.08), pitch=16,
+                      pole=(1, -0.3, -0.4) if right else (0.4, -1, 0.4), lpole=(-0.4, -1, 0.4) if right else (-1, -0.6, -0.2), look=(-8 * sgn, 6))
+
+    def mid(left):
+        X = (0.12, -1.0, 0) if left else (0.12, 1.0, 0)
+        return A.pose(S, 0, (0, 12, 0), (0.04, -0.18, 0.56), hd(0, -4), axis=X, hip=(0.0, -0.13, 0.09), pitch=16,
+                      pole=(0.7, -0.8, 0.0), lpole=(-0.7, -0.8, 0.0), look=(0, 6))
+    t0, t1, n = RUSH[0], RUSH[1], 6
+    dt = (t1 - t0) / n
+    keys = [(0.0, S, None), (0.30, wind, 'io'), (t0, end(1, True), 'i')]
+    for i in range(n):
+        left = i % 2 == 0                      # 偶数番目：右上から左下へ、奇数番目：左下から右上へ
+        keys.append((round(t0 + dt * (i + 0.5), 3), mid(left), 'l'))
+        keys.append((round(t0 + dt * (i + 1), 3), end(-1 if left else 1, not left), 'o' if i == n - 1 else 'io'))
+    settle = A.pose(S, 0, (0, 18, 0), (0.08, -0.30, 0.40), hd(-6, 4), hip=(0.0, -0.17, 0.04), pitch=18, look=(0, 8))
+    keys += [(2.18, settle, 'io'), (2.40, S, 'io')]
+    return keys
+
+
+def rush_fn(A, S, keys):
+    """轟回の足：走っている間（RUSH の始め〜終わり）は、走りの足（0.5 秒で 2 歩）で地面を蹴る。前後は姿勢の足へなめらかに戻す"""
+    t0, t1, dist = RUSH
+    v = dist / (t1 - t0)
+    T, duty = 0.5, 0.42
+    stride = v * T * duty
+
+    def fn(t):
+        p = sample(keys, t)
+        if t0 - 0.1 < t < t1 + 0.12:
+            w = min(1.0, (t - (t0 - 0.1)) / 0.1, ((t1 + 0.12) - t) / 0.12)
+            u = (t - t0) / T
+            lf = gait_foot(u, -0.20, -4, stride, duty, 0.16)
+            rf = gait_foot(u - 0.5, 0.22, 12, stride, duty, 0.16)
+            for side, ft in (('L', lf), ('R', rf)):
+                cur = list(p[side + '_foot']) + [0, 0, 0]
+                p[side + '_foot'] = tuple(cur[k] * (1 - w) + ft[k] * w for k in range(5))
+            hip = list(p['hip'])
+            hip[1] += 0.03 * w * math.cos(4 * math.pi * u)
+            p['hip'] = tuple(hip)
+        return p
+    return fn
+
+
+def plant(keys, plants):
+    """踏み込みの間に着いている足（plants：[(左右, 始め, 終わり, 進む m, 始めの前の位置)]）を、ゲームが体を運ぶのに合わせて後ろへ流す"""
+    def fn(t):
+        p = sample(keys, t)
+        for side, t0, t1, dist, z0 in plants:
+            if t0 <= t <= t1:
+                ft = list(p[side + '_foot']) + [0, 0, 0]
+                ft[1] = z0 - stepped(t0, t1, dist)(t)
+                ft[4] = 0.0
+                p[side + '_foot'] = tuple(ft[:5])
+        return p
+    return fn
 
 def charge_keys(A, S):
     """突進（1.6 秒）：腰を落として右の腰へ引き（0.25 秒）、前へ突き出して（0.45 秒）、そのまま大股で突っ込み（〜0.95 秒。体を運ぶのはゲーム）、構えに戻る"""
@@ -198,19 +410,24 @@ def build(rig):
     S = stance(A)
     out = {}
 
-    def make(name, keys, loop=False):
-        _, act, _ = make_clip(rig, name + '__ik', lambda t, k=keys: sample(k, t), keys[-1][0], loop)
+    def make(name, keys, loop=False, fn=None, dur=None):
+        _, act, _ = make_clip(rig, name + '__ik', fn or (lambda t, k=keys: sample(k, t)), dur or keys[-1][0], loop)
         out[name] = act
 
-    k1, follow = c1_keys(A, S)
-    make('hs_c1', k1)
+    k1, f1, follow = c1_keys(A, S)
+    make('hs_c1', k1, fn=f1)
     make('hs_c2', c2_keys(A, S, follow))
-    make('hs_charge', charge_keys(A, S))
-    make('hs_spin', spin_keys(A, S))
-    make('hs_roar', roar_keys(A, S))
+    make('hs_charge', charge_keys(A, S))      # 前の強攻撃（突進）。2026-12-12 から蹴りに替わり、使っていない
+    make('hs_spin', spin_keys(A, S))          # 前の轟回（その場で 2 回まわる）。2026-12-12 から hs_rush に替わり、使っていない
+    make('hs_roar', roar_keys(A, S))          # 前の咆哮。2026-12-12 に利用者の指示で無くし、使っていない
     make('hs_crit', crit_keys(A, S))
     make('hs_frenzy', roar_keys(A, S, 1.5, 1.6))
+    make('hs_start', start_keys(A, S))
+    make('hs_kick', kick_keys(A, S))
+    kr = rush_keys(A, S)
+    make('hs_rush', kr, fn=rush_fn(A, S, kr))
+    make('hs_walk', None, loop=True, fn=walk_fn(A, S), dur=WALK_T)
     make('hs_idle', [(0.0, S, None), (1.5, P(S, hip=(0.0, -0.085, 0.0), chest=(-4, 10, 0)), 'io'), (3.0, S, 'io')], loop=True)
-    # 歩きの腕：構えたまま、少しだけ上下に揺れる（脚は Meshy の歩き。creatures.json の walk・back の arms）
+    # 歩きの腕（2026-12-11 の歩き＝Meshy の脚と合わせた。2026-12-12 から hs_walk に替わり、使っていない）
     make('hs_hold', [(0.0, S, None), (0.75, P(S, chest=(-4, 10, 2)), 'io'), (1.5, S, 'io'), (2.25, P(S, chest=(-4, 10, -2)), 'io'), (3.0, S, 'io')], loop=True)
     return out
