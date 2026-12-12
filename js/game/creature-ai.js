@@ -12,7 +12,7 @@
 //     叢鬼（2026-12-06）：地中に潜んで待ち、英雄が近くを通ると飛び出す。拳 → ツル、離れていればツルを叩きつけ、氣力があれば抱擁。しばらく誰も追わなければ、また潜る
 //     鎖童：小さく静かに寄り（ただし鎖の音は遠くまで聞こえる）、from の間合いから跳びかかって、鎖の重りを振り回す（まわり全部に当たる）
 //   考えるのは 1 秒に CREATURE_RULES.mindHz 回。英雄の誰からも doze m より遠いと、考えるのを間引き、立ち止まる
-import { CREATURES, CREATURE_RULES as R } from './data.js';
+import { CREATURES, CREATURE_RULES as R, COMBAT } from './data.js';
 import { moveFighter } from './movement.js';
 import { fromRect } from './creatures.js';
 
@@ -130,6 +130,21 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
     m.input.strafe = 0;
   }
 
+  /**
+   * 斧屍の投斧の狙い（2026-12-11）：相手の胸へ届く上下の向き（低い方の弧）を c.pitch に入れる（game/combat.js の throwAxe が up 度を足して投げる）。
+   * 届かなければ false
+   */
+  function aimThrow(c, t, d) {
+    const A = T_AXE(c);
+    if (!A) return false;
+    const v = A.speed, g = COMBAT.gravity, dy = ((t.y ?? 0) + 1.2) - ((c.y ?? 0) + 1.6), h = Math.max(0.5, d - 0.6);
+    const disc = v ** 4 - g * (g * h * h + 2 * dy * v * v);
+    if (disc < 0) return false;
+    c.pitch = Math.atan((v * v - Math.sqrt(disc)) / (g * h)) / DEG - A.up;
+    return true;
+  }
+  const T_AXE = (c) => CREATURES[c.creature]?.axe || null;
+
   /** 攻める・讀經する（種類ごと）。返り値：その場に止まるか */
   function fight(c, m, T, t, d, facing) {
     const A = T.attack;
@@ -182,6 +197,39 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       }
       return null;
     }
+    // 斧屍（2026-12-11。Claude の案）：手斧を持っていれば、離れて見えている相手（throwFrom）へ throwOdds の割合で投げる。
+    //   氣力があり cleaveFrom の間合いで前にいれば跳斬。手斧を投げた後は拾いに行く（近い相手は素手で殴る）。届けば連擊
+    if (c.creature === 'hatchet') {
+      const AI = T.ai, M = T.moves;
+      if (m.cool <= 0 && facing < 30 && t.helpless > 0 && combat.tryCritical(c)) { m.cool = AI.cool; return true; }
+      if (c.axeOut) {
+        const axe = combat.projectiles.find((p) => p.owner === c && p.kind === 'axe' && p.stuck);
+        if (axe && d > M.c1.reach + 0.4) { steer(c, m, axe.x, axe.z); return false; }   // 拾いに行く（相手がすぐそばなら、先に殴る）
+      } else if (m.cool <= 0 && m.seen) {
+        const [c0, c1] = AI.cleaveFrom, [t0, t1] = AI.throwFrom;
+        if ((c.energy || 0) >= M.cleave.energy - 1e-6 && d >= c0 && d <= c1 && facing < 15 && !(t.helpless > 0)) {
+          if (combat.creatureMove(c, 'cleave', Math.max(0, d - M.cleave.pull))) { m.cool = AI.cool + M.cleave.time; return true; }
+        }
+        if (d >= t0 && d <= t1 && facing < 10 && m.throwRoll !== false) {
+          if (m.throwRoll == null) m.throwRoll = rng.next() < AI.throwOdds;   // 投げるかは、間合いに入るたびに 1 度決める
+          if (m.throwRoll && aimThrow(c, t, d) && combat.creatureMove(c, 'heavy')) { m.cool = AI.cool + M.heavy.time; m.throwRoll = null; return true; }
+        } else if (d < t0 || d > t1) m.throwRoll = null;
+      }
+    }
+    // 處刑人（2026-12-11。Claude の案）：氣力が 2 本あり、近く（spinFrom）に相手がいれば轟回。氣力が満ちるたびに roarOdds の割合で、
+    //   roarFrom の近さの相手へ咆哮。あとは下の決まり（leapFrom で突進・届けば連擊）
+    if (c.creature === 'headsman') {
+      const AI = T.ai, M = T.moves, en = c.energy || 0;
+      if (m.cool <= 0 && facing < 30 && t.helpless > 0 && combat.tryCritical(c)) { m.cool = AI.cool; return true; }
+      if (m.cool <= 0 && m.seen && en >= M.spin.energy - 1e-6 && d <= AI.spinFrom) {
+        if (combat.creatureMove(c, 'spin')) { m.cool = AI.cool + M.spin.time; return true; }
+      }
+      if (en < M.roar.energy - 1e-6) m.roarRoll = null;
+      else if (m.roarRoll == null) m.roarRoll = rng.next() < AI.roarOdds;   // 咆哮するかは、氣力が満ちるたびに 1 度決める
+      if (m.roarRoll && m.cool <= 0 && m.seen && d <= AI.roarFrom && !(t.helpless > 0)) {
+        if (combat.creatureMove(c, 'roar')) { m.cool = AI.cool + M.roar.time; m.roarRoll = null; return true; }
+      }
+    }
     // 技（moves）を持つもの（耕屍・斧屍・鎖童）：寄って、届けば一撃目（二撃目は step が続ける）か強攻撃。エネルギーがあれば拘束攻撃（耕屍）・縛鎖（鎖童）。
     //   鎖童は少し離れた所から跳躍で跳びかかる（leapFrom）。無防備な相手には致命攻撃。強攻撃・拘束攻撃は、持っているものだけ（斧屍は持たない）
     if (T.moves) {
@@ -223,7 +271,7 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       }
       if (d <= M.c1.reach * 0.9 + stepIn(M.c1)) {   // 一撃目は踏み込んでから当たるので、その分遠くから振り始める
         if (m.cool <= 0 && facing < 25) {
-          const heavy = !!M.heavy && rng.next() < (t.guarding ? AI.guardOdds : AI.heavyOdds);
+          const heavy = !!M.heavy && !M.heavy.throw && rng.next() < (t.guarding ? AI.guardOdds : AI.heavyOdds);   // 投斧は近くで投げない
           if (combat.creatureMove(c, heavy ? 'heavy' : 'c1')) { m.combo = !heavy; m.cool = AI.cool + (heavy ? M.heavy.time : comboTime(M)); }
         }
         return true;

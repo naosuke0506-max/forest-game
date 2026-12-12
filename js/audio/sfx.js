@@ -30,7 +30,8 @@ const VOICE = {
 const CREATURE_VOICE = { farmer: { pitch: 0.74, death: 'v_death_3' }, preacher: { pitch: 0.66, death: 'v_death_4' }, thrall: { pitch: 1.3, death: 'v_death_2' },
   hatchet: { pitch: 0.8, death: 'v_death_1' },   // 斧屍（2026-12-05）
   thicket: { pitch: 0.6, death: 'v_death_3' },   // 叢鬼（2026-12-06）：低い、こもった声
-  cage: { pitch: 0.55, death: 'v_death_4' } };   // 籠屍（2026-12-07）：籠の中の亡者たちの、とても低いうめき
+  cage: { pitch: 0.55, death: 'v_death_4' },    // 籠屍（2026-12-07）：籠の中の亡者たちの、とても低いうめき
+  headsman: { pitch: 0.6, death: 'v_death_4' } };   // 處刑人（2026-12-11）：頭巾の中の、低い声
 const voiceOf = (f) => (f?.creature ? CREATURE_VOICE[f.creature] : VOICE[f?.char]) || VOICE.shield;
 
 // 武器の種類：斬る（剣・ダガー）・突く（槍・矢）・打つ（メイス）
@@ -171,6 +172,67 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
   const actions = new Map();
   const chants = new Map();   // 讀經の次の 1 音までの秒
 
+  // ---- 處刑人のチェーンソーのエンジン（2026-12-11）：いちばん近い處刑人の 1 台だけを鳴らし続ける（遠くまで聞こえる。data.js の CREATURES.headsman.engine）。
+  //   ふだんはぽこぽこと低く回り、技・發狂の間は高く唸る。だれも近くにいなくなって 2 秒たったら、音の部品を止めて片付ける
+  let saw = null;
+  function sawStart() {
+    const c = audio.ctx;
+    const o1 = c.createOscillator(), o2 = c.createOscillator(), n = c.createBufferSource(), lfo = c.createOscillator();
+    o1.type = 'sawtooth'; o2.type = 'square'; lfo.type = 'square';
+    n.buffer = audio.white; n.loop = true;
+    const g1 = c.createGain(), g2 = c.createGain(), gn = c.createGain(), bp = c.createBiquadFilter();
+    g1.gain.value = 0.5; g2.gain.value = 0.18; gn.gain.value = 0.9;
+    bp.type = 'bandpass'; bp.Q.value = 1.4; bp.frequency.value = 700;
+    const am = c.createGain(), lfoG = c.createGain(), lp = c.createBiquadFilter(), vol = c.createGain();
+    am.gain.value = 0.55; lfoG.gain.value = 0.45; lfo.frequency.value = 9;
+    lp.type = 'lowpass'; lp.frequency.value = 1800;
+    vol.gain.value = 0;
+    o1.connect(g1).connect(am); o2.connect(g2).connect(am); n.connect(bp).connect(gn).connect(am);
+    lfo.connect(lfoG).connect(am.gain);   // ぽこぽこ（2 ストロークのエンジンの、低い回転のむら）
+    let tail = am.connect(lp).connect(vol);
+    const pan = c.createStereoPanner ? c.createStereoPanner() : null;
+    if (pan) tail = tail.connect(pan);
+    tail.connect(audio.out);
+    for (const o of [o1, o2, n, lfo]) o.start();
+    return { o1, o2, n, lfo, bp, lfoG, lp, vol, pan, rev: 0, quiet: 0, srcs: [o1, o2, n, lfo] };
+  }
+  function sawUpdate(dt, fighters) {
+    const L = audio.listener;
+    let best = null, bd = Infinity;
+    for (const f of fighters) {
+      if (f.creature !== 'headsman' || !f.alive || f.hidden) continue;
+      const far = CREATURES.headsman.engine?.far ?? 55;
+      const d = f.isPlayer ? 0 : Math.hypot(f.x - L.x, f.z - L.z);
+      if (d < far && d < bd) { bd = d; best = f; }
+    }
+    if (!best) {
+      if (!saw) return;
+      saw.vol.gain.setTargetAtTime(0, audio.ctx.currentTime, 0.15);
+      if ((saw.quiet += dt) > 2) { for (const o of saw.srcs) { try { o.stop(); } catch { /* 止まっている */ } } saw.vol.disconnect(); saw = null; }
+      return;
+    }
+    if (!saw) saw = sawStart();
+    saw.quiet = 0;
+    const E = CREATURES.headsman.engine || { idle: 46, rev: 150, far: 55 };
+    const k = best.action?.kind, revving = k === 'claw' || k === 'frenzy' || k === 'critical';
+    saw.rev += ((revving ? 1 : 0) - saw.rev) * Math.min(1, dt * (revving ? 7 : 2.5));
+    const r = saw.rev, hz = E.idle + (E.rev - E.idle) * r, now = audio.ctx.currentTime, tc = 0.05;
+    saw.o1.frequency.setTargetAtTime(hz, now, tc);
+    saw.o2.frequency.setTargetAtTime(hz * 2.01, now, tc);
+    saw.lfo.frequency.setTargetAtTime(9 + 14 * r, now, tc);
+    saw.lfoG.gain.setTargetAtTime(0.45 * (1 - r), now, tc);
+    saw.bp.frequency.setTargetAtTime(700 + 2200 * r, now, tc);
+    let gain, pan = 0, cutoff = 18000;
+    if (best.isPlayer) gain = 0.1 + 0.06 * r;   // 自分の手のチェーンソー（うるさくないように）
+    else {
+      const p = placeOf(best.x, (best.y ?? 0) + 1.2, best.z, { ref: 4, max: E.far });
+      gain = p.gain * (0.16 + 0.12 * r); pan = p.pan; cutoff = p.cutoff;
+    }
+    saw.lp.frequency.setTargetAtTime(Math.min(cutoff, 1500 + 5000 * r), now, tc);
+    saw.vol.gain.setTargetAtTime(gain, now, 0.08);
+    if (saw.pan) saw.pan.pan.setTargetAtTime(pan, now, tc);
+  }
+
   /**
    * 鉄の鐘の 1 打（金属の音。利用者の指示で、穏やかな教会の鐘から替えた）：倍音は整っていない並び（鉄の板・鐘を強く打った「カーン」）で、
    * 高い倍音も強く長く残る。少しずれた音を重ねてうなりを付け、撞木が当たる「ガッ」という硬い音を強く入れる
@@ -192,6 +254,7 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
     update(dt, fighters) {
       if (!audio.ready) return;
       const L = audio.listener;
+      sawUpdate(dt, fighters);   // 處刑人のチェーンソー（2026-12-11）
       for (const f of fighters) {
         updateBreath(f, dt);
         if (!f.alive || f.hidden) { walked.delete(f); continue; }
@@ -244,6 +307,16 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
     hit(attacker, target, guarded, kind) {
       const d = at(target, 1);
       if (!d) return;
+      if (attacker?.creature === 'headsman' && kind === 'melee') {   // 處刑人のチェーンソー（2026-12-11）：刃が食い込む・楯の上を擦る（削るたびに短く）
+        if (guarded) {
+          noiseHit(d, { dur: 0.09, type: 'bandpass', freq: 3800 * jitter(0.1), q: 3, attack: 0.002, gain: 0.35 });
+          metal(d, { base: 1700 * jitter(0.08), ratios: [1, 1.37, 2.1], dur: 0.16, gain: 0.05, decay: 0.5 });
+        } else {
+          noiseHit(d, { dur: 0.08, type: 'bandpass', freq: 1500 * jitter(0.12), q: 1.6, attack: 0.002, gain: 0.4 });
+          toneHit(d, { dur: 0.07, f0: 190 * jitter(0.08), f1: 120, type: 'sawtooth', gain: 0.07 });
+        }
+        return;
+      }
       const how = kind === 'arrow' ? 'pierce' : attacker?.creature ? (attacker.creature === 'farmer' || attacker.creature === 'hatchet' ? 'slash' : 'blunt') : KIND[attacker?.weapon] || 'slash';   // 鍬と手斧は刃・本と重りは打つ
       if (guarded) {   // 盾で受けた
         playSample(d, 'hit_shield', { rate: jitter(0.06) * (how === 'blunt' ? 0.85 : 1), gain: how === 'blunt' ? 1 : 0.85 });
@@ -377,6 +450,14 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
       playSample(d, 'bed_rustle', { t: 0.05, rate: 1.2 * jitter(0.1), gain: 0.6 });
       playSample(d, 'body_fall', { t: 0.3, rate: 1.5, gain: 0.35 });
       voice(f, startled ? 'v_hurt' : 'v_attack', 0.9, { t: 0.08 });
+    },
+    /** 處刑人の咆哮（2026-12-11）：エンジンを空ぶかしして吠える（遠くまで響く） */
+    sawRoar(f) {
+      const d = at(f, 1.2, { ref: 6, max: 60 });
+      if (!d) return;
+      toneHit(d, { dur: 1.0, f0: 90, f1: 210, type: 'sawtooth', attack: 0.06, gain: 0.12, curve: 'lin' });
+      noiseHit(d, { dur: 1.1, type: 'bandpass', freq: 900, freqEnd: 2600, q: 1.2, attack: 0.08, gain: 0.4 });
+      voice(f, 'v_attack', 1.1);
     },
     /** 叢鬼の技：ツルがしなる・叩きつける（秒は動きの中の時刻。data.js の CREATURES.thicket.moves）・抱擁で腕を閉じる */
     vineMove(f, key) {
@@ -518,6 +599,24 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
       if (!d) return;
       toneHit(d, { dur: 0.25, f0: 200, f1: 180, type: 'triangle', gain: 0.16 });   // 弦が鳴る
       playSample(d, 'swing_light', { rate: 1.6, gain: 0.45 });                    // 矢が空を切る
+    },
+    /** 斧屍の投斧（2026-12-11）：振りかぶって投げる風の音と、回りながら飛ぶ「ヒュンヒュン」 */
+    axeThrow(f) {
+      const d = at(f, 1);
+      if (!d) return;
+      playSample(d, 'swing_heavy', { rate: 1.15 * jitter(0.05), gain: 0.9 });
+      for (let i = 0; i < 5; i++) playSample(d, 'swing_light', { t: 0.08 + i * 0.11, rate: 1.7 + i * 0.05, gain: 0.32 * (1 - i * 0.15) });
+      voice(f, 'v_attack', 0.8, { t: 0.02 });
+    },
+    /** 手斧を拾う：金属が擦れる音 */
+    axePick(f) {
+      const d = at(f, 0.6);
+      if (d) playSample(d, 'pick_metal', { rate: 1.0 * jitter(0.05), gain: 0.7 });
+    },
+    /** 刺さった手斧：木や土に重く食い込む音 */
+    axeStuck(p) {
+      const d = at({ x: p.x, y: p.y - 1, z: p.z }, 1, { ref: 3, max: 40 });
+      if (d) { playSample(d, 'hit_wood', { rate: 0.8 * jitter(0.06), gain: 0.85 }); playSample(d, 'hit_metal', { rate: 1.3, gain: 0.25 }); }
     },
     arrowStuck(p) {
       const d = at({ x: p.x, y: p.y - 1, z: p.z }, 1, { ref: 3, max: 40 });
@@ -1095,7 +1194,7 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
 export function wireSounds(sfx, { combat, match, hiding, me }) {
   combat.on('swing', ({ fighter, heavy, tech }) => sfx.swing(fighter, heavy, tech));
   match.on('creatureDown', ({ victim }) => sfx.death(victim));   // クリーチャーが倒れた（2026-12-04）
-  combat.on('hit', ({ attacker, target, guarded, kind }) => { if (kind === 'melee' || kind === 'arrow') sfx.hit(attacker, target, guarded, kind); });
+  combat.on('hit', ({ attacker, target, guarded, kind }) => { if (kind === 'melee' || kind === 'arrow' || kind === 'axe') sfx.hit(attacker, target, guarded, kind); });   // axe：斧屍の投げた手斧
   combat.on('strike', ({ fighter, hits, blocked }) => { if (!hits && blocked) sfx.strikeObstacle(fighter); });
   combat.on('guardBreak', ({ fighter }) => sfx.guardBreak(fighter));
   // 耕屍の技（2026-12-05）
@@ -1130,6 +1229,7 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
   combat.on('summoned', ({ creature }) => sfx.summoned(creature));
   combat.on('crumble', ({ creature }) => sfx.crumble(creature));
   combat.on('frenzy', ({ fighter }) => sfx.frenzy(fighter));   // 發狂（2026-12-06）
+  combat.on('sawRoar', ({ fighter }) => sfx.sawRoar(fighter));   // 處刑人の咆哮（2026-12-11）
   combat.on('shieldSkill', ({ fighter }) => sfx.shieldSwing(fighter));
   combat.on('shieldStrike', ({ fighter, skill, hits }) => { if (hits) sfx.shieldHit(fighter, !!skill.push); });
   combat.on('fire', ({ fighter }) => sfx.bowRelease(fighter));
@@ -1202,7 +1302,12 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
   combat.on('ignite', ({ fighter }) => sfx.miracle('ignite', fighter));
   combat.on('miracleBroken', ({ fighter }) => sfx.miracle('broken', fighter));
   combat.on('miracleNotReady', ({ fighter }) => { if (fighter === me) sfx.miracle('notReady', fighter); });
-  combat.on('projectileStuck', ({ projectile }) => sfx.arrowStuck(projectile));
+  combat.on('projectileStuck', ({ projectile }) => (projectile.kind === 'axe' ? sfx.axeStuck(projectile) : sfx.arrowStuck(projectile)));
+  // 斧屍の投斧（2026-12-11）：投げる・拾う・腰の予備を出す・手斧が無くて出せない
+  combat.on('axeThrow', ({ fighter }) => sfx.axeThrow(fighter));
+  combat.on('axePick', ({ fighter }) => sfx.axePick(fighter));
+  combat.on('axeSpare', ({ fighter }) => sfx.axePick(fighter));
+  combat.on('noAxe', ({ fighter }) => { if (fighter === me) sfx.energyShort(fighter); });
   combat.on('dodge', ({ fighter }) => sfx.dodge(fighter));
   combat.on('dodged', ({ target }) => sfx.perfectDodge(target));
   combat.on('switch', ({ fighter }) => sfx.switchWeapon(fighter));

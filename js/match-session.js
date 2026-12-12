@@ -305,7 +305,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const BEAST_COLORS = { hook: ['#c0405a', '#7a1830', '#2c0610', '#ff6a86'], curse: ['#8a4ad0', '#45187a', '#160626', '#c890ff'],
     summon: ['#8a7a5a', '#4a3e26', '#1a140a', '#d8c08a'], bind: ['#7d8794', '#3c434c', '#111519', '#cfdbe8'],
     hug: ['#5f9a3a', '#2f5a1a', '#0e1e06', '#a8e070'], burrow: ['#7a6a48', '#3e3220', '#140f08', '#b8d08a'],
-    crush: ['#8a6a4a', '#4a3420', '#1a0f06', '#e0b080'], leap: ['#a0582a', '#5a2a10', '#200a02', '#ff9a50'] };   // 籠屍（2026-12-07）：押潰＝錆びた鉄・跳躍＝熱い錆
+    crush: ['#8a6a4a', '#4a3420', '#1a0f06', '#e0b080'], leap: ['#a0582a', '#5a2a10', '#200a02', '#ff9a50'],   // 籠屍（2026-12-07）：押潰＝錆びた鉄・跳躍＝熱い錆
+    cleave: ['#9a3a2a', '#561a10', '#1e0604', '#ff7a5a'],    // 斧屍（2026-12-11）：跳斬＝血の色の錆
+    spin: ['#b08a2a', '#6a4a10', '#241604', '#ffd060'], roar: ['#8a8a7a', '#4a4a3e', '#16160f', '#e8e8c8'] };   // 處刑人（2026-12-11）：轟回＝黄色い機械・咆哮＝排気の煙
   const paintBeast = (btn, key) => {
     const c = BEAST_COLORS[key] || BEAST_COLORS.hook;
     btn.classList.add('beast');
@@ -671,6 +673,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     else if (mode === 'back') setBtn(attackBtn, ICONS.dagger, L.backstab);
     else if (mode === 'ride') setBtn(attackBtn, ICONS[beast?.play?.icon] || ICONS.skull, L.ride);   // 鎖童：走っていて氣力がある（押すと騎頸）
     else if (mode === 'emerge') setBtn(attackBtn, ICONS.emerge || ICONS.skull, L.emerge);   // 叢鬼：地中にいる（押すと飛び出す）
+    else if (mode === 'fist') setBtn(attackBtn, ICONS.fist || ICONS.hand, L.fist);   // 斧屍：手斧を投げた後（拾うまで素手。2026-12-11）
     else if (beast) setBtn(attackBtn, ICONS[beast.play?.icon] || ICONS.skull, L.attack);   // 魔物（耕屍）：鍬の絵
     else setBtn(attackBtn, weaponIconOf(me.weapon), attackLabel());
   };
@@ -1008,7 +1011,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     const T = CREATURES[c.creature], m = creatureModels.get(c.creature);
     if (!m) return createFighterView(app, c, terrain);
     if (T.look.rig) return createCageView(app, c, terrain, m);   // 籠屍：脚を計算で動かす（render/cage-view.js）
-    const tools = (T.look.tools || []).map((t) => ({ socket: t.socket, rot: t.rot, model: createWeaponModel(t.id) }));
+    const tools = (T.look.tools || []).map((t) => ({ socket: t.socket, rot: t.rot, model: createWeaponModel(t.id), thrown: !!t.thrown }));
     return createCharacterView(app, c, terrain, { ...m, cape: null, size: T.size, tools, chain: T.look.chain ? ballChain : null });
   }
   const camPos = new pc.Vec3();
@@ -1341,7 +1344,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         const crit = running && me.alive ? combat.criticalTarget(me) : null;
         // 鎖童（2026-12-06）：走っていて氣力があれば「騎頸」（押すと飛びかかって肩に乗る。game/combat.js の creatureControl）
         const RD = beast?.moves?.ride, rideOk = RD && running && me.alive && me.gait === 'run' && !me.action && (me.energy || 0) >= RD.energy - 1e-6;
-        const want = crit ? (crit.type === 'back' ? 'back' : 'fatal') : rideOk ? 'ride' : me.under ? 'emerge' : '';
+        const want = crit ? (crit.type === 'back' ? 'back' : 'fatal') : rideOk ? 'ride' : me.under ? 'emerge' : me.axeOut ? 'fist' : '';   // fist：斧屍が手斧を投げた後（拾うまで素手）
         if (want !== attackMode) refreshAttack(want);
         // 魔物を操作している間は、英雄のボタン（左手・替・迴避・疾驅・操・楯の技・姿勢・角燈）を出さない（誦屍の召喚は操ボタンの所に出す）
         if (beast) for (const b of [leftBtn, swapBtn, document.getElementById('btn-dodge'), sprintBtn, beastCtrl ? null : ctrlBtn, shieldBtn, stanceBtn, lanternBtn]) if (b) b.hidden = true;

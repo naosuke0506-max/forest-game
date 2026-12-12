@@ -388,6 +388,18 @@ for gname, spec in C['clips'].items():
         for fr in L:
             for bn in names:
                 if bn in leg: fr[bn] = leg[bn]
+    if 'arms' in spec:
+        # 上半身（腰の骨 Waist から上）だけ別の動きにする（處刑人の歩き：脚は Meshy の歩き、腕はチェーンソーを両手で構えた姿。2026-12-11）。
+        #   腕の動きの方が短ければ、繰り返して使う
+        af, _ = sample(spec['arms'])
+        AL = finish(af, spec['arms'], C.get('grip', {}))
+        upper = []
+        def _up(b): upper.append(b.name); [_up(c) for c in b.children]
+        _up(TB['Waist'])
+        for i, fr in enumerate(L):
+            src = AL[i % len(AL)]
+            for bn in upper:
+                if bn in src: fr[bn] = src[bn]
     if spec.get('reverse'): L = L[::-1]
     if 'still' in spec: L = breathe(L, spec.get('time', 3.0))
     if 'hold' in spec: L = tremble(L, spec['hold'])

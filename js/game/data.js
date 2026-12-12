@@ -943,17 +943,78 @@ export const CREATURES = {
   // 斧屍：手斧を持った村人の成れの果て（今の作業着。2026-12-05。利用者の指示「耕屍以外にも斧屍も召喚できる」＝誦屍の召喚で、耕屍か斧屍が出る）。
   //   森には出ない（CREATURE_WAVES に無い。召喚だけ）。技・数は Claude の案（docs/DESIGN.md「クリーチャーとボス（案）」の「近くでは手斧で素早く 2 回叩く」）：
   //   耕屍より体力が少なく少し速い。手斧で素早く 2 回叩く（一撃目は短くひるませ、二撃目につながる）。正面から致命攻撃。背刺を取れる。
-  //   動きは tools/characters/hatchet_moves.py（ax_c1・ax_c2・ax_crit・待機 ax_idle）。手斧を投げる技は、まだ無い
+  //   動きは tools/characters/hatchet_moves.py（ax_c1・ax_c2・ax_crit・待機 ax_idle）。
+  //   2026-12-11（利用者の指示「斧屍も実装してください」＝操作できる魔物に。技は Claude の案＝前の案の「8〜15 m から斧を投げる。投げた後は、
+  //   拾いに行くまで素手（隙になる）」を入れた）：投斧（長押し。heavy）・跳斬（必殺ボタン・氣力 1。leap）。投げた後は拾うまで素手（axe の fist）
   hatchet: { name: '斧屍', era: '現代', kind: 'dead', backstab: true, hp: 55, armor: 1.0, weight: 'medium', size: 1.0, speed: 0.5, run: 1.0, sight: 30, hear: 1.1, home: 8, give: 8,
-    look: { model: 'hatchet', tools: [{ id: 'hand_axe', socket: 'socket_R', rot: [90, 0, 0] }], frenzy: 'ax_frenzy',
+    // tools の thrown：投げている間（f.axeOut）は手に持たない（投げた手斧は render/projectiles.js が描く）
+    look: { model: 'hatchet', tools: [{ id: 'hand_axe', socket: 'socket_R', rot: [90, 0, 0], thrown: true }], frenzy: 'ax_frenzy',
       eyes: [[0.0391, 0.1002, 0.0230], [-0.0117, 0.1002, -0.0278]] },
     moves: {
       c1: { clip: 'ax_c1', windup: 0.28, time: 0.77, link: 0.34, next: 'c2', reach: 1.9, arc: 70, damage: 9, power: 'l', bleed: 14, chain: 0.55 },
       c2: { clip: 'ax_c2', windup: 0.26, time: 0.80, reach: 2.0, arc: 120, damage: 11, power: 'l', bleed: 18 },
+      // 投斧（2026-12-11。長押し）：右肩の後ろへ大きく振りかぶり、windup 秒に手斧を前へ投げる（下の axe。矢と同じく飛び、楯で止まる）。手斧が無いと出せない
+      heavy: { clip: 'ax_throw', windup: 0.50, time: 1.0, throw: true, power: 'h', quiet: true },
+      // 跳斬（2026-12-11。必殺ボタン・氣力 1）：かがんで溜め、hop の間に跳んで lunge m 進み、着地と同時に頭上から叩き下ろす。
+      //   当たると地面に叩きつけて突っ伏させる（slam。重い鎧でもひるむ impact）。手斧が無いと出せない
+      cleave: { clip: 'ax_leap', windup: 0.80, time: 1.55, reach: 1.9, arc: 90, damage: 20, power: 'h', bleed: 30, impact: 60, slam: true, energy: 1, needAxe: true,
+        lunge: 4.0, lungeAt: [0.30, 0.78], lungeEase: 'lin', hop: [0.30, 0.78, 0.9], pull: 1.3 },
     },
     crit: { clip: 'ax_crit', victim: 'crit_v', gap: 1.15, hit: 0.86, vhit: 0.0, time: 1.8, base: 16, end: { r: 0, f: 0, yaw: 0 } },
-    ai: { cool: 0.8 },
+    // 投げた手斧（2026-12-11。game/combat.js の throwAxe）：speed m/秒で、見ている上下の向き＋up 度へ投げる（AI は相手へ届く向き）。回りながら飛ぶ。
+    //   当たると damage（重い一撃）と出血 bleed。楯・防禦で止まる（矢と同じ）。当たった後は相手の足もとへ落ち、外れたら地面・木・壁に刺さる。
+    //   投げた後は素手：連擊の傷が fist 倍・出血なし・届く所が fistReach m 短い。落ちた手斧の pick m 以内へ行くと拾う。back 秒拾わなければ、腰の予備を出す
+    axe: { speed: 17, up: 6, damage: 16, bleed: 22, pick: 1.3, back: 20, fist: 0.5, fistReach: 0.3 },
+    energy: { max: 1, refill: 16 },   // 氣力：1 本（操作する時の跳斬。AI も氣力が満ちると跳ぶ）
+    // 操作する時（教練）：体力・攻擊ボタンの絵（ui/icons.js）・大廳の教練で出す説明と技
+    play: { hp: 130, icon: 'axe', ult: 'cleave', desc: '手斧を持った村人の成れの果て。素早く 2 回叩き、遠くの相手へ手斧を投げる。投げた手斧は拾うまで素手になる。氣力が満ちると跳んで叩き下ろす',
+      moves: [['連擊', '短く押す：右肩の上から叩き下ろす → 横に払う（一撃目がまともに当たると、二撃目につながる）'],
+        ['投斧', '長く押す：大きく振りかぶって手斧を投げる（楯で止まる）。投げた後は拾うまで素手（傷が半分・出血しない）。落ちた手斧のそばへ行くと拾う'],
+        ['跳斬', '必殺ボタン・氣力 1 つ：かがんで跳び、着地と同時に頭上から叩き下ろす（当たると突っ伏す）'],
+        ['致命', '無防備な相手へ、正面から：頭上へ振りかぶって叩き込む']] },
+    // 考え（AI の斧屍。Claude の案）：throwFrom＝この間合いで見えていれば、throwOdds の割合で手斧を投げる（投げた後は拾いに行く）・
+    //   cleaveFrom＝氣力があり、この間合いで前にいれば跳斬
+    ai: { cool: 0.8, throwFrom: [6, 14], throwOdds: 0.5, cleaveFrom: [3.0, 4.6] },
     attack: { reach: 1.9, arc: 70, windup: 0.28, recovery: 0.49, damage: 9, power: 'l', cool: 0.8, clip: 'ax_c1' } },
+  // 處刑人（しょけいにん。2026-12-11。利用者の案「タフで強靭な、屈強な処刑人。チェーンソーかノコギリを持ち、頭は隠れている」・
+  //   利用者の指示「チェーンソー男も実装してください」）。技・数・出る所は Claude の案（docs/DESIGN.md「處刑人」。プルリクエストで聞く）：
+  //   体力が多く、ひるまない（ヘビーアーマー）、遅い大振り。チェーンソーは当てている間ずっと削る（moves の grind＝[始め, 終わり, 間の秒]。
+  //   その間 grind の秒ごとに damage の傷。楯で受けると 1 回ごとに drain だけスタミナが減る＝楯が崩れやすい）。エンジンの音が遠くまで聞こえる
+  //   （engine：audio/sfx.js の engine。idle・rev＝回る音の高さ Hz・far＝聞こえる距離 m）。正面から致命攻撃（蹴り倒して振り下ろす）。背刺を取れる。
+  //   血は出さない（出血を溜めない。当たる所は火花＝render/ult-hero-fx.js と音だけ）。
+//   動きは tools/characters/headsman_moves.py（hs_c1・hs_c2・hs_charge・hs_spin・hs_roar・hs_crit・hs_frenzy・待機 hs_idle）
+  headsman: { name: '處刑人', era: '現代', kind: 'dead', backstab: true, toughness: 'heavy', hp: 240, armor: 0.8, weight: 'heavy', size: 1.12,
+    speed: 0.42, run: 1.0, sight: 32, hear: 1.0, home: 10, give: 40,
+    look: { model: 'headsman', tools: [{ id: 'chainsaw', socket: 'socket_R', rot: [90, 0, 0] }], frenzy: 'hs_frenzy',
+      fp: { up: 0.12 },   // 一人称の目（2026-12-12）：猫背で頭が低く、ふつうの高さでは目が構えた前腕の間に入って画面が埋まった。16 cm 上げる（目の高さ 1.66 m・チェーンソーと手が下に見える）
+      eyes: [[0.0169, 0.0477, 0.0101], [-0.0139, 0.0477, -0.0139]] },
+    engine: { idle: 46, rev: 150, far: 55 },
+    moves: {
+      // 連擊：右から左へ横に薙ぐ（まわりの広い範囲）→ 頭の上から振り下ろして押し付ける（前の狭い範囲・長く削る）
+      c1: { clip: 'hs_c1', windup: 0.42, time: 1.15, link: 0.74, next: 'c2', reach: 2.4, arc: 150, damage: 5, power: 'l', drain: 3, grind: [0.42, 0.68, 0.085] },
+      c2: { clip: 'hs_c2', windup: 0.55, time: 1.35, reach: 2.5, arc: 50, damage: 6, power: 'l', drain: 4, grind: [0.55, 0.85, 0.075] },
+      // 突進（長押し）：腰を落として溜め、チェーンソーを突き出したまま lunge m 突っ込む（前の相手の手前 pull m で止まる）。最後の一削りで吹き飛ばす（blow）
+      heavy: { clip: 'hs_charge', windup: 0.45, time: 1.6, reach: 2.2, arc: 60, damage: 5, power: 'l', drain: 3, grind: [0.45, 1.0, 0.09], blow: 2.4,
+        lunge: 3.4, lungeAt: [0.28, 0.95], lungeEase: 'lin', pull: 1.5 },
+      // 轟回（必殺ボタン・氣力 2）：チェーンソーを外へ突き出して 2 回まわる（まわり全部）
+      spin: { clip: 'hs_spin', windup: 0.45, time: 2.0, reach: 2.6, arc: 360, damage: 5, power: 'l', drain: 3, grind: [0.45, 1.55, 0.1], energy: 2 },
+      // 咆哮（操ボタン・氣力 1）：頭の上でエンジンを吹かし、windup 秒に radius m のまわりの英雄をすくませる（stun 秒動けない・スタミナを drain 減らす。
+      //   水の衣・岩の鎧・重の間は、すくまない）
+      roar: { clip: 'hs_roar', windup: 0.60, time: 1.8, roar: { radius: 8, stun: 1.2, drain: 35 }, energy: 1, quiet: true },
+    },
+    crit: { clip: 'hs_crit', victim: 'crit_v', gap: 1.1, hit: 1.45, vhit: 1.10, time: 2.4, base: 22, end: { r: 0, f: 0, yaw: 0 } },
+    energy: { max: 2, refill: 18 },   // 氣力：2 本（咆哮に 1・轟回に 2）
+    play: { hp: 260, icon: 'saw', ult: 'spin', ctrl: 'roar',
+      desc: '頭巾で顔を隠した、屈強な處刑人。チェーンソーを当てている間ずっと削る。ひるまず、遅いが重い。エンジンの音が遠くまで響く',
+      moves: [['連擊', '短く押す：右から左へ横に薙ぐ → 頭の上から振り下ろして押し付ける（当てている間ずっと削る。楯で受けると相手のスタミナが大きく減る）'],
+        ['突進', '長く押す：チェーンソーを突き出したまま突っ込む（最後に吹き飛ばす）'],
+        ['咆哮', '操ボタン・氣力 1 つ：エンジンを吹かして、まわりの英雄をすくませる'],
+        ['轟回', '必殺ボタン・氣力 2 つ：チェーンソーを外へ突き出して 2 回まわる（まわり全部）'],
+        ['致命', '無防備な相手へ、正面から：胸を蹴って倒し、振り下ろす']] },
+    // 考え（AI の處刑人。Claude の案）：leapFrom＝この間合いで前にいれば突進・spinFrom＝氣力が 2 本あり、この近さに相手がいれば轟回・
+    //   roarFrom＝氣力が満ちるたびに roarOdds の割合で、この近さの相手へ咆哮
+    ai: { cool: 1.5, heavyOdds: 0, guardOdds: 0, leapFrom: [3.4, 5.6], crouch: 0, spinFrom: 2.2, roarFrom: 7, roarOdds: 0.4 },
+    attack: { reach: 2.4, arc: 150, windup: 0.42, recovery: 0.73, damage: 5, power: 'l', cool: 1.5, clip: 'hs_c1' } },
   // 叢鬼（そうき。2026-12-06。利用者の指示「草人間」。名前は Claude の案のまま。籠屍と一緒に、名前を替えるかをプルリクエストで聞く）：
   //   全身が草に覆われた人の形。利用者の指示「大体地中に潜伏しており、姿を現しているのは頭部のみ。敵が近くを通ったら、地上に飛び出ます（その瞬間 50% カット）」。
   //   技（利用者の指示）：連擊 1 段目＝右腕で殴る・2 段目＝振り払った右腕の側面から草が伸びて、ツルで叩く・強擊＝ツルを伸ばして叩きつける・
@@ -1036,8 +1097,9 @@ export const CREATURES = {
     ai: { cool: 1.3, heavyOdds: 0.35, guardOdds: 0.6, rollOdds: 0.6, leapFrom: [4.5, 9.0], crushFrom: [1.2, 2.6], crushOdds: 0.5, tackleFrom: [2.4, 4.3] },
     attack: { reach: 2.6, arc: 160, windup: 0.55, recovery: 0.6, damage: 11, power: 'l', cool: 1.3 } },
 };
-/** クリーチャーの種類の並び（出す順・圖鑑の順）。斧屍は森には出ない（誦屍の召喚だけ）。叢鬼は 2026-12-06、籠屍は 2026-12-07 から */
-export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall', 'hatchet', 'thicket', 'cage'];
+/** クリーチャーの種類の並び（出す順・圖鑑の順）。斧屍は森には出ない（誦屍の召喚だけ）。叢鬼は 2026-12-06、籠屍は 2026-12-07、處刑人は 2026-12-11 から。
+ *  ここに無い種類は入れ物が作られず、森に出ない（2026-12-12：處刑人を足し忘れ、CREATURE_WAVES に書いても出なかった） */
+export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall', 'hatchet', 'thicket', 'cage', 'headsman'];
 /**
  * 刻ごとに森にいるクリーチャーの数（Claude の案）。第 1 刻（朝）から順に。最後の行より後の刻は、最後の行のまま
  * 倒されると、CREATURE_RULES.respawn 秒の後に、誰にも見られていない所へまた出る
@@ -1045,11 +1107,11 @@ export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall', 'hatchet', 'thick
 // 叢鬼（thicket。2026-12-06）：村の外の草地・畑の縁に、地中に潜んで出る（game/creatures.js の candidate。数は Claude の案）
 // 籠屍（cage。2026-12-07）：大きく強いので、第 2 刻から 1 体、夜から 2 体（村の広場か、村の外の開けた所。数は Claude の案）
 export const CREATURE_WAVES = [
-  { farmer: 3, preacher: 0, thrall: 1, thicket: 1, cage: 0 },   // 第 1 刻（朝）
-  { farmer: 4, preacher: 1, thrall: 2, thicket: 1, cage: 1 },   // 第 2 刻（昼）
-  { farmer: 5, preacher: 1, thrall: 2, thicket: 2, cage: 1 },   // 第 3 刻（昼）
-  { farmer: 5, preacher: 2, thrall: 3, thicket: 2, cage: 1 },   // 第 4 刻（夕日）
-  { farmer: 6, preacher: 2, thrall: 4, thicket: 3, cage: 2 },   // 第 5 刻（夜）から
+  { farmer: 3, preacher: 0, thrall: 1, thicket: 1, cage: 0, headsman: 0 },   // 第 1 刻（朝）
+  { farmer: 4, preacher: 1, thrall: 2, thicket: 1, cage: 1, headsman: 0 },   // 第 2 刻（昼）
+  { farmer: 5, preacher: 1, thrall: 2, thicket: 2, cage: 1, headsman: 1 },   // 第 3 刻（昼）。處刑人（2026-12-11。Claude の案）は第 3 刻から 1 人
+  { farmer: 5, preacher: 2, thrall: 3, thicket: 2, cage: 1, headsman: 1 },   // 第 4 刻（夕日）
+  { farmer: 6, preacher: 2, thrall: 4, thicket: 3, cage: 2, headsman: 1 },   // 第 5 刻（夜）から
 ];
 /**
  * クリーチャーの決まり（Claude の案）

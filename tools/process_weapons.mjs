@@ -49,7 +49,11 @@ const WEAPONS = {
   ball_chain:  { kind: 'asis', tris: 3000, tex: 512, error: 0.01, out: 'creatures' },   // 鎖童の鎖と鉄球：tools/make_ball_chain.py が骨を入れて向きをそろえた物。三角形と画像だけ減らす（出力は assets/creatures/）
   hoe:         { kind: 'hammer', length: 1.45, grip: 0.3, tris: 2500, tex: 512, error: 0.06, face: -1 },
   // 斧屍の手斧（2026-12-05。利用者が Tripo で作った模型。元は decimate_weapon.py で 4 万、ここへ渡す前に 3000 三角形にした物）：片手。持ち手は柄頭から 2 割。刃の側を +X（打つ向き）
-  hand_axe:    { kind: 'hammer', length: 0.48, grip: 0.2, tris: 2500, tex: 512, error: 0.06, face: -1 },   // 耕屍の鍬：両手。右手は柄頭から 3 割。刃は頭の片側だけに出ている（その側を +X＝打つ向き）
+  hand_axe:    { kind: 'hammer', length: 0.48, grip: 0.2, tris: 2500, tex: 512, error: 0.06, face: -1 },
+  // 處刑人のチェーンソー（2026-12-11。利用者が Tripo で作った模型）：形から向きを見つけにくいので、写して確かめた向きを、元の模型の座標（glTF）で書く。
+  //   blade：刃（ガイドバー）の向き・up：上の取っ手の側（切る刃の側は、その反対＝下の縁）・grip：右手で握る後ろの取っ手の真ん中・
+  //   front：左手で握る上の取っ手（前のハンドル）の頂。ゲームでは、刃が -Z・切る縁（下）が +X（鎚の面と同じ決まり）。weapons.json の front に、左手の所を書く
+  chainsaw:    { kind: 'saw', length: 1.05, tris: 3000, tex: 512, error: 0.06, blade: [1, 0, 0], up: [0, 1, 0], grip: [-0.42, 0.12, 0], front: [-0.08, 0.275, 0] },   // 耕屍の鍬：両手。右手は柄頭から 3 割。刃は頭の片側だけに出ている（その側を +X＝打つ向き）
 };
 
 const [srcDir, outDir, ...only] = process.argv.slice(2);   // only：名前を渡すと、その武器だけ作り直す
@@ -183,6 +187,10 @@ function orient(id, opt, P) {
     const origin = [...mid]; origin[long] = (lo + hi) / 2; origin[curve] = grip;
     return { m: frame(ex, ey, ez, origin, opt.length / L), note: `弦 ${str > 0 ? '+' : '-'}（先 ${tip.toFixed(3)} / 握り ${grip.toFixed(3)}）` };
   }
+  if (opt.kind === 'saw') {
+    const ez = opt.blade.map((v) => -v), ex = opt.up.map((v) => -v), ey = cross(ez, ex);
+    return { m: frame(ex, ey, ez, opt.grip, opt.length / L), note: '向きは書いた通り', axes: { ex, ey, ez, scale: opt.length / L } };
+  }
   if (opt.kind === 'book') {
     // 開いた本：一番薄い軸が厚み（+Y＝頁の側）、一番長い軸が両方の頁をまたぐ向き（Z）、残りが背の向き（X）。
     // 頁の側：開いた頁は真ん中（綴じ目）がくぼみ、両の頁が盛り上がる。表紙は平ら。厚みの軸で、頂点の多くが寄っている側を下（表紙）と見る
@@ -236,6 +244,10 @@ for (const [id, opt] of Object.entries(WEAPONS)) {
     const P = readPositions(prim);
     const o = orient(id, opt, P);
     note = o.note;
+    if (o.axes && opt.front) {   // チェーンソー：左手で握る所を、ゲームの向き（持ち手が原点）で
+      const d = opt.front.map((v, k) => v - opt.grip[k]), dot = (a) => (a[0] * d[0] + a[1] * d[1] + a[2] * d[2]) * o.axes.scale;
+      opt._front = [dot(o.axes.ex), dot(o.axes.ey), dot(o.axes.ez)].map((v) => +v.toFixed(3));
+    }
     transformMesh(root.listMeshes()[0], o.m);
   }
 
@@ -260,6 +272,7 @@ for (const [id, opt] of Object.entries(WEAPONS)) {
   const Q = readPositions(prim);
   const box = [0, 1, 2].map((k) => extent(Q, k).map((v) => +v.toFixed(3)));
   if (!opt.out) meta[id] = { kind: opt.kind, triangles: tris(), box };
+  if (opt._front) meta[id].front = opt._front;
   if (opt.kind === 'bow') {
     // 弓の先（弦を掛ける所）：両端で一番外の点
     const ends = [[Infinity, null], [-Infinity, null]];

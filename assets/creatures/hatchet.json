@@ -82,6 +82,16 @@
    "duration": 1.5,
    "loop": false,
    "speed": 0
+  },
+  "ax_throw": {
+   "duration": 1.0,
+   "loop": false,
+   "speed": 0
+  },
+  "ax_leap": {
+   "duration": 1.5333,
+   "loop": false,
+   "speed": 0
   }
  }
 }

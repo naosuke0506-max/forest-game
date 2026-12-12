@@ -103,7 +103,7 @@ export function becomeCreature(f, type) {
     creature: type, backstab: !!T.backstab, mutated: true,
     weapon: null, primary: null, sidearm: null, shield: null, left: null, leftLabel: null,
     weight: T.weight, armor: T.armor, size: T.size, toughness: T.toughness || null,
-    energy: T.energy?.max ?? 0, lying: 0, tilling: false, ultLeft: 0, under: false, lift: 0,
+    energy: T.energy?.max ?? 0, lying: 0, tilling: false, ultLeft: 0, under: false, lift: 0, axeOut: null,
   });
   f.stats.maxHp = hp; f.stats.hp = hp; f.stats.speed = T.speed;
   return f;
@@ -202,6 +202,10 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
         const p = { x: Math.cos(a) * r, z: Math.sin(a) * r };
         if (!houses.some((h) => Math.hypot(h.x - p.x, h.z - p.z) < 12)) return p;
       }
+    } else if (type === 'headsman') {
+      // 處刑人（2026-12-11。Claude の案）：村の広場（さらし者にする所）か、家のそば
+      if (plazas.length && rng.next() < 0.6) { const p = pick(plazas), a = rng.next() * Math.PI * 2, r = p.r * between(0.2, 0.8); return { x: p.x + Math.cos(a) * r, z: p.z + Math.sin(a) * r }; }
+      if (houses.length) return nearHouse(2, 6);
     } else if (houses.length) return nearHouse(0.9, 2.5);
     // 村の無い所（計算の試験など）：森のどこか
     const a = rng.next() * Math.PI * 2, r = 10 + Math.sqrt(rng.next()) * (match.areaRadius - 20);
