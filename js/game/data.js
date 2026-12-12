@@ -986,6 +986,7 @@ export const CREATURES = {
   headsman: { name: '處刑人', era: '現代', kind: 'dead', backstab: true, toughness: 'heavy', hp: 240, armor: 0.8, weight: 'heavy', size: 1.12,
     speed: 0.42, run: 1.0, sight: 32, hear: 1.0, home: 10, give: 40,
     look: { model: 'headsman', tools: [{ id: 'chainsaw', socket: 'socket_R', rot: [90, 0, 0] }], frenzy: 'hs_frenzy',
+      fp: { up: 0.12 },   // 一人称の目（2026-12-12）：猫背で頭が低く、ふつうの高さでは目が構えた前腕の間に入って画面が埋まった。16 cm 上げる（目の高さ 1.66 m・チェーンソーと手が下に見える）
       eyes: [[0.0169, 0.0477, 0.0101], [-0.0139, 0.0477, -0.0139]] },
     engine: { idle: 46, rev: 150, far: 55 },
     moves: {
