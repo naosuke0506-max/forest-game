@@ -60,12 +60,17 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
     return null;
   }
 
+  /**
+   * 狙う相手か：英雄（クリーチャーになった英雄は仲間）。訓練場（2026-12-12。match.training）では、魔物を操作している自分も狙う（自分が呼んだ屍は除く）
+   */
+  const prey = (c, h) => !h.creature || (!!match.training && h.isPlayer && c.master !== h.id);
+
   /** 目と耳 */
   function perceive(c, m, T, master = null) {
     let best = null, bd = Infinity, near = Infinity;
     const leash = master ? CREATURES[master.creature].summon.leash : Infinity;
     for (const h of match.fighters) {
-      if (!h.alive || h.creature) continue;   // クリーチャーになった英雄（教練の耕屍・③ の 1 號藥）は、仲間として狙わない
+      if (!h.alive || !prey(c, h)) continue;   // クリーチャーになった英雄（教練の耕屍・③ の 1 號藥）は、仲間として狙わない
       const d = Math.hypot(h.x - c.x, h.z - c.z);
       near = Math.min(near, d);
       if (h.hidden || d > T.sight || d >= bd) continue;
@@ -314,6 +319,8 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
 
   /** 1 体分、毎フレーム */
   function step(c, dt) {
+    // 訓練場の「不動」（2026-12-12）：考えず、その場に立ったまま（向きも変えない。技も出さない）
+    if (c.still) { c.gait = 'still'; c.moving = 0; c.tilling = false; return 0; }
     const T = CREATURES[c.creature], m = mindOf(c);
     m.cool -= dt; m.chantCool -= dt; m.trackT -= dt; m.sideT -= dt;
     if ((m.think -= dt) <= 0) {
@@ -421,7 +428,7 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
   function heroNear(c, within) {
     let best = null, bd = within;
     for (const h of match.fighters) {
-      if (!h.alive || h.creature || h.hidden) continue;
+      if (!h.alive || !prey(c, h) || h.hidden) continue;
       const d = Math.hypot(h.x - c.x, h.z - c.z);
       if (d <= bd && Math.abs((h.y ?? 0) - (c.y ?? 0)) < 2) { bd = d; best = h; }
     }
@@ -430,7 +437,7 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
 
   /** 攻められた：攻めた英雄に気づいて追う */
   function alert(c, by) {
-    if (!c.alive || !by || by.creature || !by.alive) return;
+    if (!c.alive || !by || !prey(c, by) || !by.alive) return;
     const m = mindOf(c);
     m.target = by; m.trackT = TRACK; m.give = CREATURES[c.creature].give;
     m.last = { x: by.x, z: by.z };

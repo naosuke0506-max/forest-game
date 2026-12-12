@@ -5,7 +5,7 @@
 //   クリエイトと PS ボタンは iPad が使う（画面の写真・ホーム）ので使わない。
 
 /** ボタンの番号（Gamepad API の standard の並び） */
-export const BTN = { cross: 0, circle: 1, square: 2, triangle: 3, l1: 4, r1: 5, l2: 6, r2: 7, options: 9, l3: 10, r3: 11, up: 12, down: 13, left: 14, right: 15 };
+export const BTN = { cross: 0, circle: 1, square: 2, triangle: 3, l1: 4, r1: 5, l2: 6, r2: 7, create: 8, options: 9, l3: 10, r3: 11, up: 12, down: 13, left: 14, right: 15 };
 /** 割り当てに使えるボタン（設定の「押したボタンにする」の画面の並び） */
 export const BUTTONS = [0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15];
 const SHORT = { 0: '×', 1: '○', 2: '□', 3: '△', 4: 'L1', 5: 'R1', 6: 'L2', 7: 'R2', 9: 'オプション', 10: 'L3', 11: 'R3', 12: '↑', 13: '↓', 14: '←', 15: '→' };

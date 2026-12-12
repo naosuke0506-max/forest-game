@@ -177,8 +177,10 @@ export function createHud(match, me, { label = null, trial = null } = {}) {
           el.innerHTML = `<div class="tname">${esc(f.name)}</div><div class="tbar"><i class="tr"></i><i class="tf"></i></div>`;
           tagsLayer.appendChild(el);
           tagEls.set(f, el);
-          el._hp = -1; el._locked = null; el._on = true;
+          el._hp = -1; el._locked = null; el._on = true; el._name = f.name;
         }
+        // 名前が変わった（訓練場で相手を替えた。同じ記録の中身を入れ替えるので、前の名前が残っていた）
+        if (el._name !== f.name) { el._name = f.name; el.firstChild.textContent = f.name; }
         const d = Math.hypot(f.x - cam.x, f.z - cam.z);
         const p = f.alive && !f.hidden && d < 40 ? toScreen(camera, f.x, (f.y ?? heightAt(f.x, f.z)) + 2.15 * (f.size || 1), f.z, screenPos) : null;
         if (!p) { vis(el, false); continue; }

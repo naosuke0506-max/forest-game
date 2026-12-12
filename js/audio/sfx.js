@@ -228,12 +228,14 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
     saw.lfoG.gain.setTargetAtTime(0.45 * (1 - r), now, tc);
     saw.bp.frequency.setTargetAtTime(700 + 2200 * r, now, tc);
     let gain, pan = 0, cutoff = 18000;
-    if (best.isPlayer) gain = 0.1 + 0.06 * r;   // 自分の手のチェーンソー（うるさくないように）
+    // 2026-12-12：利用者の指示「エンジン音が小さいのでもう少し大きく」で、近くの音を約 2.4 倍・自分の手の音を約 1.6 倍にし、
+    // 遠くまで届くように（ref 4 → 6 m）、低い回転の時のこもりを少し減らした（1500 → 2200 Hz）
+    if (best.isPlayer) gain = 0.16 + 0.1 * r;   // 自分の手のチェーンソー（うるさくないように）
     else {
-      const p = placeOf(best.x, (best.y ?? 0) + 1.2, best.z, { ref: 4, max: E.far });
-      gain = p.gain * (0.16 + 0.12 * r); pan = p.pan; cutoff = p.cutoff;
+      const p = placeOf(best.x, (best.y ?? 0) + 1.2, best.z, { ref: 6, max: E.far });
+      gain = p.gain * (0.26 + 0.18 * r); pan = p.pan; cutoff = p.cutoff;
     }
-    saw.lp.frequency.setTargetAtTime(Math.min(cutoff, 1500 + 5000 * r), now, tc);
+    saw.lp.frequency.setTargetAtTime(Math.min(cutoff, 2200 + 5000 * r), now, tc);
     saw.vol.gain.setTargetAtTime(gain, now, 0.08);
     if (saw.pan) saw.pan.pan.setTargetAtTime(pan, now, tc);
   }

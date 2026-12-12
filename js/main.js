@@ -50,6 +50,8 @@ import { createIntro } from './render/intro.js';
 import { createCoffins } from './render/coffin.js';
 import { BUILD } from './version.js';
 import { refreshIfStale } from './core/freshness.js';
+import { arenaMark } from './core/resume.js';
+import { createArenaWorld } from './world/arena.js';
 
 // <head> の仕組みが拾ったエラーのうち、画面ができる前のものをここで表示する
 (window.__pendingErrors || []).forEach((m) => window.__showError(m));
@@ -117,58 +119,68 @@ async function boot() {
   });
   app.start();
 
+  // 訓練場（2026-12-12。core/resume.js の印）：森の代わりに、ただの訓練場を作る（world/arena.js）。木・小物・草は読まない
+  const arena = arenaMark();
   // 実写の質感画像（地面・樹皮・岩）と空を、並行して読み込む
   const [tex, sky, treeModels, propTypes, grassTex] = await Promise.all([
     loadTextureSets(app.graphicsDevice, CONFIG.quality, (done, total) => titleScreen.progress(done, total)),
     loadSky(),
-    loadTreeModels(app, CONFIG.quality),
-    loadProps(app, CONFIG.quality),
-    loadGroundCover(app, CONFIG.quality),
+    arena ? null : loadTreeModels(app, CONFIG.quality),
+    arena ? null : loadProps(app, CONFIG.quality),
+    arena ? null : loadGroundCover(app, CONFIG.quality),
   ]);
 
-  // 世界を組み立てる（置く順番が大事：木 → 岩 → 草。草は木や岩を避けて生える）
-  // 地形の形（周りの山・川と谷・盆地の丘。world/landform.js）と、エリア分け（森・北西の深い森・東の大草原・南西の村・道）
-  const land = createLandform(CONFIG.seed, { playRadius: CONFIG.world.playRadius, size: CONFIG.world.terrainSize });
-  // 村 3 つ・道・橋の配置（world/villages.js）。家の下を平らにするので、地面より先に決める
-  const plan = planVillages(CONFIG.seed, land, { size: CONFIG.world.terrainSize, playRadius: CONFIG.world.playRadius });
-  const zones = createZones(CONFIG.seed, CONFIG.world.playRadius, land, plan);
-  const terrain = createTerrain(app, CONFIG, CONFIG.seed, tex.ground, zones, land, plan);
-  // 川の水面と滝（world/water.js）
-  const water = createWater(app, land, terrain);
+  // 世界を組み立てる（置く順番が大事：木 → 岩 → 草。草は木や岩を避けて生える）。訓練場では、平らな場と壁だけ（world/arena.js）
+  let land, plan = null, zones = null, terrain, water, trees = null, props = null, village, cave, groundCover = null, obstacles, floors, sight, arenaWorld = null;
   const env = createEnvironment(app, CONFIG, sky);
   const wind = createWind(app, CONFIG);
-  const obstacles = createObstacles(terrain.heightAt);   // 地面の高さ：地下の洞窟の中にいる人には、地上の木や家を当てない
-  // 外周の柵は無くした（2026-11-14。利用者の指示：周りの山が端になる。通れない仕組みは今までどおりの見えない円）
-  // 木：Tripo AI の模型。読み込めなかったときは仮の木
-  const trees = treeModels
-    ? createModelTrees(app, CONFIG, CONFIG.seed, terrain, obstacles, treeModels, zones)
-    : (createTrees(app, CONFIG, CONFIG.seed, terrain, obstacles, tex.bark), null);
-  // 森の小物（岩・切り株・落ち枝・シダ・草）：Poly Haven の模型。読み込めなかったときは仮の岩と草
-  let props = null;
-  if (propTypes) {
-    props = createProps(app, CONFIG, CONFIG.seed, terrain, obstacles, propTypes, zones, { fixed: [...land.cave.mouthRocks(), ...land.cave.skyRocks()] });   // 洞窟の口と天坑のふちの岩（world/cave-plan.js）
+  if (arena) {
+    arenaWorld = createArenaWorld(app, CONFIG, tex);
+    ({ land, terrain, water, village, cave } = arenaWorld);
+    obstacles = createObstacles(terrain.heightAt);
+    floors = createFloors(terrain.heightAt);
+    sight = createSight(terrain.heightAt, {});
+    arenaWorld.register({ sight });
   } else {
-    createRocks(app, CONFIG, CONFIG.seed, terrain, obstacles, tex.rock);
-    createGrass(app, CONFIG, CONFIG.seed, terrain, obstacles);
+    // 地形の形（周りの山・川と谷・盆地の丘。world/landform.js）と、エリア分け（森・北西の深い森・東の大草原・南西の村・道）
+    land = createLandform(CONFIG.seed, { playRadius: CONFIG.world.playRadius, size: CONFIG.world.terrainSize });
+    // 村 3 つ・道・橋の配置（world/villages.js）。家の下を平らにするので、地面より先に決める
+    plan = planVillages(CONFIG.seed, land, { size: CONFIG.world.terrainSize, playRadius: CONFIG.world.playRadius });
+    zones = createZones(CONFIG.seed, CONFIG.world.playRadius, land, plan);
+    terrain = createTerrain(app, CONFIG, CONFIG.seed, tex.ground, zones, land, plan);
+    // 川の水面と滝（world/water.js）
+    water = createWater(app, land, terrain);
+    obstacles = createObstacles(terrain.heightAt);   // 地面の高さ：地下の洞窟の中にいる人には、地上の木や家を当てない
+    // 外周の柵は無くした（2026-11-14。利用者の指示：周りの山が端になる。通れない仕組みは今までどおりの見えない円）
+    // 木：Tripo AI の模型。読み込めなかったときは仮の木
+    trees = treeModels
+      ? createModelTrees(app, CONFIG, CONFIG.seed, terrain, obstacles, treeModels, zones)
+      : (createTrees(app, CONFIG, CONFIG.seed, terrain, obstacles, tex.bark), null);
+    // 森の小物（岩・切り株・落ち枝・シダ・草）：Poly Haven の模型。読み込めなかったときは仮の岩と草
+    if (propTypes) {
+      props = createProps(app, CONFIG, CONFIG.seed, terrain, obstacles, propTypes, zones, { fixed: [...land.cave.mouthRocks(), ...land.cave.skyRocks()] });   // 洞窟の口と天坑のふちの岩（world/cave-plan.js）
+    } else {
+      createRocks(app, CONFIG, CONFIG.seed, terrain, obstacles, tex.rock);
+      createGrass(app, CONFIG, CONFIG.seed, terrain, obstacles);
+    }
+    // 城と村（南西のエリア）。建物の当たり判定も登録するので、地面の草より先に作る
+    // 歩ける床（地面のほかに、家の一階・二階の床と階段）
+    floors = createFloors(terrain.heightAt);
+    // 視線をさえぎる物（bot の目。game/sight.js）：家・柵・木の幹・岩など。大草原の背の高い草も、低い所の視線をさえぎる
+    const grassAt = zones ? (x, z) => { const p = zones.weights(x, z).prairie; return p > 0.35 ? 1.25 * Math.min(1, p) : 0; } : null;
+    sight = createSight(terrain.heightAt, {
+      grassAt,
+      openAt: (x, y, z) => land.cave.voidAt(x, y, z),   // 地面の下でも、洞窟の空いた所は見通せる（洞窟の中どうしは見える。岩はさえぎる）
+    });
+    for (const t of trees?.trunks || []) t.sight = sight.addCyl(t.x, t.z, t.r, terrain.heightAt(t.x, t.z) - 0.3, t.top);   // t.sight：切り倒した時に切り株の高さへ（game/wood.js）
+    for (const b of props?.blockers || []) sight.addCyl(b.x, b.z, b.r, b.y0, b.y1);
+    village = createVillage(app, CONFIG, terrain, obstacles, zones, floors, sight, plan, land);
+    // 洞窟（world/cave.js。配置は world/cave-plan.js）：北西の岩山（風穴）の口から、マップの地下へ広がる。
+    // 床・壁・天井の殻と、口の岩の面・口のまわりの細かい地面を作り、中の床と壁の当たり判定を登録する
+    cave = createCave(app, land, { obstacles, floors, rockTex: tex.rock, seed: CONFIG.seed, terrain, waterMat: water.pondMaterial });   // waterMat：天坑の下の池の水面
+    // 地面を覆う草（自分の周りだけ。短い草・穂・白い花・大草原の背の高い草）
+    groundCover = grassTex ? createGroundCover(app, CONFIG, CONFIG.seed, terrain, obstacles, grassTex, zones) : null;
   }
-  // 城と村（南西のエリア）。建物の当たり判定も登録するので、地面の草より先に作る
-  // 歩ける床（地面のほかに、家の一階・二階の床と階段）
-  const floors = createFloors(terrain.heightAt);
-  // 視線をさえぎる物（bot の目。game/sight.js）：家・柵・木の幹・岩など。大草原の背の高い草も、低い所の視線をさえぎる
-  const grassAt = zones ? (x, z) => { const p = zones.weights(x, z).prairie; return p > 0.35 ? 1.25 * Math.min(1, p) : 0; } : null;
-  const sight = createSight(terrain.heightAt, {
-    grassAt,
-    openAt: (x, y, z) => land.cave.voidAt(x, y, z),   // 地面の下でも、洞窟の空いた所は見通せる（洞窟の中どうしは見える。岩はさえぎる）
-  });
-  for (const t of trees?.trunks || []) t.sight = sight.addCyl(t.x, t.z, t.r, terrain.heightAt(t.x, t.z) - 0.3, t.top);   // t.sight：切り倒した時に切り株の高さへ（game/wood.js）
-  for (const b of props?.blockers || []) sight.addCyl(b.x, b.z, b.r, b.y0, b.y1);
-  const village = createVillage(app, CONFIG, terrain, obstacles, zones, floors, sight, plan, land);
-  // 洞窟（world/cave.js。配置は world/cave-plan.js）：北西の岩山（風穴）の口から、マップの地下へ広がる。
-  // 床・壁・天井の殻と、口の岩の面・口のまわりの細かい地面を作り、中の床と壁の当たり判定を登録する
-  const cave = createCave(app, land, { obstacles, floors, rockTex: tex.rock, seed: CONFIG.seed, terrain, waterMat: water.pondMaterial });   // waterMat：天坑の下の池の水面
-  // 地面を覆う草（自分の周りだけ。短い草・穂・白い花・大草原の背の高い草）
-  const groundCover = grassTex ? createGroundCover(app, CONFIG, CONFIG.seed, terrain, obstacles, grassTex, zones) : null;
-
   const player = createPlayer(app, CONFIG, terrain, obstacles, env.fogColor);
   player.setGround(floors.groundAt);
   player.water = terrain.waterAt;   // 川の中を歩く・泳ぐ（game/swim.js）
@@ -248,7 +260,7 @@ async function boot() {
   // 開戰の前後の流れ（利用者の指示 2026-11-14）：相手を探す画面（ui/matching.js）→ マップの紹介（render/intro.js）→
   // 棺桶の中から始まり、蓋を開けて出ると操作できる（render/coffin.js）
   const matching = createMatching();
-  const intro = createIntro({ camera: player.camera, land, plan, terrain, zones });
+  const intro = arena ? null : createIntro({ camera: player.camera, land, plan, terrain, zones });   // 訓練場はマップの紹介をしない
   const coffins = createCoffins(app, { material: village?.materials?.wood || null, groundAt: (x, z) => floors.groundAt(x, z), camera: player.camera });
   const IDLE = { attack: false, left: false, dodge: false, use: false, moveX: 0, moveY: 0 };
 
@@ -280,7 +292,7 @@ async function boot() {
     { const cp = player.camera.getPosition(); village.items?.update(dt, cp.x, cp.z); }   // 村の小物：近くの物だけ描く（world/village-items.js）
     // 深い森の中は霧が濃く暗い（遠くは見えないので、木も近くだけ描く）
     const cp = player.camera.getPosition();
-    const deep = zones.weights(cp.x, cp.z).deep;
+    const deep = zones ? zones.weights(cp.x, cp.z).deep : 0;   // 訓練場には森が無い
     deepK += (deep - deepK) * Math.min(1, dt * 1.5);
     // 洞窟の中は暗い（奥ほど暗いのは洞窟の頂点の色。ここは空と太陽の光を弱くする。岩山の上にいるときは外）
     const inCave = land.cave.inside(cp.x, cp.z, cp.y);
@@ -310,11 +322,13 @@ async function boot() {
   // 木の近く用（精細な形）は、起動後に裏で読み込む
   if (trees) startLoadingNear(app, treeModels, (name) => trees.enableNear(name));
   // 地面に混ぜる草地と落ち葉の画像も、起動後に裏で読み込む（届くまでは土の画像だけ）
-  Promise.all([loadDiffuse(app.graphicsDevice, 'aerial_grass_rock', CONFIG.quality), loadDiffuse(app.graphicsDevice, 'forest_leaves_02', CONFIG.quality)])
-    .then(([grass, litter]) => terrain.setGroundTextures(grass, litter));
+  if (!arena) {
+    Promise.all([loadDiffuse(app.graphicsDevice, 'aerial_grass_rock', CONFIG.quality), loadDiffuse(app.graphicsDevice, 'forest_leaves_02', CONFIG.quality)])
+      .then(([grass, litter]) => terrain.setGroundTextures(grass, litter));
+  }
 
   // 確認用（自動テストから状態を読むため）
-  window.__forest = { app, player, obstacles, terrain, trees, props, wind, timeOfDay, zones, groundCover, village, skyLights, skyOcclusion, air, floors, sight, land, water, plan, cave, intro, coffins,
+  window.__forest = { app, player, obstacles, terrain, trees, props, wind, timeOfDay, zones, groundCover, village, skyLights, skyOcclusion, air, floors, sight, land, water, plan, cave, intro, coffins, arena: arenaWorld,
     get stage() { return stage; } };
 
   // 設定のうち森に関わる分（視点）。変わるたびに反映する
@@ -343,11 +357,12 @@ async function boot() {
     input.reset();
     // 相手を探す画面：相手の顔ぶれを先に決めて、枠が埋まっていくのを見せる（「歸」で、開戰の前の画面へ戻る）。教練には無い
     const lesson = loadout?.tutorial || null;
-    const staged = !lesson && CONFIG.intro !== 'off';
-    let roster = lesson ? null : planRoster(myChar);
+    const training = !!(arena && loadout?.training);   // 訓練場（2026-12-12）：相手は訓練場の中で選ぶ（match-session.js の training）
+    const staged = !lesson && !training && CONFIG.intro !== 'off';
+    let roster = lesson || training ? null : planRoster(myChar);
     // マルチ（2026-12-03。?net=host・?net=join）：親は同じ合言葉の子を待ち、空いた枠を bot で埋める。子は親を探して加わり、親の顔ぶれで始める
     let net = null;
-    if (CONFIG.net && !lesson) {
+    if (CONFIG.net && !lesson && !training) {
       const transport = createTransport({ room: CONFIG.room });
       const lo = { main: loadout?.main, side: loadout?.side, shield: loadout?.shield };
       const where = { room: CONFIG.room, mode: loadout?.mode, map: loadout?.map };
@@ -384,8 +399,9 @@ async function boot() {
       creatures: CONFIG.creatures,
       debug: CONFIG.debug,
       tutorial: loadout?.tutorial || null,   // 教練（大廳の「教練」から。game/tutorial.js）
+      training,   // 訓練場（大廳の「訓練場」から。game/training.js）
       // フェーズの長さ：URL の ?phase= があればそれ、無ければ設定画面の「テスト用」。教練では時間で刻が進まない
-      phaseDuration: loadout?.tutorial ? 1e6 : CONFIG.phaseDuration ?? null,   // 刻の長さ（短くして確かめる時は URL の ?phase=秒）
+      phaseDuration: loadout?.tutorial || training ? 1e6 : CONFIG.phaseDuration ?? null,   // 刻の長さ（短くして確かめる時は URL の ?phase=秒）
     });
     // 大廳を片付けて、森のカメラに戻す
     hall.setActive(false, player.camera);
