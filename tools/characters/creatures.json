@@ -136,7 +136,8 @@
         "ax_crit": { "from": "moves:hatchet_moves", "clip": "ax_crit" },
         "ax_frenzy": { "from": "moves:hatchet_moves", "clip": "ax_frenzy" },
         "ax_throw": { "from": "moves:hatchet_moves", "clip": "ax_throw" },
-        "ax_leap":  { "from": "moves:hatchet_moves", "clip": "ax_leap" }
+        "ax_leap":  { "from": "moves:hatchet_moves", "clip": "ax_leap" },
+        "ax_cleave": { "from": "moves:hatchet_moves", "clip": "ax_cleave", "grip": { "R": 80, "L": 80 } }
       }
     },
     "headsman": {

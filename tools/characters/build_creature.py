@@ -385,7 +385,7 @@ def tremble(L, secs):
 made, info = [], {}
 for gname, spec in C['clips'].items():
     frames, scale = sample(spec)
-    L = finish(frames, spec, C.get('grip', {}))
+    L = finish(frames, spec, spec.get('grip') or C.get('grip', {}))   # grip：その動きだけの指の握り（斧屍の叩斬は両手で握る。2026-12-12）
     if 'legs' in spec:
         # 脚だけ別の動きの姿にする（誦屍の讀經：脚を大きく開くと法衣の裾が伸びるので、脚は歩きの姿のまま）
         lf, _ = sample({'from': spec['from'], **spec['legs']})
