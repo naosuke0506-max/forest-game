@@ -491,7 +491,7 @@
       <div class="menu">
         <button type="button" class="menu-btn" data-go="tchar" data-ruby>教練<small class="sub">人物を選んで、遊び方を覚える（基本・致命・背刺・必殺技・操・人物ごとの技）</small></button>
         <button type="button" class="menu-btn" data-go="mode" data-ruby>戰鬥<small class="sub">試合を選んで始める</small></button>
-        <button type="button" class="menu-btn" data-go="codex" data-ruby>圖鑑<small class="sub">人物・武器・技・必殺技の説明</small></button>
+        <button type="button" class="menu-btn" data-go="codex" data-ruby>圖鑑<small class="sub">英雄と魔物（クリーチャー）の記録の本</small></button>
         <button type="button" class="menu-btn" data-act="settings">設定<small class="sub">音・題の曲・表示</small></button>
       </div>
     </div>
@@ -513,10 +513,8 @@
       <p id="lesson-note" class="lo-note"></p>
       <div id="lesson-list" class="picks"></div>
     </div>
-    <div class="pane" data-pane="codex" hidden>
-      <div id="codex-tabs" class="tabs"></div>
-      <div id="codex-body" class="codex"></div>
-    </div>
+    <!-- 圖鑑（2026-12-12 に本の形へ作り直した）：本は画面一面の #codex（下）に出す -->
+    <div class="pane" data-pane="codex" hidden></div>
     <div class="pane" data-pane="mode" hidden>
       <div id="mode-list" class="cards"></div>
       <button type="button" class="start" data-go="map">次</button>
@@ -540,6 +538,21 @@
       <p class="lo-note">それぞれ 1 つだけ選ぶ。強いものほど遅く届く。刻（こく）は試合の区切りで、時間が来ると次の刻へ進む。その刻を越えたときに届く</p>
       <button id="fight" type="button" class="start" data-ruby>開戰</button>
     </div>
+  </div>
+</section>
+
+<!-- 圖鑑の本（2026-12-12。利用者の指示：画面一面・英雄の書と魔物の書・本を捲る。js/ui/codex.js）：書架 → 本 -->
+<section id="codex" class="cx-room" hidden>
+  <header class="cx-bar">
+    <button type="button" id="codex-back" class="back-btn" data-ruby>歸</button>
+    <h2 id="codex-head" class="cx-head">書架</h2>
+    <button type="button" id="codex-close" class="back-btn" data-ruby>閉</button>
+  </header>
+  <div id="codex-shelf" class="cx-shelf"></div>
+  <div id="codex-desk" class="cx-desk" hidden>
+    <button type="button" class="cx-turn" data-pad="prev" aria-label="前の頁">‹</button>
+    <div id="codex-book" class="cx-book"></div>
+    <button type="button" class="cx-turn" data-pad="next" aria-label="次の頁">›</button>
   </div>
 </section>
 

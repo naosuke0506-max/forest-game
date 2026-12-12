@@ -26,7 +26,7 @@ import { BTN as B, ACTIONS, padMap, onPadMap, keyParts, padCapture } from './pad
 const COUNT = 16;
 
 // 選ぶ画面（上にあるものから）。ここに無い時に試合の画面（#hud）が出ていれば、試合の操作
-const LAYERS = ['namer', 'settings', 'reward', 'result', 'matching', 'intro', 'coffin', 'title', 'lobby'];   // namer：名乘（設定の上にも出る）
+const LAYERS = ['namer', 'settings', 'reward', 'result', 'matching', 'intro', 'coffin', 'title', 'codex', 'lobby'];   // codex：圖鑑の本（大廳の上に画面一面。2026-12-12）   // namer：名乘（設定の上にも出る）
 // 開いた時に光らせる部品（無ければ、十字キーを押すまで光らせない）
 const PREFER = {
   namer: ['#namer-ok'],
@@ -36,10 +36,11 @@ const PREFER = {
   coffin: ['#coffin-open'],
   matching: ['#matching-go'],   // マルチの親の「出陣」（2026-12-03）
   title: ['#start'],
+  codex: ['[data-pad="next"]:not([disabled])', '.cx-vol', '#codex-back'],   // 本を開いたら「次の頁」・書架では卷
   lobby: ['.sel', '[aria-pressed="true"]', '.menu [data-go]', '.start'],
 };
 // × で戻る
-const BACK = { namer: '#namer-cancel', settings: '#settings-close', matching: '#matching-back', intro: '#intro-skip', lobby: '#lobby-back' };
+const BACK = { namer: '#namer-cancel', settings: '#settings-close', matching: '#matching-back', intro: '#intro-skip', codex: '#codex-back', lobby: '#lobby-back' };
 
 /** 見えていて押せるか */
 function usable(el) {
@@ -269,6 +270,10 @@ export function createGamepadInput(cb) {
       else if (dir && now >= navNext) { navNext = now + PAD.repeat[1] * 1000; move(layer, dir); }
       if (down(B.circle) && focus && usable(focus)) focus.click();
       if (down(B.cross)) { const b = BACK[layer.id] && document.querySelector(BACK[layer.id]); if (usable(b)) b.click(); }
+      // L1・R1：前・次（圖鑑の本の頁を捲る。2026-12-12。その画面に data-pad="prev"・"next" の部品があれば押す）
+      for (const [i, sel] of [[B.l1, '[data-pad="prev"]'], [B.r1, '[data-pad="next"]']]) {
+        if (down(i)) { const b = layer.querySelector(sel); if (usable(b)) b.click(); }
+      }
       if (down(B.options)) toggleSettings();
     } else if (mode === 'play') {
       state.moveX = lx; state.moveY = -ly;

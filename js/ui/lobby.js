@@ -75,7 +75,7 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
   const show = () => onShow(pick.char, { ...loadouts[pick.char], ...(beastNow() ? { creature: beastNow() } : {}) });
 
   // ---- 画面の切り替え ----
-  const codex = createCodex({ hall });
+  const codex = createCodex({ hall, onClose: () => go('hall') });   // 圖鑑は画面一面の本（2026-12-12）。閉じると大廳へ
   let step = 'hall';
   function go(to) {
     // 圖鑑を閉じたら、動きと武器を片付けて、選んでいる人物を立たせ直す
@@ -92,7 +92,7 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
     if (to === 'arms') renderArms();
     if (to === 'tchar') renderSide();   // 戰鬥の人物の画面で英雄を替えた後でも、魔物を選んでいれば魔物の説明に
     if (to === 'tutorial') renderLessons();
-    if (to === 'codex') codex.open(pick.char);
+    if (to === 'codex') codex.open();
   }
   backBtn.addEventListener('click', () => go(BACK[step] || 'hall'));
   lobby.addEventListener('click', (e) => {
