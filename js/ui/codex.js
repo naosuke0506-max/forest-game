@@ -95,7 +95,7 @@ function beastPages(id, n, vol) {
   const facts = [
     ['等級', esc(vol.tier)],
     ['分類', kind ? `${esc(kind.name)}<small>（${esc(kind.desc.split('。')[0])}）</small>` : '―'],
-    ['裝', `${esc(T.era || '―')}の装い`],
+    ['裝束', `${esc(T.era || '―')}の装い`],
     ['體力', esc(T.hp)],
     ['致命', T.noFatal ? '効かない' : '入る'],
     ['背刺', T.backstab ? '取れる' : '取れない'],
