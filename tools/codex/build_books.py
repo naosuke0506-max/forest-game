@@ -6,8 +6,10 @@
 #   使い方：
 #     python3 tools/codex/make_decals.py tools/codex/build/decals
 #     blender -b -P tools/codex/build_books.py -- --decals tools/codex/build/decals --out tools/codex/build/render \
-#       [--only chusei,zohyo] [--what shelf,open,cover] [--res 2400x1600] [--samples 64]
-#     python3 tools/codex/pack_books.py tools/codex/build/render assets/codex/books   （JPEG にして、配置を js/ui/codex-layout.js に）
+#       [--only chusei,zohyo] [--what shelf,open,cover] [--res 2400x1600] [--samples 40]
+#     python3 tools/codex/pack_books.py tools/codex/build/render   （WebP にして assets/codex/books/ に置き、配置を js/ui/codex-layout.js に）
+#   1 枚 5〜6 分（4 つの CPU・2400×1600・40 回）。--only で一部の卷だけ描き直せる（layout.json は前の分と合わさる）。
+#   描き直しても、書架の本の場所・頁の四隅が変わらなければ、画面の側は直さなくてよい（変わったら pack_books.py が書く表も変わる）
 import bpy, bmesh, math, json, os, sys, random
 from mathutils import Vector, Matrix, Euler
 from bpy_extras.object_utils import world_to_camera_view
