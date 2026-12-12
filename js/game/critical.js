@@ -43,7 +43,7 @@ export const meleeWeapon = (f) => (WEAPONS[f.weapon]?.kind === 'bow' ? f.sidearm
  * @param {object} [o.sight] 視線をさえぎる物（game/sight.js）。家の壁・家具越しには入れない
  * @param {(type: string, data: object) => void} o.emit
  */
-export function createCritical({ fighters, yOf, move, wound, ready = null, sight = null, emit }) {
+export function createCritical({ fighters, yOf, move, wound, ready = null, sight = null, emit, kin = null }) {
   /**
    * f が t に致命攻撃・背刺を入れられるか。入れられれば 'fatal'・'back'・'down'（床に倒れた相手への致命攻撃）、入れられなければ null
    */
@@ -54,7 +54,7 @@ export function createCritical({ fighters, yOf, move, wound, ready = null, sight
     if (t.swimming || t.falling || t.ladder || f.swimming || f.falling || f.ladder || (t.lift || 0) > 0.3) return null;
     if (t.action?.kind === 'dodge') return null;   // 転がっている相手は捕まえられない
     if (Math.abs(yOf(t) - yOf(f)) > 1.0) return null;
-    if (f.creature && t.creature) return null;
+    if (kin ? kin(f, t) : f.creature && t.creature) return null;   // クリーチャー同士（訓練場では、魔物の自分と相手の魔物は入れられる）
     if (t.under) return null;   // 叢鬼が地中にいる（頭しか出ていない）
     if (!reachable(f, t)) return null;
     const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);

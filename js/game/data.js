@@ -486,6 +486,15 @@ export const SPRINT = { time: 10, cooldown: 10, speed: 8.0 };
  *   自分が倒れる・隠れる・壁に背を付ける・梯子を掴む。数は Claude の仮の値
  */
 export const LOCK = { range: 20, keep: 26, fov: 120, visible: 0.3, lost: 1.2, pitch: 0.6 };
+/**
+ * 訓練場（2026-12-12。利用者の指示「チェインカウンターや、難しい条件もすぐに可能とする」「訓練場は通常のマップではなくただの訓練場です」。
+ *   利用者が選んだ：連鎖は連続で当てた数を数える・すぐできるのは「自分の溜まりを満タン」「好きな相手を出す」「相手を崩れた状態に」。数は Claude の案）
+ *   場は world/arena.js、連鎖・崩す・溜まりは game/training.js、板は ui/training-panel.js
+ *   radius：動ける円の半径 m・wall：石の壁の内側の半径 m・rings：床の距離の輪 m・foeDist：相手を出す所（自分の前 m）・
+ *   chain：前に当ててからこの秒の内に当てれば連鎖が続く（受けられた・自分が当てられたら途切れる）・chainShow：途切れた後も出しておく秒・
+ *   heal：相手の体力は、当てられずにこの秒たつと満タンに戻る
+ */
+export const TRAINING = { radius: 19, wall: 20, rings: [3, 6, 10, 15], foeDist: 3.5, chain: 1.6, chainShow: 2.6, heal: 3 };
 
 /**
  * 疾驅攻撃（全速力の間の通常攻撃）：威力が大きい反面、隙も大きい（利用者の指示）。動きは、その武器の強い技の動きを使う
