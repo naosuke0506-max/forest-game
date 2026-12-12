@@ -917,11 +917,13 @@ def open_book(theme, layout):
                 for p in ob.data.polygons: p.flip() if s * sy < 0 else None
     if theme == 'zohyo':
         surf_decal('ring', 0.06, 0.13, -0.10, -0.03, surfs['R'], mat_decal('ring', D('ring1'), {'Base Color': srgb((128, 88, 50)), 'Roughness': 0.85}))
-        surf_decal('bl', -0.13, -0.05, 0.03, 0.11, surfs['L'], mat_blood('bl', D('blood3')))
+        # 血の跡は字に重ならないよう、頁の外の上の角へ（2026-12-12：頁の真ん中だと見出しが読めなかった）
+        surf_decal('bl', -0.146, -0.094, 0.050, 0.102, surfs['L'], mat_blood('bl', D('blood3'), gain=0.85))
         box('band', -spine - W - 0.02, -spine - W - 0.014, -H / 2, H / 2, 0, 0.0014, C['elastic'], 0.0005)
     if theme == 'shokei':
-        surf_decal('b1', 0.03, 0.15, 0.02, 0.14, surfs['R'], mat_blood('b1', D('blood4')))
-        surf_decal('b2', -0.16, -0.08, -0.12, -0.04, surfs['L'], mat_blood('b2', D('blood5'), gain=0.8))
+        # 血の跡は頁の外の角へ寄せる（真ん中だと字が読めなかった）
+        surf_decal('b1', 0.112, 0.180, 0.055, 0.123, surfs['R'], mat_blood('b1', D('blood4'), gain=0.8))
+        surf_decal('b2', -0.178, -0.118, -0.123, -0.063, surfs['L'], mat_blood('b2', D('blood5'), gain=0.7))
         saw_chain('saw', -spine - W - 0.03, spine + W + 0.03, -H / 2 - 0.03, 0.003, C['steel'])
     if theme == 'kyoteki':
         for s in (-1, 1):

@@ -530,3 +530,9 @@ export const VOLUME_PREFACE = {
   maou: '封。此の卷に記される名は、まだ無い。',
   shokei: '調書。関係者以外の閲覧を禁ずる。この書は、ただ一人の處刑人のためだけに綴られた。',
 };
+
+/**
+ * 名場面の繪がもう置いてある者（assets/codex/scenes/<名前>.jpg）。
+ * 繪を置いたら、ここに名前を足す（無い繪を読みに行かないため。足していない者は「まだ貼られていない」の枠になる）
+ */
+export const SCENES_READY = new Set([]);
