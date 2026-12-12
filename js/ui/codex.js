@@ -135,7 +135,7 @@ function pageSound() {
 /**
  * @param {object} o
  * @param {() => object} o.hall 大廳の 3D（圖鑑の間は動きを流さない）
- * @param {() => void} o.onClose 圖鑑を閉じる（大廳へ戻る）
+ * @param {() => void} o.onClose 圖鑑を閉じる（大廳へ戻る。書架から閉じた時だけ）
  */
 export function createCodex({ hall, onClose }) {
   const room = document.getElementById('codex');
@@ -231,8 +231,8 @@ export function createCodex({ hall, onClose }) {
     if (g) { turn(Number(g.dataset.goto)); return; }
     if (t.closest('[data-pad="prev"]')) { turn((cur?.at ?? 0) - 1); return; }
     if (t.closest('[data-pad="next"]')) { turn((cur?.at ?? 0) + 1); return; }
-    if (t.closest('#codex-back')) { if (cur) toShelf(); else onClose(); return; }
-    if (t.closest('#codex-close')) onClose();
+    // 歸・閉：本を開いている間は本を閉じて書架へ（大廳へは戻らない。利用者の指示 2026-12-12「閉じたら圖鑑に戻るように」）。書架からは大廳へ
+    if (t.closest('#codex-back') || t.closest('#codex-close')) { if (cur) toShelf(); else onClose(); }
   });
   let sx = null, sy = null;
   bookEl.addEventListener('pointerdown', (e) => { sx = e.clientX; sy = e.clientY; });
