@@ -292,6 +292,10 @@ export const REACT = {
   hooked_v: { stun: 2.9, push: 0, time: 0.4, slide: true },
   // slam_v 強擊で地面に叩きつけられて突っ伏す（2026-12-05。利用者の指示「叩きつけ状態」）：0.32 秒で地面に着き、lie 秒でうつ伏せから起き上がる
   slam_v:   { stun: 1.05, push: 0, time: 0.52, lie: 1.0, slide: true },
+  // sit_v 處刑人の蹴擊で尻もちをつく（2026-12-12。利用者の指示「右足でヤンキーキックをして尻もちを付かせます」）：後ろへ押される分（m）は
+  //   技の sit が決める（push は使わない）。time 秒で下がりきり（尻が着くのは 0.52 秒）、lie 秒まで座ったまま（その間はひるみ直さない）、
+  //   そこから動きの中で立ち上がる（stun 秒で動ける。動きは 2.0 秒）
+  sit_v:    { stun: 1.9, push: 0, time: 0.75, lie: 1.15, slide: true },
 };
 
 /**
@@ -984,40 +988,48 @@ export const CREATURES = {
   //   その間 grind の秒ごとに damage の傷。楯で受けると 1 回ごとに drain だけスタミナが減る＝楯が崩れやすい）。エンジンの音が遠くまで聞こえる
   //   （engine：audio/sfx.js の engine。idle・rev＝回る音の高さ Hz・far＝聞こえる距離 m）。正面から致命攻撃（蹴り倒して振り下ろす）。背刺を取れる。
   //   血は出さない（出血を溜めない。当たる所は火花＝render/ult-hero-fx.js と音だけ）。
-//   動きは tools/characters/headsman_moves.py（hs_c1・hs_c2・hs_charge・hs_spin・hs_roar・hs_crit・hs_frenzy・待機 hs_idle）
+//   2026-12-12（利用者の指示）：エンジンをかけるボタン（操ボタン・氣力 1）を足し、エンジンは time 秒で勝手に切れる。切れている間のチェーンソーは
+//   削らず、弱い一撃 off だけ（利用者が選んだ「弱い一撃だけ」）。強擊は右足の蹴り（尻もちをつかせる）・轟回は振り回しながらの突進に替え、咆哮と突進は無くした
+//   （利用者が選んだ「操ボタン・咆哮は無くす」）。
+//   動きは tools/characters/headsman_moves.py（hs_c1・hs_c2・hs_start・hs_kick・hs_rush・hs_crit・hs_frenzy・待機 hs_idle・歩き hs_walk。
+//   前の hs_charge・hs_spin・hs_roar は使わずに残している）
   headsman: { name: '處刑人', era: '現代', kind: 'dead', backstab: true, toughness: 'heavy', hp: 240, armor: 0.8, weight: 'heavy', size: 1.12,
     speed: 0.42, run: 1.0, sight: 32, hear: 1.0, home: 10, give: 40,
     look: { model: 'headsman', tools: [{ id: 'chainsaw', socket: 'socket_R', rot: [90, 0, 0] }], frenzy: 'hs_frenzy',
       fp: { up: 0.12 },   // 一人称の目（2026-12-12）：猫背で頭が低く、ふつうの高さでは目が構えた前腕の間に入って画面が埋まった。16 cm 上げる（目の高さ 1.66 m・チェーンソーと手が下に見える）
       eyes: [[0.0169, 0.0477, 0.0101], [-0.0139, 0.0477, -0.0139]] },
-    engine: { idle: 46, rev: 150, far: 55 },
+    // engine：エンジン（2026-12-12）。time＝かけてから勝手に切れるまでの秒・off＝切れている間のチェーンソーの一撃（削らない。傷と、楯で受けた時のスタミナ）
+    engine: { idle: 46, rev: 150, far: 55, time: 20, off: { damage: 8, drain: 6 } },
     moves: {
       // 連擊：右から左へ横に薙ぐ（まわりの広い範囲）→ 頭の上から振り下ろして押し付ける（前の狭い範囲・長く削る）
       // 2026-12-12（利用者の指示）：一撃目は一歩踏み込む（steps は tools/characters/headsman_moves.py の C1_STEPS と同じ）。
       //   二撃目は胸の高さから低くかがむまで刻み下ろす（前は真上から振り下ろしていた）。削る間が長くなった分、一削りの傷を 6→5
       c1: { clip: 'hs_c1', windup: 0.42, time: 1.15, link: 0.74, next: 'c2', reach: 2.4, arc: 150, damage: 5, power: 'l', drain: 3, grind: [0.42, 0.68, 0.085], steps: [[0.18, 0.42, 0.45]] },
       c2: { clip: 'hs_c2', windup: 0.55, time: 1.4, reach: 2.5, arc: 50, damage: 5, power: 'l', drain: 4, grind: [0.55, 0.95, 0.075] },
-      // 突進（長押し）：腰を落として溜め、チェーンソーを突き出したまま lunge m 突っ込む（前の相手の手前 pull m で止まる）。最後の一削りで吹き飛ばす（blow）
-      heavy: { clip: 'hs_charge', windup: 0.45, time: 1.6, reach: 2.2, arc: 60, damage: 5, power: 'l', drain: 3, grind: [0.45, 1.0, 0.09], blow: 2.4,
-        lunge: 3.4, lungeAt: [0.28, 0.95], lungeEase: 'lin', pull: 1.5 },
-      // 轟回（必殺ボタン・氣力 2）：チェーンソーを外へ突き出して 2 回まわる（まわり全部）
-      spin: { clip: 'hs_spin', windup: 0.45, time: 2.0, reach: 2.6, arc: 360, damage: 5, power: 'l', drain: 3, grind: [0.45, 1.55, 0.1], energy: 2 },
-      // 咆哮（操ボタン・氣力 1）：頭の上でエンジンを吹かし、windup 秒に radius m のまわりの英雄をすくませる（stun 秒動けない・スタミナを drain 減らす。
-      //   水の衣・岩の鎧・重の間は、すくまない）
-      roar: { clip: 'hs_roar', windup: 0.60, time: 1.8, roar: { radius: 8, stun: 1.2, drain: 35 }, energy: 1, quiet: true },
+      // 蹴擊（長押し。2026-12-12。利用者の指示「右足でヤンキーキックをして尻もちを付かせます」）：右足の裏で胸を蹴り、後ろへ sit m 押して尻もちをつかせる
+      //   （英雄は sit_v の動き＝座って立ち上がるまで。クリーチャーは強くよろめく）。楯で受けると尻もちはつかず、スタミナが drain 減る
+      heavy: { clip: 'hs_kick', windup: 0.34, time: 1.0, reach: 1.7, arc: 60, damage: 6, power: 'h', drain: 25, sit: 1.1 },
+      // 轟回（必殺ボタン・氣力 2。2026-12-12 に作り直した。利用者の指示「スーパーアーマーとなり、乱暴にチェーンソーを振り回しながら突進します」）：
+      //   lungeAt の間に前へ lunge m 同じ速さで進みながら、右へ左へ 6 回振り回して削り続ける。前に人がいれば halt m の所で止まって削る（押し込まない）。
+      //   その間はスーパーアーマー（armor）。エンジンが切れていても、この技の間だけは回る（revs）
+      spin: { clip: 'hs_rush', windup: 0.40, time: 2.4, reach: 2.5, arc: 140, damage: 5, power: 'l', drain: 3, grind: [0.40, 2.0, 0.1], energy: 2,
+        lunge: 5.0, lungeAt: [0.40, 2.0], lungeEase: 'lin', aim: false, halt: 1.3, armor: 'super', revs: true },
+      // 點火（操ボタン・氣力 1。2026-12-12。利用者の指示「エンジンをかけるボタンを用意してください。エンジンをかけるのにエネルギーを1必要とします」）：
+      //   紐を引いてエンジンをかける。windup 秒にかかり、engine.time 秒で勝手に切れる（かかっている間に押すと、残りが engine.time 秒に戻る）
+      engine: { clip: 'hs_start', windup: 0.45, time: 1.1, ignite: true, energy: 1, quiet: true },
     },
     crit: { clip: 'hs_crit', victim: 'crit_v', gap: 1.1, hit: 1.45, vhit: 1.10, time: 2.4, base: 22, end: { r: 0, f: 0, yaw: 0 } },
-    energy: { max: 2, refill: 18 },   // 氣力：2 本（咆哮に 1・轟回に 2）
-    play: { hp: 260, icon: 'saw', ult: 'spin', ctrl: 'roar',
-      desc: '頭巾で顔を隠した、屈強な處刑人。チェーンソーを当てている間ずっと削る。ひるまず、遅いが重い。エンジンの音が遠くまで響く',
-      moves: [['連擊', '短く押す：右から左へ横に薙ぐ → 頭の上から振り下ろして押し付ける（当てている間ずっと削る。楯で受けると相手のスタミナが大きく減る）'],
-        ['突進', '長く押す：チェーンソーを突き出したまま突っ込む（最後に吹き飛ばす）'],
-        ['咆哮', '操ボタン・氣力 1 つ：エンジンを吹かして、まわりの英雄をすくませる'],
-        ['轟回', '必殺ボタン・氣力 2 つ：チェーンソーを外へ突き出して 2 回まわる（まわり全部）'],
+    energy: { max: 2, refill: 18 },   // 氣力：2 本（點火に 1・轟回に 2）
+    play: { hp: 260, icon: 'saw', ult: 'spin', ctrl: 'engine',
+      desc: '頭巾で顔を隠した、屈強な處刑人。エンジンをかけたチェーンソーは、当てている間ずっと削る。ひるまず、遅いが重い。エンジンの音が遠くまで響く',
+      moves: [['點火', '操ボタン・氣力 1 つ：紐を引いてエンジンをかける（20 秒で勝手に切れる。切れている間のチェーンソーは削らず、弱く当たるだけ）'],
+        ['連擊', '短く押す：一歩踏み込んで右から左へ横に薙ぐ → 胸の高さから低くかがむまで刻み下ろす（エンジンがかかっていれば、当てている間ずっと削る）'],
+        ['蹴擊', '長く押す：右足で胸を蹴り、尻もちをつかせる（楯で受けると、スタミナが大きく減る）'],
+        ['轟回', '必殺ボタン・氣力 2 つ：ひるまず、チェーンソーを振り回しながら突っ込む（エンジンが切れていても回る）'],
         ['致命', '無防備な相手へ、正面から：胸を蹴って倒し、振り下ろす']] },
-    // 考え（AI の處刑人。Claude の案）：leapFrom＝この間合いで前にいれば突進・spinFrom＝氣力が 2 本あり、この近さに相手がいれば轟回・
-    //   roarFrom＝氣力が満ちるたびに roarOdds の割合で、この近さの相手へ咆哮
-    ai: { cool: 1.5, heavyOdds: 0, guardOdds: 0, leapFrom: [3.4, 5.6], crouch: 0, spinFrom: 2.2, roarFrom: 7, roarOdds: 0.4 },
+    // 考え（AI の處刑人。Claude の案。2026-12-12 に作り直した）：igniteFrom＝獲物を見つけて、この近さならエンジンをかける・
+    //   spinFrom＝エンジンがかかっていて氣力が 2 本あり、この間合いで前にいれば轟回・kickOdds／guardKick＝蹴りの届く所で蹴る割合（楯を構えていない／いる）
+    ai: { cool: 1.5, heavyOdds: 0, guardOdds: 0, igniteFrom: 14, spinFrom: [1.6, 4.5], kickOdds: 0.25, guardKick: 0.7 },
     attack: { reach: 2.4, arc: 150, windup: 0.42, recovery: 0.73, damage: 5, power: 'l', cool: 1.5, clip: 'hs_c1' } },
   // 叢鬼（そうき。2026-12-06。利用者の指示「草人間」。名前は Claude の案のまま。籠屍と一緒に、名前を替えるかをプルリクエストで聞く）：
   //   全身が草に覆われた人の形。利用者の指示「大体地中に潜伏しており、姿を現しているのは頭部のみ。敵が近くを通ったら、地上に飛び出ます（その瞬間 50% カット）」。

@@ -173,8 +173,13 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
   const chants = new Map();   // 讀經の次の 1 音までの秒
 
   // ---- 處刑人のチェーンソーのエンジン（2026-12-11）：いちばん近い處刑人の 1 台だけを鳴らし続ける（遠くまで聞こえる。data.js の CREATURES.headsman.engine）。
-  //   ふだんはぽこぽこと低く回り、技・發狂の間は高く唸る。だれも近くにいなくなって 2 秒たったら、音の部品を止めて片付ける
+  //   ふだんはぽこぽこと低く回り、技・發狂の間は高く唸る。だれも近くにいなくなって 2 秒たったら、音の部品を止めて片付ける。
+  //   2026-12-12：エンジンがかかっている（f.engine）か、轟回の間（revs）だけ鳴る（切れている間は静か）
   let saw = null;
+  /** チェーンソーが回っているか（エンジンがかかっている・轟回の間） */
+  const sawOn = (f) => f.engine > 0 || !!(f.action?.kind === 'claw' && f.action.move?.revs);
+  /** 今の一撃がチェーンソーで削った物か（蹴擊・エンジンの切れた一撃は、ふつうの打つ音） */
+  const sawCuts = (f) => sawOn(f) && (f.action?.kind === 'critical' || !!(f.action?.kind === 'claw' && f.action.move?.grind));
   function sawStart() {
     const c = audio.ctx;
     const o1 = c.createOscillator(), o2 = c.createOscillator(), n = c.createBufferSource(), lfo = c.createOscillator();
@@ -200,7 +205,7 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
     const L = audio.listener;
     let best = null, bd = Infinity;
     for (const f of fighters) {
-      if (f.creature !== 'headsman' || !f.alive || f.hidden) continue;
+      if (f.creature !== 'headsman' || !f.alive || f.hidden || !sawOn(f)) continue;
       const far = CREATURES.headsman.engine?.far ?? 55;
       const d = f.isPlayer ? 0 : Math.hypot(f.x - L.x, f.z - L.z);
       if (d < far && d < bd) { bd = d; best = f; }
@@ -214,7 +219,7 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
     if (!saw) saw = sawStart();
     saw.quiet = 0;
     const E = CREATURES.headsman.engine || { idle: 46, rev: 150, far: 55 };
-    const k = best.action?.kind, revving = k === 'claw' || k === 'frenzy' || k === 'critical';
+    const k = best.action?.kind, revving = (k === 'claw' && !!best.action.move?.grind) || k === 'frenzy' || k === 'critical';
     saw.rev += ((revving ? 1 : 0) - saw.rev) * Math.min(1, dt * (revving ? 7 : 2.5));
     const r = saw.rev, hz = E.idle + (E.rev - E.idle) * r, now = audio.ctx.currentTime, tc = 0.05;
     saw.o1.frequency.setTargetAtTime(hz, now, tc);
@@ -307,7 +312,7 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
     hit(attacker, target, guarded, kind) {
       const d = at(target, 1);
       if (!d) return;
-      if (attacker?.creature === 'headsman' && kind === 'melee') {   // 處刑人のチェーンソー（2026-12-11）：刃が食い込む・楯の上を擦る（削るたびに短く）
+      if (attacker?.creature === 'headsman' && kind === 'melee' && sawCuts(attacker)) {   // 處刑人のチェーンソー（2026-12-11）：刃が食い込む・楯の上を擦る（削るたびに短く）
         if (guarded) {
           noiseHit(d, { dur: 0.09, type: 'bandpass', freq: 3800 * jitter(0.1), q: 3, attack: 0.002, gain: 0.35 });
           metal(d, { base: 1700 * jitter(0.08), ratios: [1, 1.37, 2.1], dur: 0.16, gain: 0.05, decay: 0.5 });
@@ -451,13 +456,35 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
       playSample(d, 'body_fall', { t: 0.3, rate: 1.5, gain: 0.35 });
       voice(f, startled ? 'v_hurt' : 'v_attack', 0.9, { t: 0.08 });
     },
-    /** 處刑人の咆哮（2026-12-11）：エンジンを空ぶかしして吠える（遠くまで響く） */
-    sawRoar(f) {
+    /** 處刑人の點火（2026-12-12）：紐を勢いよく引く音と、かかりかけてぽこぽこ咳き込む音（かかるのは engineOn） */
+    enginePull(f) {
+      const d = at(f, 1.0, { ref: 5, max: 50 });
+      if (!d) return;
+      noiseHit(d, { t: 0.2, dur: 0.2, type: 'bandpass', freq: 900, freqEnd: 2800, q: 2.2, attack: 0.01, gain: 0.32 });   // 紐が走る
+      for (const [t, f0] of [[0.3, 52], [0.36, 58]]) toneHit(d, { t, dur: 0.06, f0, f1: f0 * 0.8, type: 'square', gain: 0.07 });   // 咳き込む
+    },
+    /** エンジンがかかった：一気に吹け上がる（again：かかっている間にかけ直した） */
+    engineOn(f, again) {
       const d = at(f, 1.2, { ref: 6, max: 60 });
       if (!d) return;
-      toneHit(d, { dur: 1.0, f0: 90, f1: 210, type: 'sawtooth', attack: 0.06, gain: 0.12, curve: 'lin' });
-      noiseHit(d, { dur: 1.1, type: 'bandpass', freq: 900, freqEnd: 2600, q: 1.2, attack: 0.08, gain: 0.4 });
-      voice(f, 'v_attack', 1.1);
+      toneHit(d, { dur: again ? 0.4 : 0.7, f0: 60, f1: 190, type: 'sawtooth', attack: 0.03, gain: 0.1, curve: 'lin' });
+      noiseHit(d, { dur: again ? 0.4 : 0.7, type: 'bandpass', freq: 700, freqEnd: 2400, q: 1.2, attack: 0.03, gain: 0.3 });
+    },
+    /** エンジンが切れた：ぽこ、ぽこ、と間が空いて止まる */
+    engineOff(f) {
+      const d = at(f, 1.0, { ref: 5, max: 50 });
+      if (!d) return;
+      for (const [t, f0, g] of [[0, 50, 0.08], [0.16, 44, 0.06], [0.38, 38, 0.045], [0.7, 34, 0.03]]) {
+        toneHit(d, { t, dur: 0.07, f0, f1: f0 * 0.75, type: 'square', gain: g });
+        noiseHit(d, { t, dur: 0.05, type: 'lowpass', freq: 500, gain: g * 2.5 });
+      }
+    },
+    /** 處刑人の蹴擊で尻もちをついた（2026-12-12）：尻から落ちる音・うめき */
+    sitDown(f) {
+      const d = at(f, 1);
+      if (!d) return;
+      playSample(d, 'body_fall', { t: 0.52, rate: 1.05 * jitter(0.05), gain: 0.9 });
+      voice(f, 'v_hurt', 0.9, { t: 0.04 });
     },
     /** 叢鬼の技：ツルがしなる・叩きつける（秒は動きの中の時刻。data.js の CREATURES.thicket.moves）・抱擁で腕を閉じる */
     vineMove(f, key) {
@@ -1229,7 +1256,11 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
   combat.on('summoned', ({ creature }) => sfx.summoned(creature));
   combat.on('crumble', ({ creature }) => sfx.crumble(creature));
   combat.on('frenzy', ({ fighter }) => sfx.frenzy(fighter));   // 發狂（2026-12-06）
-  combat.on('sawRoar', ({ fighter }) => sfx.sawRoar(fighter));   // 處刑人の咆哮（2026-12-11）
+  // 處刑人（2026-12-12）：點火の紐・エンジンがかかる・切れる・蹴擊で尻もち
+  combat.on('clawMove', ({ fighter, key }) => { if (fighter.creature === 'headsman' && key === 'engine') sfx.enginePull(fighter); });
+  combat.on('engineOn', ({ fighter, again }) => sfx.engineOn(fighter, again));
+  combat.on('engineOff', ({ fighter }) => sfx.engineOff(fighter));
+  combat.on('sitDown', ({ fighter }) => sfx.sitDown(fighter));
   combat.on('shieldSkill', ({ fighter }) => sfx.shieldSwing(fighter));
   combat.on('shieldStrike', ({ fighter, skill, hits }) => { if (hits) sfx.shieldHit(fighter, !!skill.push); });
   combat.on('fire', ({ fighter }) => sfx.bowRelease(fighter));

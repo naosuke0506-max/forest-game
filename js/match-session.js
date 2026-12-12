@@ -307,7 +307,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     hug: ['#5f9a3a', '#2f5a1a', '#0e1e06', '#a8e070'], burrow: ['#7a6a48', '#3e3220', '#140f08', '#b8d08a'],
     crush: ['#8a6a4a', '#4a3420', '#1a0f06', '#e0b080'], leap: ['#a0582a', '#5a2a10', '#200a02', '#ff9a50'],   // 籠屍（2026-12-07）：押潰＝錆びた鉄・跳躍＝熱い錆
     cleave: ['#9a3a2a', '#561a10', '#1e0604', '#ff7a5a'],    // 斧屍（2026-12-11）：跳斬＝血の色の錆
-    spin: ['#b08a2a', '#6a4a10', '#241604', '#ffd060'], roar: ['#8a8a7a', '#4a4a3e', '#16160f', '#e8e8c8'] };   // 處刑人（2026-12-11）：轟回＝黄色い機械・咆哮＝排気の煙
+    spin: ['#b08a2a', '#6a4a10', '#241604', '#ffd060'], engine: ['#c06a2a', '#6a3410', '#221004', '#ffb070'] };   // 處刑人（2026-12-11）：轟回＝黄色い機械・點火＝燃える燃料（2026-12-12）
   const paintBeast = (btn, key) => {
     const c = BEAST_COLORS[key] || BEAST_COLORS.hook;
     btn.classList.add('beast');
@@ -331,12 +331,14 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       return;
     }
     const M = beast.moves[key], need = M.energy || 1, e = me.energy || 0, ready = e >= need - 1e-6;
-    const on = me.action?.kind === 'claw' && me.action.key === key;
-    setCd(btn, ready ? 0 : 1 - e / need);
-    const k = `${ready}|${on}`;
+    // 處刑人の點火（2026-12-12）：エンジンがかかっている間は光り、切れるまでの秒を出す（影は残りが減るほど広がる）
+    const run = M.ignite && me.engine > 0, left = run ? Math.ceil(me.engine) : '';
+    const on = (me.action?.kind === 'claw' && me.action.key === key) || run;
+    setCd(btn, run ? 1 - me.engine / (beast.engine?.time || 20) : ready ? 0 : 1 - e / need);
+    const k = `${ready}|${on}|${left}`;
     if (k === beastShown.get(btn)) return;
     beastShown.set(btn, k);
-    setBtn(btn, ICONS[key] || ICONS.skill, L[key] || key);
+    setBtn(btn, ICONS[key] || ICONS.skill, L[key] || key, left);
     btn.classList.toggle('ready', ready && !on);
     btn.classList.toggle('spent', !ready && !on);
     btn.classList.toggle('on', on);

@@ -199,12 +199,14 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   function firm(t) { const k = t.aura?.kind; return k === 'water' || k === 'rock'; }
   /**
    * 鎧の強さ（2026-12-05。利用者の指示。data.js の ARMOR）：'super'（どんな衝撃でもひるまない）・'heavy'（弱い衝撃ではひるまない）・null（ふつう）。
-   * スーパーアーマー：必殺技の間・水の衣・岩の鎧・クリーチャーの狂信（前の「ひるまない」）と、致命攻撃をしている・されている間。
+   * スーパーアーマー：必殺技の間・水の衣・岩の鎧・クリーチャーの狂信（前の「ひるまない」）と、致命攻撃をしている・されている間・
+   *   クリーチャーの技に armor 'super' が書いてある間（處刑人の轟回。2026-12-12）。
    * ヘビーアーマー：その人の toughness が 'heavy'（英雄・クリーチャーの数で決める。今はまだ誰もいない）か、f.heavyArmor 秒の間
    */
   function armorOf(t) {
     const k = t.action?.kind;
     if (k === 'ult' || k === 'critical' || k === 'critted' || k === 'ride' || firm(t) || t.zeal > 0 || t.toughness === 'super') return 'super';   // ride：鎖童が肩に乗っている間
+    if (k === 'claw' && t.action.move?.armor === 'super') return 'super';
     if (t.toughness === 'heavy' || t.heavyArmor > 0) return 'heavy';
     return null;
   }
@@ -1034,6 +1036,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     else if (M.grab) hookDown(f, t, M);
     else if (M.blow) blowDown(f, t, M);
     else if (M.slam) slamDown(f, t);
+    else if (M.sit) sitDown(f, t, M);   // 處刑人の蹴擊：尻もち（2026-12-12）
     else if (M.chain) { startReact(t, 'hit_h', f.x, f.z); t.stun = Math.max(t.stun, M.chain); }
   }
   /** 受けた人のしていたことを止める（ひるみ・倒れる前に） */
@@ -1074,6 +1077,22 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     t.lieRise = 'prone';
     t.stun = Math.max(t.stun, REACT.slam_v.stun);
     emit('slammed', { fighter: t, by: f });
+  }
+  /**
+   * 處刑人の蹴擊（2026-12-12。利用者の指示「右足でヤンキーキックをして尻もちを付かせます」）：後ろへ M.sit m 押され、尻もちをつく（sit_v の動き。
+   * 座って、自分で立ち上がるまでが 1 本の動き）。REACT.sit_v.lie 秒は座っている（その間に受けた傷ではひるみ直さない）。無防備ではない。
+   * 尻もちの動きの無いクリーチャーは、強くよろめく
+   */
+  function sitDown(f, t, M) {
+    if (firm(t) || t.heavy > 0) return;   // 水の衣・岩の鎧・不動（重い間）は倒れない
+    stopFor(t);
+    if (t.creature) { startReact(t, 'stagger', f.x, f.z); return; }
+    startReact(t, 'sit_v', f.x, f.z);
+    t.react.push = M.sit;
+    t.lying = REACT.sit_v.lie;
+    t.lieRise = 'sit';   // 起き上がりは sit_v の中にある（getUp しない）
+    t.stun = Math.max(t.stun, REACT.sit_v.stun);
+    emit('sitDown', { fighter: t, by: f });
   }
   /** 拘束攻撃：耕屍の前 M.pull m の所まで引き寄せ、耕屍の方を向いて両膝をつかせる（hooked_v の動き）。M.helpless 秒無防備 */
   function hookDown(f, t, M) {
@@ -1709,7 +1728,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       // impact：ひるませる強さ（耕屍の強攻撃はヘビーアーマーでもひるむ）・grab：楯では受けられない（耕屍の拘束攻撃）
       damage(t, w.damage, f, { pierce: w.guardPierce, fromX: f.x, fromZ: f.z, power: w.power || 'l', impact: w.impact, grab: !!w.grab });
       const res = lastHit;
-      if (f.creature && w.windup !== undefined && (w.bleed || w.chain || w.blow || w.slam || w.grab)) clawEffects(f, t, w, res);   // 耕屍の技の効き目
+      if (f.creature && w.windup !== undefined && (w.bleed || w.chain || w.blow || w.slam || w.grab || w.sit)) clawEffects(f, t, w, res);   // 耕屍の技の効き目（sit：處刑人の蹴擊）
       if (w.push && t.alive) knock(t, f.x, f.z, w.push, 0.35, 0.5);   // 誦屍の本：push m 押し返す（よろめく）
       enchantHit(t, f, w.damage, f.x, f.z);   // 纏（属性強化）：武器に纏った属性の傷と溜まり
       hits++;
@@ -1726,13 +1745,15 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
 
   /**
    * 處刑人のチェーンソー（2026-12-11。Claude の案）：grind＝[始め, 終わり, 間の秒]。その間、間の秒ごとに 1 回ずつ削る（当たった人は毎回ひるみ直す＝
-   * 刃から逃げにくい。楯で受けると毎回スタミナが減る）。最後の一削りだけ blow（突進の吹き飛ばし）。振る音（strike）は最初の一削りだけ
+   * 刃から逃げにくい。楯で受けると毎回スタミナが減る）。最後の一削りだけ blow（吹き飛ばし。今は使っていない）。振る音（strike）は最初の一削りだけ。
+   * 2026-12-12：エンジンが切れたら、そこで削るのをやめる（sawRuns）
    */
   function grindStep(f, a, M) {
     const [g0, g1, gap] = M.grind;
     const n = Math.max(1, Math.round((g1 - g0) / gap) + 1);   // 削る回数
     a.ground = a.ground || 0;
     while (a.ground < n && a.t >= g0 + a.ground * gap) {
+      if (a.ground > 0 && !sawRuns(f, M)) { a.ground = n; return; }   // 削っている途中でエンジンが切れた
       const last = a.ground === n - 1;
       if (!M._tick) {   // 一削りの技（使い回す。blow は最後の一削りだけ）
         M._tick = { ...M, blow: 0, grind: null };
@@ -1744,18 +1765,33 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     }
   }
 
-  /** 處刑人の咆哮（2026-12-11）：radius m のまわりの英雄をすくませる（stun 秒動けない）・スタミナを drain 減らす。水の衣・岩の鎧・重・隠れている人は、すくまない */
-  function sawRoar(f, R) {
-    const fy = yOf(f), hit = [];
+  // ---- 處刑人のエンジン（2026-12-12。利用者の指示「エンジンをかけるボタンを用意してください。エンジンをかけるのにエネルギーを1必要とします。
+  //   エンジンは時間制限があって越えると勝手に切れてしまいます」。前の咆哮は利用者の了承で無くした） ----
+  //   f.engine：エンジンが切れるまでの残りの秒（0 なら切れている）。數は data.js の CREATURES.headsman.engine
+  /** チェーンソーが回っているか：エンジンがかかっている・その技の間だけ回る（revs。轟回） */
+  function sawRuns(f, M) { return !!M?.revs || f.engine > 0; }
+  /** エンジンをかける（點火の技の windup 秒）。かかっている間なら、残りが time 秒に戻る */
+  function igniteSaw(f) {
+    const E = CREATURES[f.creature]?.engine;
+    if (!E?.time) return;
+    const again = f.engine > 0;
+    f.engine = E.time;
+    emit('engineOn', { fighter: f, again });
+  }
+  /** エンジンが切れている間のチェーンソーの一撃（削らない。傷と楯のスタミナは engine.off）。技ごとに 1 つ作って使い回す */
+  function dullCut(f, M) {
+    const O = CREATURES[f.creature]?.engine?.off || {};
+    return M._off || (M._off = { ...M, grind: null, blow: 0, damage: O.damage ?? M.damage, drain: O.drain ?? M.drain });
+  }
+  /** 轟回などで前へ進む間：前（体の幅）の gap m 以内に人がいれば true（そこで止まって削る。押し込まない） */
+  function blockedAhead(f, gap) {
+    const rad = f.yaw * DEG, fx = -Math.sin(rad), fz = -Math.cos(rad), fy = yOf(f);
     for (const t of fighters) {
-      if (t === f || !t.alive || t.hidden || t.creature) continue;
-      if (Math.hypot(t.x - f.x, t.z - f.z) > R.radius || Math.abs(yOf(t) - fy) > 2.5) continue;
-      spendStamina(t, R.drain);
-      hit.push(t);
-      if (firm(t) || t.invuln > 0 || armorOf(t) === 'super' || t.lying > 0) continue;
-      knock(t, f.x, f.z, 0, R.stun, R.stun);
+      if (t === f || !t.alive || t.hidden) continue;
+      const dx = t.x - f.x, dz = t.z - f.z, ahead = dx * fx + dz * fz;
+      if (ahead > 0 && ahead < gap + hitRadius(t) && Math.abs(dx * fz - dz * fx) < 0.8 && Math.abs(yOf(t) - fy) < 1.6) return true;
     }
-    emit('sawRoar', { fighter: f, targets: hit });
+    return false;
   }
 
   /** 矢を放つ。power：引いた割合（0〜1） */
@@ -2141,13 +2177,16 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
           f.lying -= dt;
           if (f.lying <= 0) {
             f.lying = 0;
-            const rise = f.lieRise === 'prone' ? 'prone' : 'supine';
-            if (!LOCKED.has(f.action?.kind) && !f.swimming && !f.falling) { f.action = null; getUp(f, rise, null, rise === 'supine' ? -CRITICAL.supineHip : 0); }
+            // 尻もち（處刑人の蹴擊。2026-12-12）は、立ち上がるまでが sit_v の 1 本の動き（getUp しない）
+            const rise = f.lieRise === 'prone' ? 'prone' : f.lieRise === 'sit' ? null : 'supine';
+            if (rise && !LOCKED.has(f.action?.kind) && !f.swimming && !f.falling) { f.action = null; getUp(f, rise, null, rise === 'supine' ? -CRITICAL.supineHip : 0); }
           }
         }
         // エネルギー（クリーチャーの必殺技のゲージ。2026-12-05）：時間で溜まる（data.js の CREATURES の energy）
         const EN = f.creature && CREATURES[f.creature]?.energy;
         if (EN && !(f.energy >= EN.max)) f.energy = Math.min(EN.max, (f.energy || 0) + dt / (EN.refill * (f.energyFast || 1)));   // energyFast：教練では早く溜まる
+        // 處刑人のエンジン（2026-12-12）：time 秒で勝手に切れる
+        if (f.engine > 0 && (f.engine -= dt) <= 0) { f.engine = 0; emit('engineOff', { fighter: f }); }
         // 斧屍の手斧（2026-12-11）：投げてから back 秒拾わなければ（川に落ちた・光壁に止められた・届かない所に刺さった）、腰の予備を出す
         if (f.axeOut && clock - f.axeOut.at >= (CREATURES[f.creature]?.axe?.back ?? 20)) {
           f.axeOut = null;
@@ -2218,7 +2257,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
                 const u = Math.min(1, (a.t - l0) / (l1 - l0)), goal = L * (M.lungeEase === 'in' ? u * u : M.lungeEase === 'lin' ? u : 1 - (1 - u) * (1 - u)), step = goal - (a.moved || 0);
                 a.moved = goal;
                 const rad = (f.yaw * Math.PI) / 180;
-                shove(f, -Math.sin(rad) * step, -Math.cos(rad) * step);
+                // halt：前に人がいれば、そこで止まる（處刑人の轟回。2026-12-12）。進めなかった分は取り戻さない
+                if (!(M.halt && blockedAhead(f, M.halt))) shove(f, -Math.sin(rad) * step, -Math.cos(rad) * step);
               }
             }
             if (!a.hit && a.t >= M.windup) {
@@ -2227,11 +2267,13 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
               else if (M.curse) curseWave(f);                       // 誦屍の呪詛：闇の衝撃波
               else if (M.quake) cageQuake(f, M);                    // 籠屍の跳躍：落ちた所のまわり
               else if (M.throw) throwAxe(f);                        // 斧屍の投斧：手斧を投げる（2026-12-11）
-              else if (M.roar) sawRoar(f, M.roar);                  // 處刑人の咆哮：まわりの英雄をすくませる（2026-12-11）
-              else if (M.grind) { /* 處刑人のチェーンソー：下の grindStep が削り続ける */ }
+              else if (M.ignite) igniteSaw(f);                      // 處刑人の點火：エンジンをかける（2026-12-12）
+              else if (M.grind) {   // 處刑人のチェーンソー：回っていれば下の grindStep が削り続ける。エンジンが切れていれば、弱い一撃だけ（2026-12-12）
+                if (!sawRuns(f, M)) { a.dull = true; meleeHit(f, dullCut(f, M)); }
+              }
               else if (M.reach) meleeHit(f, f.axeOut ? fistOf(f, M) : M);   // 籠屍の踏みつけ・轢く・立ち上がりは、下の strikes・roll（reach が無い）。斧屍は手斧を投げた後なら素手
             }
-            if (M.grind) grindStep(f, a, M);
+            if (M.grind && !a.dull) grindStep(f, a, M);
             if (M.strikes || M.fall) cageStrikes(f, a, M);   // 籠屍（2026-12-07）：まばらな踏みつけ・倒れる籠
             if (M.roll) cageRoll(f, a, M.roll);
             if (a.hugged) hugStep(f, a);   // 叢鬼の抱擁：抱えて刺す
