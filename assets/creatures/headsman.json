@@ -59,7 +59,7 @@
    "speed": 0
   },
   "hs_c2": {
-   "duration": 1.3333,
+   "duration": 1.4,
    "loop": false,
    "speed": 0
   },
@@ -88,15 +88,30 @@
    "loop": false,
    "speed": 0
   },
+  "hs_start": {
+   "duration": 1.1,
+   "loop": false,
+   "speed": 0
+  },
+  "hs_kick": {
+   "duration": 1.0,
+   "loop": false,
+   "speed": 0
+  },
+  "hs_rush": {
+   "duration": 2.4,
+   "loop": false,
+   "speed": 0
+  },
   "walk": {
-   "duration": 5.5,
+   "duration": 1.0333,
    "loop": true,
-   "speed": 0.2803
+   "speed": 0.6997
   },
   "back": {
-   "duration": 5.5,
+   "duration": 1.0333,
    "loop": true,
-   "speed": 0.2803
+   "speed": 0.6997
   }
  }
 }
