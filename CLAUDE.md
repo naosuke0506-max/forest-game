@@ -314,7 +314,9 @@
     当たり・壊れた時の後始末は `js/game/wood.js`（`strike`・`mark`＝親と子の両方で呼ぶ。何度呼んでも 1 回だけ）、`combat.js` の `woodStrike`・`ejectFrom`（隠れていた人を放り出す）、
     出来事は woodBreak・woodHit・woodEject。扉は `doors.js` の `smash`、家具は `furniture.js` の `breakable`（`spot.box`・`spot.parts`）と `furniture-motion.js` の `smash`、木は `trees.js` の `fell`・`shake`（切り株は描画命令 1 つ）。
     見た目は `js/render/wood-fx.js`（家の材質のシェーダーで箱の中を描かない `applyBreakClip`＝24 個まで・破片 160 個で描画命令 1 つ。タンス・ベッドの破片は部屋の中で跳ね返す）。木の楯（`SHIELDS` の `wood`）は仕組みだけで、楯の模型はまだ無い。
-    確かめは作業用の場所の `woodtest.mjs`（計算だけ 30 項目）と `woodshot2.js`（本物のページで教練「斧屍」の叩斬でタンス・木を壊して撮る。`woodshot.js` は扉も）
+    確かめは作業用の場所の `woodtest.mjs`（計算だけ 30 項目）と `woodshot2.js`（本物のページで教練「斧屍」の叩斬でタンス・木を壊して撮る。`woodshot.js` は扉も）・
+    `woodshot6.js`（木を横から撮る。立つ所は乾いた平らな所を探す＝川の中だと水の中の色になる）・`nettest_hs3.js`（2 つのタブで、親で壊した扉・木が子でも壊れるか）。
+    **2 つのタブの試験は、子を先に大廳まで進めてから親を開く**（2026-12-12：親が試合の森を描き始めると子のタブがほとんど進まず、40 分たっても子が入れなかった）
 - **一人称は手から肘まで**（2026-12-11。利用者の指示）：自分の体は、前腕・手・指の骨の重みが半分より多い所だけ描く（`character-view.js` の `FP_DECL_VS`・`showFpArms`。影は体全部）。
   攻撃中に腕を肩から先まで潰すのはやめた（刃を隠す `guardEye`・`bladeBlocks` は残した）
 - **攻撃中の向き**（2026-12-06。利用者の指示「全キャラ共通：攻撃中、画面スクロールしても体の向きは変わらず入力した時の体の向きで攻撃」）：攻撃の行動は `movement.js` の `ATTACK_KINDS`、
