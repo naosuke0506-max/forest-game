@@ -116,11 +116,11 @@
       "rig": "tripo",
       "targetTris": 8000,
       "textureSize": 1024,
-      "grip": { "R": 75, "L": 30 },
-      "sockets": { "socket_R": { "bone": "R_Hand", "kind": "hand" } },
+      "grip": { "R": 80, "L": 30 },
+      "sockets": { "socket_R": { "bone": "R_Hand", "kind": "hand", "along": 0.82, "palm": 0.13 } },
       "clips": {
-        "walk":   { "from": "meshy", "clip": "Unsteady_Walk", "loop": true },
-        "back":   { "from": "meshy", "clip": "Unsteady_Walk", "loop": true, "reverse": true },
+        "walk":   { "from": "meshy", "clip": "Unsteady_Walk", "loop": true, "arms": { "from": "moves:hatchet_moves", "clip": "ax_idle", "root": "R_Clavicle" } },
+        "back":   { "from": "meshy", "clip": "Unsteady_Walk", "loop": true, "reverse": true, "arms": { "from": "moves:hatchet_moves", "clip": "ax_idle", "root": "R_Clavicle" } },
         "hit":    { "from": "hero:cleric", "clip": "hit" },
         "stagger": { "from": "hero:cleric", "clip": "stagger" },
         "death":  { "from": "meshy", "clip": "Dead", "trim": [0.4, 3.0], "move": true },
@@ -136,7 +136,8 @@
         "ax_crit": { "from": "moves:hatchet_moves", "clip": "ax_crit" },
         "ax_frenzy": { "from": "moves:hatchet_moves", "clip": "ax_frenzy" },
         "ax_throw": { "from": "moves:hatchet_moves", "clip": "ax_throw" },
-        "ax_leap":  { "from": "moves:hatchet_moves", "clip": "ax_leap" }
+        "ax_leap":  { "from": "moves:hatchet_moves", "clip": "ax_leap" },
+        "ax_cleave": { "from": "moves:hatchet_moves", "clip": "ax_cleave", "grip": { "R": 80, "L": 80 } }
       }
     },
     "headsman": {
@@ -164,8 +165,11 @@
         "hs_roar": { "from": "moves:headsman_moves", "clip": "hs_roar" },
         "hs_crit": { "from": "moves:headsman_moves", "clip": "hs_crit" },
         "hs_frenzy": { "from": "moves:headsman_moves", "clip": "hs_frenzy" },
-        "walk":   { "from": "meshy", "clip": "Slow_Orc_Walk", "loop": true, "arms": { "from": "moves:headsman_moves", "clip": "hs_hold" } },
-        "back":   { "from": "meshy", "clip": "Slow_Orc_Walk", "loop": true, "reverse": true, "arms": { "from": "moves:headsman_moves", "clip": "hs_hold" } }
+        "hs_start": { "from": "moves:headsman_moves", "clip": "hs_start" },
+        "hs_kick": { "from": "moves:headsman_moves", "clip": "hs_kick" },
+        "hs_rush": { "from": "moves:headsman_moves", "clip": "hs_rush" },
+        "walk":   { "from": "moves:headsman_moves", "clip": "hs_walk", "loop": true },
+        "back":   { "from": "moves:headsman_moves", "clip": "hs_walk", "loop": true, "reverse": true }
       }
     },
     "thicket": {

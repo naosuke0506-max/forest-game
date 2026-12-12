@@ -160,7 +160,7 @@ async function boot() {
     grassAt,
     openAt: (x, y, z) => land.cave.voidAt(x, y, z),   // 地面の下でも、洞窟の空いた所は見通せる（洞窟の中どうしは見える。岩はさえぎる）
   });
-  for (const t of trees?.trunks || []) sight.addCyl(t.x, t.z, t.r, terrain.heightAt(t.x, t.z) - 0.3, t.top);
+  for (const t of trees?.trunks || []) t.sight = sight.addCyl(t.x, t.z, t.r, terrain.heightAt(t.x, t.z) - 0.3, t.top);   // t.sight：切り倒した時に切り株の高さへ（game/wood.js）
   for (const b of props?.blockers || []) sight.addCyl(b.x, b.z, b.r, b.y0, b.y1);
   const village = createVillage(app, CONFIG, terrain, obstacles, zones, floors, sight, plan, land);
   // 洞窟（world/cave.js。配置は world/cave-plan.js）：北西の岩山（風穴）の口から、マップの地下へ広がる。
@@ -378,6 +378,7 @@ async function boot() {
       houses: village?.houses || [],   // 家の一覧（貫く矢・嵐の大矢で壁に穴を開ける。world/arrow-holes.js）
       villageMaterials: village?.materials || null,   // 村の質感（嵐の大矢の大きな穴を描かない。world/arrow-holes.js）
       doors: village?.doors || null,   // 家の扉（開け閉めできる。world/doors.js）
+      forest: trees || null,   // 切り倒せる木（world/trees.js の fellable・fell・shake。game/wood.js）
       church: village?.landmarks?.church || null,   // 教会の隠し扉の石板と梯子（world/church.js）
       plan,   // 村の配置（クリーチャーの出る所：畑・家・教会・広場。world/villages.js）
       creatures: CONFIG.creatures,

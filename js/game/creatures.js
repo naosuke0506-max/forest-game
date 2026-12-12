@@ -40,6 +40,7 @@ export function createCreature(id, type, slot = null) {
     master: null,            // 付いていく誦屍の番号（呼ばれた屍。2026-12-05）
     bornAt: 0,               // 呼ばれた時刻（多すぎると古いものから崩れる）
     under: false,            // 地中に潜っている（叢鬼。2026-12-06。頭だけが地面の上。game/combat.js の burrow）
+    engine: 0,               // エンジンが切れるまでの残りの秒（處刑人のチェーンソー。2026-12-12。game/combat.js の igniteSaw）
   };
   initStance(c);
   return c;
@@ -103,7 +104,7 @@ export function becomeCreature(f, type) {
     creature: type, backstab: !!T.backstab, mutated: true,
     weapon: null, primary: null, sidearm: null, shield: null, left: null, leftLabel: null,
     weight: T.weight, armor: T.armor, size: T.size, toughness: T.toughness || null,
-    energy: T.energy?.max ?? 0, lying: 0, tilling: false, ultLeft: 0, under: false, lift: 0, axeOut: null,
+    energy: T.energy?.max ?? 0, lying: 0, tilling: false, ultLeft: 0, under: false, lift: 0, axeOut: null, engine: 0,
   });
   f.stats.maxHp = hp; f.stats.hp = hp; f.stats.speed = T.speed;
   return f;

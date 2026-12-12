@@ -815,6 +815,60 @@ def slam_v_keys(shield):
             (0.80, prone, 'l')]
 
 
+def sit_v_keys(shield):
+    """處刑人の蹴り（ヤンキーキック）で尻もちをつく（2026-12-12。利用者の指示「右足でヤンキーキックをして尻もちを付かせます」）：
+    胸を蹴られて体がくの字に折れ、後ろへよろけて膝が抜け、尻から落ちて両手を後ろに着く。座ったまま頭を振り、
+    手を前に着いてしゃがみ、立ち上がる（起き上がりまで、この 1 本の動き）。体はゲームが後ろへ運ぶ（game/data.js の REACT.sit_v。
+    動きには体の運びを入れない）。尻が地面に着くのは 0.52 秒、立ち上がり始めるのは 1.15 秒（REACT.sit_v の lie）。
+    座った腰は立つ所の 0.30 m 後ろ（立ち上がると、ちょうど立つ所に来る）"""
+    S = ready(shield)
+    up_k, sit_k = (-0.12, 0, 1), (0, 1, 0.5)
+    shR, shL = S['R']['wrist'], S['L']['wrist']
+    sh_up = ((0, 1, 0.2), (0, 0.2, 1))   # 楯：地面に着く（面を上へ）
+    hb = -0.30
+    R, L = _arms_free(shield, shR, shL)
+    calm = _pose(S, S['hip'], S['hip_rot'], S['chest'], (0, 0), S['L_foot'], S['R_foot'], up_k, (0.12, 0, 1), R, L)
+    # 蹴られる：胸から体がくの字に折れ、腰が後ろへ押される。腕は腹の前へ縮まる
+    R, L = _arms_free(shield, (0.02, -0.50, 0.30), (-0.02, -0.52, 0.30) if not shield else (-0.10, -0.50, 0.40))
+    imp = _pose(S, (0.0, -0.10, -0.10), (0, 22, 0), (0, 24, 0), (0, 26), S['L_foot'], (0.17, -0.14, 22, 20, 0, 0),
+                (-0.12, 0.2, 1), (0.12, 0.2, 1), R, L, clav=(-8.0, -8.0))
+    # 後ろへ飛ばされる：上体が反り返り、右足を大きく後ろへ着く。腕は前へ投げ出される
+    R, L = _arms_free(shield, add(shR, (0.22, 0.38, 0.10)), add(shL, (-0.22, 0.38, 0.10)))
+    reel = _pose(S, (0.0, -0.20, -0.16), (0, -16, 4), (0, -20, 0), (0, -24), (-0.16, 0.10, 6, -10, 0.10, 0), (0.17, -0.42, 22, 30, 0, 0),
+                 up_k, (0.12, 0.2, 1), R, L, clav=(12.0, 12.0))
+    # 膝が抜けて、尻が落ちていく：手を後ろの地面へ伸ばす
+    R, L = _arms_free(shield, shR, shL, rw=(0.26, 0.04, hb - 0.40), lw=(-0.26, 0.04, hb - 0.40), mix_r=0.6, mix_l=0.6,
+                      rpole=(0.6, -0.3, -1), lpole=(-0.6, -0.3, -1), sh=sh_up, flat=True)
+    drop = _pose(S, (0.0, -0.52, hb + 0.02), (0, -18, 0), (0, -8, 0), (0, -14), (-0.14, 0.18, 0, -10, 0.06, 0), (0.16, 0.06, 8, 0, 0, 0),
+                 (-0.1, 0.8, 1), (0.1, 0.8, 1), R, L)
+    # 尻から落ちる：両手を後ろに着き、膝を立てる。一度はねる
+    R, L = _arms_free(shield, shR, shL, rw=(0.26, 0.04, hb - 0.34), lw=(-0.26, 0.04, hb - 0.34), mix_r=1.0, mix_l=1.0,
+                      rpole=(0.6, -0.3, -1), lpole=(-0.6, -0.3, -1), sh=sh_up, flat=True)
+    land = _pose(S, (0.0, -0.80, hb), (0, -26, 0), (0, -6, 0), (0, -12), (-0.14, 0.18, 0, -10, 0, 0), (0.15, 0.14, 8, -10, 0, 0),
+                 sit_k, sit_k, R, L)
+    bounce = P(land, hip=(0.0, -0.75, hb), hip_rot=(0, -32, 0), look=(0, -20))
+    # 座ったまま、頭を振る（ふらつく）
+    sit = P(land, hip_rot=(0, -14, 0), chest=(0, 4, 0), look=(-14, 8))
+    daze = P(land, hip_rot=(0, -10, 0), chest=(0, 6, 0), look=(14, 4))
+    # 立ち上がる支度：上体を起こし、手を地面から離す
+    R2, L2 = _arms_free(shield, shR, shL, rw=(0.26, 0.04, hb - 0.10), lw=(-0.26, 0.04, hb - 0.10), mix_r=0.5, mix_l=0.5,
+                        rpole=(0.6, -0.3, -1), lpole=(-0.6, -0.3, -1), sh=sh_up, flat=True)
+    lean = _pose(S, (0.0, -0.80, hb + 0.04), (0, 4, 0), (0, 18, 0), (0, 8), (-0.14, 0.12, 0, 0, 0, 0), (0.15, 0.10, 6, 0, 0, 0),
+                 (-0.1, 0.6, 1), (0.1, 0.6, 1), R2, L2)
+    # 手を前の地面に着いて、しゃがむ → 立つ（仰向けから起きる supine_up の後ろ半分と同じ）
+    R, L = _arms_free(shield, shR, shL, rw=(0.18, 0.04, 0.34), lw=(-0.18, 0.04, 0.34), mix_r=1.0, mix_l=1.0,
+                      rpole=(0.6, -0.3, -1), lpole=(-0.6, -0.3, -1), sh=((-0.3, 1, 0.2), (0, 0.2, 1)), flat=True)
+    squat = _pose(S, (0.0, -0.55, -0.10), (0, 38, 0), (0, 14, 0), (0, 15), (-0.14, 0.12, 0, 0, 0, 0), (0.15, 0.10, 6, 0, 0, 0),
+                  (-0.12, 0, 1), (0.12, 0, 1), R, L)
+    R, L = _arms_free(shield, shR, shL)
+    rise = _pose(S, (0.0, -0.25, -0.04), (6, 16, 0), (2, 4, 0), (0, 4), (-0.16, 0.10, 6, 0, 0, 0), (0.17, -0.06, 22, 0, 0, 0),
+                 (-0.12, 0, 1), (0.12, 0, 1), R, L)
+    end = _pose(S, S['hip'], S['hip_rot'], S['chest'], (0, 0), S['L_foot'], S['R_foot'], (-0.12, 0, 1), (0.12, 0, 1), R, L)
+    return [(0.0, calm, None), (0.06, imp, 'o'), (0.24, reel, 'io'), (0.42, drop, 'i'), (0.52, land, 'i'), (0.60, bounce, 'o'),
+            (0.72, land, 'io'), (0.92, sit, 'io'), (1.08, daze, 'io'), (1.20, lean, 'io'), (1.44, squat, 'io'), (1.72, rise, 'io'),
+            (2.00, end, 'o')]
+
+
 def hooked_v_keys(shield):
     """耕屍の拘束攻撃を受ける：左肩に鍬を打ち込まれて肩が落ち、前へ引き倒されて両膝をつく。うなだれたまま動けない
     （無防備。game/data.js の CREATURES.farmer の hook.helpless 秒）。その後、片膝立ちから立ち上がる。
@@ -920,8 +974,9 @@ def build(rig, has_shield, made_by_name, group=None):
                     ('supine_up', supine_up_keys(has_shield))):
         out.append(make_clip(rig, name, lambda t, k=k: sample(k, t), k[-1][0]))
     # 耕屍の技を受ける（2026-12-05）：二撃目で吹き飛ばされる（blown）・拘束攻撃で引き倒されて両膝をつく（hooked_v）・
-    # 強擊で地面に叩きつけられて突っ伏す（slam_v）
-    for name, k in (('blown', blown_keys(has_shield)), ('hooked_v', hooked_v_keys(has_shield)), ('slam_v', slam_v_keys(has_shield))):
+    # 強擊で地面に叩きつけられて突っ伏す（slam_v）・處刑人の蹴りで尻もちをつく（sit_v。2026-12-12）
+    for name, k in (('blown', blown_keys(has_shield)), ('hooked_v', hooked_v_keys(has_shield)), ('slam_v', slam_v_keys(has_shield)),
+                    ('sit_v', sit_v_keys(has_shield))):
         out.append(make_clip(rig, name, lambda t, k=k: sample(k, t), k[-1][0]))
     # 崩し（楯・武器を大きく弾かれる。2026-12-05）
     k, shift = guard_break_keys(has_shield)

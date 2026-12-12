@@ -92,6 +92,11 @@
    "duration": 1.5333,
    "loop": false,
    "speed": 0
+  },
+  "ax_cleave": {
+   "duration": 1.5333,
+   "loop": false,
+   "speed": 0
   }
  }
 }

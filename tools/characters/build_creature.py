@@ -107,7 +107,10 @@ T.animation_data_create()
 #   hand：握った手の中。+Z（ゲームでは +Y）＝柄から道具の頭への向き（親指の側）、+X＝打つ向き（手の指の向き）
 #   palm：手のひらの上。+Z＝手のひらの向き（本の上）、+X＝指の向き（本の背）
 #   ankle：足首の輪。+Z＝下（地面）、+X＝前
-def make_socket(sname, bone, kind):
+def make_socket(sname, bone, kind, along=0.75, palm_k=0.45):
+    """道具を付ける点。hand：手の中（z＝人差し指の側＝柄の頭の側、x＝指の向き）。along・palm_k：手首から指の付け根までの長さ hl に対して、
+    指の向きへ along、手のひらの側へ palm_k ずらした所（creatures.json の sockets に along・palm を書くと替えられる。2026-12-12：
+    斧屍は指が小さく、前の 0.75・0.45 では柄が指の輪の外＝手のひらから 2〜3 cm 浮いた所を通っていた）"""
     b = TB[bone]
     s = bone[0]
     if kind == 'ankle':
@@ -121,7 +124,7 @@ def make_socket(sname, bone, kind):
         palm = across.cross(d).normalized() * (1 if s == 'R' else -1)
         if kind == 'hand':
             z = across; x = (d - z * d.dot(z)).normalized()
-            origin = b.head_local + d * hl * 0.75 + palm * hl * 0.45
+            origin = b.head_local + d * hl * along + palm * hl * palm_k
         else:
             z = palm; x = (d - z * d.dot(z)).normalized()
             origin = b.head_local + d * hl * 0.6 + palm * hl * 0.25
@@ -148,7 +151,10 @@ def made_moves(module):
     for pb in T.pose.bones:
         pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = (1, 0, 0, 0); pb.location = (0, 0, 0)
     bpy.context.view_layer.update()
-    sr, sl = make_socket('ik_socket_R', 'R_Hand', 'hand'), make_socket('ik_socket_L', 'L_Hand', 'hand')
+    # 動きを作る時の手の点も、ゲームで道具を付ける点と同じ所にする（sockets の along・palm）
+    so = {sp['bone']: sp for sp in C.get('sockets', {}).values() if sp.get('kind') == 'hand'}
+    opt = lambda bone: dict(along=so.get(bone, {}).get('along', 0.75), palm_k=so.get(bone, {}).get('palm', 0.45))
+    sr, sl = make_socket('ik_socket_R', 'R_Hand', 'hand', **opt('R_Hand')), make_socket('ik_socket_L', 'L_Hand', 'hand', **opt('L_Hand'))
     body = max((o for o in bpy.data.objects if o.type == 'MESH' and o in body_objs), key=lambda o: len(o.data.vertices))
     zs = [(body.matrix_world @ v.co).z for v in body.data.vertices]
     K = (max(zs) - min(zs)) / 1.8          # 1.8 m の人として書く（ゲームでも身長 1.8 m に合わせて描く）
@@ -379,7 +385,7 @@ def tremble(L, secs):
 made, info = [], {}
 for gname, spec in C['clips'].items():
     frames, scale = sample(spec)
-    L = finish(frames, spec, C.get('grip', {}))
+    L = finish(frames, spec, spec.get('grip') or C.get('grip', {}))   # grip：その動きだけの指の握り（斧屍の叩斬は両手で握る。2026-12-12）
     if 'legs' in spec:
         # 脚だけ別の動きの姿にする（誦屍の讀經：脚を大きく開くと法衣の裾が伸びるので、脚は歩きの姿のまま）
         lf, _ = sample({'from': spec['from'], **spec['legs']})
@@ -393,9 +399,11 @@ for gname, spec in C['clips'].items():
         #   腕の動きの方が短ければ、繰り返して使う
         af, _ = sample(spec['arms'])
         AL = finish(af, spec['arms'], C.get('grip', {}))
+        #   root：差し替える所の根の骨（ふだんは腰の骨 Waist から上全部。斧屍の歩きは右腕 R_Clavicle から先だけ＝体の揺れは歩きのまま、
+        #   手斧を提げた腕だけ構えの姿にする。2026-12-12：Meshy の歩きの腕の振りで、手斧が上下左右にばたついていた）
         upper = []
         def _up(b): upper.append(b.name); [_up(c) for c in b.children]
-        _up(TB['Waist'])
+        _up(TB[spec['arms'].get('root', 'Waist')])
         for i, fr in enumerate(L):
             src = AL[i % len(AL)]
             for bn in upper:
@@ -467,7 +475,7 @@ for pb in T.pose.bones:
 bpy.context.view_layer.update()
 
 for sname, sp in C.get('sockets', {}).items():
-    make_socket(sname, sp['bone'], sp['kind'])
+    make_socket(sname, sp['bone'], sp['kind'], sp.get('along', 0.75), sp.get('palm', 0.45))
 
 # ---- 三角形を減らす・質感の画像を小さくする ----
 meshes = [o for o in bpy.data.objects if o.type == 'MESH']

@@ -362,13 +362,13 @@ export const LESSONS = {
   hatchet: {
     // 斧屍（2026-12-11。利用者の指示「斧屍も実装してください」。技は Claude の案）。手斧を投げた後は拾うまで素手。
     //   教練では氣力が 5 倍の速さで溜まり、右の楯の案山子は疲れている（スタミナが少なく、手斧の連擊でも数回で崩れる）
-    name: '斧屍', creature: 'hatchet', desc: '斧屍を操作する。手斧の素早い連擊・投斧（投げた手斧は拾うまで素手）・跳斬・致命攻撃を覚える（斧屍は走れない）',
+    name: '斧屍', creature: 'hatchet', desc: '斧屍を操作する。手斧の素早い連擊・投斧（投げた手斧は拾うまで素手）・叩斬（木の物を一撃で壊す）・致命攻撃を覚える（斧屍は走れない）',
     bots: [{ char: 'sword', role: 'dummy' }, { char: 'blunt', role: 'dummy' }, { char: 'polearm', role: 'dummy' }, { char: 'shield', role: 'guard' }],
     setup({ me, bots }) {
       me.energyFast = 0.2;
       place(bots[0], me, 2.2, 0);      // すぐ前
       place(bots[1], me, 10.0, -35);   // 左の遠く（投斧の的）
-      place(bots[2], me, 4.2, 40);     // 右の先（跳斬の的）
+      place(bots[2], me, 4.2, 40);     // 右の先（叩斬の的）
       place(bots[3], me, 3.0, 100);    // 右（疲れた楯の案山子）
       bots[3].stats.maxStamina = bots[3].stamina = 24;
     },
@@ -377,30 +377,31 @@ export const LESSONS = {
       { text: '前の案山子に、攻擊ボタンを短く押して一撃目、続けてもう一度押して二撃目（PC は J）。斜めに叩き下ろし、横に払う', done: (S) => S.axeCombos >= 1 },
       { text: '左の遠くの案山子を向いて、攻擊ボタンを長押し（PC は J を長押し）。手斧を投げる（見ている上下の向きで、遠くへも山なりに届く）', done: (S) => S.axeHits >= 1 },
       { text: '投げた後は素手になる（攻擊ボタンが「素手」）。手斧が落ちた所まで歩いて拾う（拾わなくても 20 秒で手元に戻る）', done: (S) => S.axePicks >= 1 },
-      { text: '画面の下の氣力が満ちたら、右の先の案山子を向いて跳斬ボタン（PC は G）。跳んで叩き下ろし、地面に叩きつける', done: (S) => S.cleaves >= 1 },
+      { text: '画面の下の氣力が満ちたら、右の先の案山子へ寄って叩斬ボタン（PC は G）。両手で右から全身で薙ぎ払う（扉・タンス・ベッド・木は一撃で壊れる）', done: (S) => S.cleaves >= 1 },
       { text: '右の楯を構えた案山子に攻擊ボタンで攻め続け、楯を崩す（この案山子は疲れていて、すぐ崩れる）', done: (S) => S.guardBreaks >= 1 },
       { text: '無防備な間に、正面から攻擊ボタン（「致命」に変わる）で、頭上へ振りかぶって叩き込む', done: (S) => S.fatals >= 1 },
     ],
   },
   headsman: {
     // 處刑人（2026-12-11。利用者の指示「チェーンソー男も実装してください」。技は Claude の案）。チェーンソーは当てている間ずっと削る。
+    //   2026-12-12（利用者の指示）：點火（エンジンをかける）・蹴擊（尻もち）・轟回（振り回しながら突進）に替えた。咆哮・突進は無くした。
     //   教練では氣力が 5 倍の速さで溜まり、右の楯の案山子は疲れている（スタミナが少なく、削り続けるとすぐ崩れる）
-    name: '處刑人', creature: 'headsman', desc: '處刑人を操作する。チェーンソーで削り続ける連擊・突進・咆哮・轟回・致命攻撃を覚える（處刑人は走れない）',
+    name: '處刑人', creature: 'headsman', desc: '處刑人を操作する。エンジンをかける點火・削り続ける連擊・尻もちをつかせる蹴擊・突っ込む轟回・致命攻撃を覚える（處刑人は走れない）',
     bots: [{ char: 'sword', role: 'dummy' }, { char: 'blunt', role: 'dummy' }, { char: 'polearm', role: 'dummy' }, { char: 'shield', role: 'guard' }],
     setup({ me, bots }) {
       me.energyFast = 0.2;
       place(bots[0], me, 2.4, 0);      // すぐ前
-      place(bots[1], me, 5.4, -40);    // 左の先（突進の的）
-      place(bots[2], me, 2.2, 150);    // 右の後ろ（轟回で当たる）
+      place(bots[1], me, 5.4, -40);    // 左の先（轟回の的）
+      place(bots[2], me, 2.0, 35);     // 右の前（蹴擊の的）
       place(bots[3], me, 2.6, 70);     // 右（疲れた楯の案山子）
       bots[3].stats.maxStamina = bots[3].stamina = 30;
     },
     steps: [
       { text: '移動スティック（PC は W A S D）で 3 m 歩く（處刑人は走れない。エンジンの音が遠くまで聞こえる）', done: (S) => S.moved >= 3 },
-      { text: '前の案山子に、攻擊ボタンを短く押して一撃目、続けてもう一度押して二撃目（PC は J）。横に薙ぎ、頭の上から振り下ろして押し付ける（当てている間ずっと削る）', done: (S) => S.sawCombos >= 1 },
-      { text: '左の先の案山子を向いて、攻擊ボタンを長押し（PC は J を長押し）。チェーンソーを突き出したまま突進する', done: (S) => S.charges >= 1 },
-      { text: '氣力が満ちたら咆哮ボタン（PC は B）。エンジンを吹かして、まわりの英雄をすくませる', done: (S) => S.roars >= 1 },
-      { text: '氣力が 2 つ満ちたら、案山子のそばで轟回ボタン（PC は G）。チェーンソーを外へ突き出して 2 回まわる', done: (S) => S.spins >= 1 },
+      { text: '點火ボタン（PC は B。氣力 1 つ）で紐を引いて、エンジンをかける（20 秒で勝手に切れる。切れている間のチェーンソーは削らず、弱く当たるだけ）', done: (S) => S.ignites >= 1 },
+      { text: '前の案山子に、攻擊ボタンを短く押して一撃目、続けてもう一度押して二撃目（PC は J）。踏み込んで横に薙ぎ、低くかがむまで刻み下ろす（当てている間ずっと削る。エンジンが切れたら、もう一度點火）', done: (S) => S.sawCombos >= 1 },
+      { text: '右の前の案山子を向いて、攻擊ボタンを長押し（PC は J を長押し）。右足で胸を蹴り、尻もちをつかせる', done: (S) => S.kicks >= 1 },
+      { text: '氣力が 2 つ満ちたら、左の先の案山子を向いて轟回ボタン（PC は G）。ひるまず、チェーンソーを振り回しながら突っ込む', done: (S) => S.spins >= 1 },
       { text: '右の楯を構えた案山子にチェーンソーを当て続け、楯を崩す（この案山子は疲れていて、すぐ崩れる）', done: (S) => S.guardBreaks >= 1 },
       { text: '無防備な間に、正面から攻擊ボタン（「致命」に変わる）で、蹴り倒して振り下ろす', done: (S) => S.fatals >= 1 },
     ],
@@ -493,8 +494,8 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
     leaps: 0, spins: 0, rides: 0,   // 鎖童の教練：擲球が当たった・連擊の 4 段目が当たった・騎頸で肩に乗った（引き倒しは耕屍と同じ数え方）
     burrows: 0, crawled: 0, emerges: 0, vines: 0, lashes: 0, hugs: 0,   // 叢鬼の教練：潜った・地中で這った m・飛び出した・ツルの二撃目・強擊・抱擁が当たった
     stomps: 0, tackles: 0, rolls: 0, crushes: 0, leapHits: 0,   // 籠屍の教練：踏みつけ・体当たり（倒れる籠）・轢いた・押し潰した・跳躍の着地が当たった
-    axeCombos: 0, axeHits: 0, axePicks: 0, cleaves: 0,   // 斧屍の教練：二撃目が当たった・投げた手斧が当たった・拾った・跳斬が当たった
-    sawCombos: 0, charges: 0, roars: 0, spins: 0 };      // 處刑人の教練：二撃目・突進・咆哮・轟回が当たった
+    axeCombos: 0, axeHits: 0, axePicks: 0, cleaves: 0,   // 斧屍の教練：二撃目が当たった・投げた手斧が当たった・拾った・叩斬が当たった
+    sawCombos: 0, kicks: 0, ignites: 0, spins: 0 };      // 處刑人の教練：二撃目・蹴擊（尻もち）・點火・轟回
   const ultHit = new Set();
   let lastX = me.x, lastZ = me.z, lastYaw = me.yaw;
   combat.on('hit', ({ attacker, target, amount, guarded, kind }) => {
@@ -549,11 +550,11 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
   combat.on('hit', ({ attacker, target }) => {   // 處刑人（2026-12-11）：当たった技で数える
     if (attacker !== me || target === me || me.creature !== 'headsman' || me.action?.kind !== 'claw') return;
     const k = me.action.key;
-    if (k === 'c2') S.sawCombos++;
-    else if (k === 'heavy') S.charges++;
+    if (k === 'c2' && (me.engine > 0)) S.sawCombos++;   // 二撃目はエンジンをかけて削った時だけ
     else if (k === 'spin') S.spins++;
   });
-  combat.on('sawRoar', ({ fighter, targets }) => { if (fighter === me && targets.length) S.roars++; });
+  combat.on('engineOn', ({ fighter }) => { if (fighter === me) S.ignites++; });   // 處刑人の點火（2026-12-12）
+  combat.on('sitDown', ({ by }) => { if (by === me) S.kicks++; });               // 蹴擊で尻もちをつかせた
   combat.on('clawMove', ({ fighter, key }) => { if (fighter === me && me.creature === 'cage' && key === 'heavy2') S.rolls++; });
   combat.on('hugPrick', ({ fighter, n }) => { if (fighter === me && me.creature === 'cage' && n >= 2) S.crushes++; });
   combat.on('summoned', ({ by }) => { if (by === me) S.summons++; });            // 屍を呼んだ

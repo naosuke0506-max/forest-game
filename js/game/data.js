@@ -292,6 +292,10 @@ export const REACT = {
   hooked_v: { stun: 2.9, push: 0, time: 0.4, slide: true },
   // slam_v 強擊で地面に叩きつけられて突っ伏す（2026-12-05。利用者の指示「叩きつけ状態」）：0.32 秒で地面に着き、lie 秒でうつ伏せから起き上がる
   slam_v:   { stun: 1.05, push: 0, time: 0.52, lie: 1.0, slide: true },
+  // sit_v 處刑人の蹴擊で尻もちをつく（2026-12-12。利用者の指示「右足でヤンキーキックをして尻もちを付かせます」）：後ろへ押される分（m）は
+  //   技の sit が決める（push は使わない）。time 秒で下がりきり（尻が着くのは 0.52 秒）、lie 秒まで座ったまま（その間はひるみ直さない）、
+  //   そこから動きの中で立ち上がる（stun 秒で動ける。動きは 2.0 秒）
+  sit_v:    { stun: 1.9, push: 0, time: 0.75, lie: 1.15, slide: true },
 };
 
 /**
@@ -358,6 +362,22 @@ export const CRITICAL = {
  *   time 秒の間、無防備になる（致命攻撃を受ける）。動きは guard_break（楯を持つ英雄。tools/characters/body_moves.py）
  */
 export const GUARD_BREAK = { time: 2.0 };
+
+/**
+ * 木の物を壊す（2026-12-12。利用者の指示「ドア、タンス、ベットは壊せるクリーチャーにしか壊せません。木は英雄でも頑張れば壊せます」。
+ *   利用者が選んだ「大きい魔物も」＝斧屍の叩斬・處刑人の回っているチェーンソー・耕屍の強擊・籠屍の体当たり）。計算は game/wood.js、見た目は render/wood-fx.js。
+ *   hp：壊れるまでの強さ。扉・タンス・ベッドは、技の breaks（data.js の CREATURES の moves）か、回っているチェーンソーの一削り（傷 × saw）でだけ減る。
+ *   木は、近接の一撃の傷（英雄の武器の強さ）でも減る（片手劍で 11 回ほど・戰鎚で 7 回ほど）。倒れた木は切り株を残す（当たり判定は切り株に残る）。
+ *   eject：壊されたタンス・ベッドに隠れていた人が放り出され、尻もちをついて無防備でいる秒。
+ *   壊れた扉・家具は試合が終わるまで戻らない。木の楯（SHIELDS の wood）は breaks の技を受けると崩れる（今は木の楯が無いので、仕組みだけ）。
+ *   fall・lie・sink：木が倒れきる秒・倒れたまま寝ている秒・地面へ沈んで消える秒（見た目だけ。倒れた木には当たらない）
+ */
+export const WOOD = {
+  hp: { door: 60, wardrobe: 100, bed: 100, tree: 250 },
+  saw: 5,
+  eject: 1.6,
+  fall: 1.8, lie: 3.5, sink: 1.6,
+};
 
 /**
  * 鎧の強さ（ひるむか。2026-12-05。利用者の指示）
@@ -834,7 +854,7 @@ export const CREATURES = {
     energy: { max: 1, refill: 20 },             // エネルギー：max 本まで。1 本溜まるのに refill 秒
     // 操作する時（教練。③ で 1 號藥）：体力・体力の板と攻擊ボタンの絵（ui/icons.js）・大廳の教練で出す説明と技
     play: { hp: 150, icon: 'hoe', ult: 'hook', desc: '畑を耕していた村人の成れの果て。遅く、走れないが、鍬は重く当たり、出血させる。氣力が満ちると拘束攻撃',
-      moves: [['連擊', '短く押す：踏み込んで振り下ろす → 踏み込んで薙ぎ払う（当たると吹き飛ばす）'], ['強擊', '長く押す：溜めながら一歩ずつ踏み込み、重い鎧の相手でも地面に叩きつけて突っ伏させる'],
+      moves: [['連擊', '短く押す：踏み込んで振り下ろす → 踏み込んで薙ぎ払う（当たると吹き飛ばす）'], ['強擊', '長く押す：溜めながら一歩ずつ踏み込み、重い鎧の相手でも地面に叩きつけて突っ伏させる（扉・タンス・ベッドは一撃で壊れる）'],
         ['拘束', '氣力を使う：鍬を構えて前へ傾き、だんだん速く駆けて跳びかかり、肩へ打ち下ろして引き倒す（無防備に）'], ['致命', '無防備な相手へ、正面から：肩へ鍬を打ち込み、地面へ引き倒して引き抜く']] },
     // 技（tools/characters/farmer_moves.py。前の強攻撃 fm_heavy_meshy は Meshy の動き）。windup：当たる時刻（動きの中の秒）・time：動きの長さ。
     //   bleed：出血の溜まり（ELEMENTS.bleed）。c1 の chain：まともに当たると、この秒の間ひるむ（二撃目がつながる）・link：二撃目へ移れる時刻。
@@ -850,7 +870,8 @@ export const CREATURES = {
       c2:    { clip: 'fm_c2', windup: 0.48, time: 1.27, reach: 2.3, arc: 150, damage: 18, power: 'h', bleed: 22, blow: 3.0, steps: [[0.16, 0.42, 0.5]] },
       // 2026-12-06（利用者の指示）：強攻撃は「溜めている間はゆっくりと一歩ずつ踏み込む」（steps の 2 歩。当たりは 1.55 秒）・
       //   拘束は「武器をゆっくりと上に構え、やや前傾姿勢になりながら、加速して、降りかかる」（lungeEase 'in'＝だんだん速く。当たりは 1.40 秒）
-      heavy: { clip: 'fm_heavy', windup: 1.55, time: 2.4, reach: 2.4, arc: 50, damage: 30, power: 'h', bleed: 34, impact: 60, slam: true, guardPierce: 0.2, drain: 45,
+      //   breaks（2026-12-12）：木の物を壊す力（WOOD。扉・タンス・ベッドは一撃。木は 3 回ほど）
+      heavy: { clip: 'fm_heavy', windup: 1.55, time: 2.4, reach: 2.4, arc: 50, damage: 30, power: 'h', bleed: 34, impact: 60, slam: true, guardPierce: 0.2, drain: 45, breaks: 100,
         steps: [[0.40, 0.80, 0.35], [0.95, 1.35, 0.35]] },
       hook:  { clip: 'fm_hook', windup: 1.40, time: 2.3, reach: 1.9, arc: 80, damage: 10, power: 'h', bleed: 30, lunge: 4.0, lungeAt: [0.62, 1.40], lungeEase: 'in',
         grab: true, pull: 1.5, helpless: 2.2, energy: 1 },
@@ -945,36 +966,39 @@ export const CREATURES = {
   //   耕屍より体力が少なく少し速い。手斧で素早く 2 回叩く（一撃目は短くひるませ、二撃目につながる）。正面から致命攻撃。背刺を取れる。
   //   動きは tools/characters/hatchet_moves.py（ax_c1・ax_c2・ax_crit・待機 ax_idle）。
   //   2026-12-11（利用者の指示「斧屍も実装してください」＝操作できる魔物に。技は Claude の案＝前の案の「8〜15 m から斧を投げる。投げた後は、
-  //   拾いに行くまで素手（隙になる）」を入れた）：投斧（長押し。heavy）・跳斬（必殺ボタン・氣力 1。leap）。投げた後は拾うまで素手（axe の fist）
+  //   拾いに行くまで素手（隙になる）」を入れた）：投斧（長押し。heavy）・叩斬（必殺ボタン・氣力 1。2026-12-12 に跳斬から替えた）。投げた後は拾うまで素手（axe の fist）
   hatchet: { name: '斧屍', era: '現代', kind: 'dead', backstab: true, hp: 55, armor: 1.0, weight: 'medium', size: 1.0, speed: 0.5, run: 1.0, sight: 30, hear: 1.1, home: 8, give: 8,
     // tools の thrown：投げている間（f.axeOut）は手に持たない（投げた手斧は render/projectiles.js が描く）
     look: { model: 'hatchet', tools: [{ id: 'hand_axe', socket: 'socket_R', rot: [90, 0, 0], thrown: true }], frenzy: 'ax_frenzy',
       eyes: [[0.0391, 0.1002, 0.0230], [-0.0117, 0.1002, -0.0278]] },
     moves: {
-      c1: { clip: 'ax_c1', windup: 0.28, time: 0.77, link: 0.34, next: 'c2', reach: 1.9, arc: 70, damage: 9, power: 'l', bleed: 14, chain: 0.55 },
-      c2: { clip: 'ax_c2', windup: 0.26, time: 0.80, reach: 2.0, arc: 120, damage: 11, power: 'l', bleed: 18 },
+      // 一撃目は一歩踏み込む（2026-12-12。利用者の指示「斜め上から斜め下に向かって振り下ろす。（一歩前進）」。steps は tools/characters/hatchet_moves.py の C1_STEPS と同じ）
+      c1: { clip: 'ax_c1', windup: 0.28, time: 0.77, link: 0.34, next: 'c2', reach: 1.9, arc: 70, damage: 9, power: 'l', bleed: 14, chain: 0.55, steps: [[0.04, 0.26, 0.4]] },
+      // 二撃目は低い構えからのかち上げ（2026-12-12。利用者の指示。前は横の払いだったので広かった arc 120 を、前だけの 70 にした）
+      c2: { clip: 'ax_c2', windup: 0.26, time: 0.80, reach: 2.0, arc: 70, damage: 11, power: 'l', bleed: 18 },
       // 投斧（2026-12-11。長押し）：右肩の後ろへ大きく振りかぶり、windup 秒に手斧を前へ投げる（下の axe。矢と同じく飛び、楯で止まる）。手斧が無いと出せない
       heavy: { clip: 'ax_throw', windup: 0.50, time: 1.0, throw: true, power: 'h', quiet: true },
-      // 跳斬（2026-12-11。必殺ボタン・氣力 1）：かがんで溜め、hop の間に跳んで lunge m 進み、着地と同時に頭上から叩き下ろす。
-      //   当たると地面に叩きつけて突っ伏させる（slam。重い鎧でもひるむ impact）。手斧が無いと出せない
-      cleave: { clip: 'ax_leap', windup: 0.80, time: 1.55, reach: 1.9, arc: 90, damage: 20, power: 'h', bleed: 30, impact: 60, slam: true, energy: 1, needAxe: true,
-        lunge: 4.0, lungeAt: [0.30, 0.78], lungeEase: 'lin', hop: [0.30, 0.78, 0.9], pull: 1.3 },
+      // 叩斬（2026-12-12。必殺ボタン・氣力 1。利用者の指示「木で作られたもの、ドアやタンス、ベット、木の盾とか、木そのものとか。それらに特効を持つ攻撃で、
+      //   一撃で破壊します。両手で構え、右側からフルスイングで薙ぎ払います。全身を使います」。前の跳斬は利用者の了承で無くした＝動き ax_leap は模型に残している）：
+      //   両手で手斧を右肩の後ろへ引いて溜め、右から左へ胸の高さを広く薙ぐ。breaks：木の物（扉・タンス・ベッド・木・木の楯）を一撃で壊す（WOOD）。
+      //   人には重い一撃（重い鎧でもひるむ impact）。手斧が無いと出せない
+      cleave: { clip: 'ax_cleave', windup: 0.80, time: 1.55, reach: 2.1, arc: 150, damage: 18, power: 'h', bleed: 26, impact: 60, energy: 1, needAxe: true, breaks: 999 },
     },
     crit: { clip: 'ax_crit', victim: 'crit_v', gap: 1.15, hit: 0.86, vhit: 0.0, time: 1.8, base: 16, end: { r: 0, f: 0, yaw: 0 } },
     // 投げた手斧（2026-12-11。game/combat.js の throwAxe）：speed m/秒で、見ている上下の向き＋up 度へ投げる（AI は相手へ届く向き）。回りながら飛ぶ。
     //   当たると damage（重い一撃）と出血 bleed。楯・防禦で止まる（矢と同じ）。当たった後は相手の足もとへ落ち、外れたら地面・木・壁に刺さる。
     //   投げた後は素手：連擊の傷が fist 倍・出血なし・届く所が fistReach m 短い。落ちた手斧の pick m 以内へ行くと拾う。back 秒拾わなければ、腰の予備を出す
     axe: { speed: 17, up: 6, damage: 16, bleed: 22, pick: 1.3, back: 20, fist: 0.5, fistReach: 0.3 },
-    energy: { max: 1, refill: 16 },   // 氣力：1 本（操作する時の跳斬。AI も氣力が満ちると跳ぶ）
+    energy: { max: 1, refill: 16 },   // 氣力：1 本（操作する時の叩斬。AI も氣力が満ちると薙ぎ払う）
     // 操作する時（教練）：体力・攻擊ボタンの絵（ui/icons.js）・大廳の教練で出す説明と技
-    play: { hp: 130, icon: 'axe', ult: 'cleave', desc: '手斧を持った村人の成れの果て。素早く 2 回叩き、遠くの相手へ手斧を投げる。投げた手斧は拾うまで素手になる。氣力が満ちると跳んで叩き下ろす',
-      moves: [['連擊', '短く押す：右肩の上から叩き下ろす → 横に払う（一撃目がまともに当たると、二撃目につながる）'],
+    play: { hp: 130, icon: 'axe', ult: 'cleave', desc: '手斧を持った村人の成れの果て。素早く 2 回叩き、遠くの相手へ手斧を投げる。投げた手斧は拾うまで素手になる。氣力が満ちると、木の物を一撃で壊す叩斬',
+      moves: [['連擊', '短く押す：一歩踏み込んで斜めに叩き下ろす → 低く構えてかち上げる（一撃目がまともに当たると、二撃目につながる）'],
         ['投斧', '長く押す：大きく振りかぶって手斧を投げる（楯で止まる）。投げた後は拾うまで素手（傷が半分・出血しない）。落ちた手斧のそばへ行くと拾う'],
-        ['跳斬', '必殺ボタン・氣力 1 つ：かがんで跳び、着地と同時に頭上から叩き下ろす（当たると突っ伏す）'],
+        ['叩斬', '必殺ボタン・氣力 1 つ：両手で構え、右から全身で薙ぎ払う。扉・タンス・ベッド・木・木の楯を一撃で壊す（タンス・ベッドに隠れた人は放り出される）'],
         ['致命', '無防備な相手へ、正面から：頭上へ振りかぶって叩き込む']] },
     // 考え（AI の斧屍。Claude の案）：throwFrom＝この間合いで見えていれば、throwOdds の割合で手斧を投げる（投げた後は拾いに行く）・
-    //   cleaveFrom＝氣力があり、この間合いで前にいれば跳斬
-    ai: { cool: 0.8, throwFrom: [6, 14], throwOdds: 0.5, cleaveFrom: [3.0, 4.6] },
+    //   cleaveFrom＝氣力があり、この間合いで前にいれば叩斬（2026-12-12 に跳斬から替えたので、近い間合い）
+    ai: { cool: 0.8, throwFrom: [6, 14], throwOdds: 0.5, cleaveFrom: [0.8, 2.0] },
     attack: { reach: 1.9, arc: 70, windup: 0.28, recovery: 0.49, damage: 9, power: 'l', cool: 0.8, clip: 'ax_c1' } },
   // 處刑人（しょけいにん。2026-12-11。利用者の案「タフで強靭な、屈強な処刑人。チェーンソーかノコギリを持ち、頭は隠れている」・
   //   利用者の指示「チェーンソー男も実装してください」）。技・数・出る所は Claude の案（docs/DESIGN.md「處刑人」。プルリクエストで聞く）：
@@ -982,38 +1006,48 @@ export const CREATURES = {
   //   その間 grind の秒ごとに damage の傷。楯で受けると 1 回ごとに drain だけスタミナが減る＝楯が崩れやすい）。エンジンの音が遠くまで聞こえる
   //   （engine：audio/sfx.js の engine。idle・rev＝回る音の高さ Hz・far＝聞こえる距離 m）。正面から致命攻撃（蹴り倒して振り下ろす）。背刺を取れる。
   //   血は出さない（出血を溜めない。当たる所は火花＝render/ult-hero-fx.js と音だけ）。
-//   動きは tools/characters/headsman_moves.py（hs_c1・hs_c2・hs_charge・hs_spin・hs_roar・hs_crit・hs_frenzy・待機 hs_idle）
+//   2026-12-12（利用者の指示）：エンジンをかけるボタン（操ボタン・氣力 1）を足し、エンジンは time 秒で勝手に切れる。切れている間のチェーンソーは
+//   削らず、弱い一撃 off だけ（利用者が選んだ「弱い一撃だけ」）。強擊は右足の蹴り（尻もちをつかせる）・轟回は振り回しながらの突進に替え、咆哮と突進は無くした
+//   （利用者が選んだ「操ボタン・咆哮は無くす」）。
+//   動きは tools/characters/headsman_moves.py（hs_c1・hs_c2・hs_start・hs_kick・hs_rush・hs_crit・hs_frenzy・待機 hs_idle・歩き hs_walk。
+//   前の hs_charge・hs_spin・hs_roar は使わずに残している）
   headsman: { name: '處刑人', era: '現代', kind: 'dead', backstab: true, toughness: 'heavy', hp: 240, armor: 0.8, weight: 'heavy', size: 1.12,
     speed: 0.42, run: 1.0, sight: 32, hear: 1.0, home: 10, give: 40,
     look: { model: 'headsman', tools: [{ id: 'chainsaw', socket: 'socket_R', rot: [90, 0, 0] }], frenzy: 'hs_frenzy',
       fp: { up: 0.12 },   // 一人称の目（2026-12-12）：猫背で頭が低く、ふつうの高さでは目が構えた前腕の間に入って画面が埋まった。16 cm 上げる（目の高さ 1.66 m・チェーンソーと手が下に見える）
       eyes: [[0.0169, 0.0477, 0.0101], [-0.0139, 0.0477, -0.0139]] },
-    engine: { idle: 46, rev: 150, far: 55 },
+    // engine：エンジン（2026-12-12）。time＝かけてから勝手に切れるまでの秒・off＝切れている間のチェーンソーの一撃（削らない。傷と、楯で受けた時のスタミナ）
+    engine: { idle: 46, rev: 150, far: 55, time: 20, off: { damage: 8, drain: 6 } },
     moves: {
       // 連擊：右から左へ横に薙ぐ（まわりの広い範囲）→ 頭の上から振り下ろして押し付ける（前の狭い範囲・長く削る）
-      c1: { clip: 'hs_c1', windup: 0.42, time: 1.15, link: 0.74, next: 'c2', reach: 2.4, arc: 150, damage: 5, power: 'l', drain: 3, grind: [0.42, 0.68, 0.085] },
-      c2: { clip: 'hs_c2', windup: 0.55, time: 1.35, reach: 2.5, arc: 50, damage: 6, power: 'l', drain: 4, grind: [0.55, 0.85, 0.075] },
-      // 突進（長押し）：腰を落として溜め、チェーンソーを突き出したまま lunge m 突っ込む（前の相手の手前 pull m で止まる）。最後の一削りで吹き飛ばす（blow）
-      heavy: { clip: 'hs_charge', windup: 0.45, time: 1.6, reach: 2.2, arc: 60, damage: 5, power: 'l', drain: 3, grind: [0.45, 1.0, 0.09], blow: 2.4,
-        lunge: 3.4, lungeAt: [0.28, 0.95], lungeEase: 'lin', pull: 1.5 },
-      // 轟回（必殺ボタン・氣力 2）：チェーンソーを外へ突き出して 2 回まわる（まわり全部）
-      spin: { clip: 'hs_spin', windup: 0.45, time: 2.0, reach: 2.6, arc: 360, damage: 5, power: 'l', drain: 3, grind: [0.45, 1.55, 0.1], energy: 2 },
-      // 咆哮（操ボタン・氣力 1）：頭の上でエンジンを吹かし、windup 秒に radius m のまわりの英雄をすくませる（stun 秒動けない・スタミナを drain 減らす。
-      //   水の衣・岩の鎧・重の間は、すくまない）
-      roar: { clip: 'hs_roar', windup: 0.60, time: 1.8, roar: { radius: 8, stun: 1.2, drain: 35 }, energy: 1, quiet: true },
+      // 2026-12-12（利用者の指示）：一撃目は一歩踏み込む（steps は tools/characters/headsman_moves.py の C1_STEPS と同じ）。
+      //   二撃目は胸の高さから低くかがむまで刻み下ろす（前は真上から振り下ろしていた）。削る間が長くなった分、一削りの傷を 6→5
+      c1: { clip: 'hs_c1', windup: 0.42, time: 1.15, link: 0.74, next: 'c2', reach: 2.4, arc: 150, damage: 5, power: 'l', drain: 3, grind: [0.42, 0.68, 0.085], steps: [[0.18, 0.42, 0.45]] },
+      c2: { clip: 'hs_c2', windup: 0.55, time: 1.4, reach: 2.5, arc: 50, damage: 5, power: 'l', drain: 4, grind: [0.55, 0.95, 0.075] },
+      // 蹴擊（長押し。2026-12-12。利用者の指示「右足でヤンキーキックをして尻もちを付かせます」）：右足の裏で胸を蹴り、後ろへ sit m 押して尻もちをつかせる
+      //   （英雄は sit_v の動き＝座って立ち上がるまで。クリーチャーは強くよろめく）。楯で受けると尻もちはつかず、スタミナが drain 減る
+      heavy: { clip: 'hs_kick', windup: 0.34, time: 1.0, reach: 1.7, arc: 60, damage: 6, power: 'h', drain: 25, sit: 1.1 },
+      // 轟回（必殺ボタン・氣力 2。2026-12-12 に作り直した。利用者の指示「スーパーアーマーとなり、乱暴にチェーンソーを振り回しながら突進します」）：
+      //   lungeAt の間に前へ lunge m 同じ速さで進みながら、右へ左へ 6 回振り回して削り続ける。前に人がいれば halt m の所で止まって削る（押し込まない）。
+      //   その間はスーパーアーマー（armor）。エンジンが切れていても、この技の間だけは回る（revs）
+      spin: { clip: 'hs_rush', windup: 0.40, time: 2.4, reach: 2.5, arc: 140, damage: 5, power: 'l', drain: 3, grind: [0.40, 2.0, 0.1], energy: 2,
+        lunge: 5.0, lungeAt: [0.40, 2.0], lungeEase: 'lin', aim: false, halt: 1.3, armor: 'super', revs: true },
+      // 點火（操ボタン・氣力 1。2026-12-12。利用者の指示「エンジンをかけるボタンを用意してください。エンジンをかけるのにエネルギーを1必要とします」）：
+      //   紐を引いてエンジンをかける。windup 秒にかかり、engine.time 秒で勝手に切れる（かかっている間に押すと、残りが engine.time 秒に戻る）
+      engine: { clip: 'hs_start', windup: 0.45, time: 1.1, ignite: true, energy: 1, quiet: true },
     },
     crit: { clip: 'hs_crit', victim: 'crit_v', gap: 1.1, hit: 1.45, vhit: 1.10, time: 2.4, base: 22, end: { r: 0, f: 0, yaw: 0 } },
-    energy: { max: 2, refill: 18 },   // 氣力：2 本（咆哮に 1・轟回に 2）
-    play: { hp: 260, icon: 'saw', ult: 'spin', ctrl: 'roar',
-      desc: '頭巾で顔を隠した、屈強な處刑人。チェーンソーを当てている間ずっと削る。ひるまず、遅いが重い。エンジンの音が遠くまで響く',
-      moves: [['連擊', '短く押す：右から左へ横に薙ぐ → 頭の上から振り下ろして押し付ける（当てている間ずっと削る。楯で受けると相手のスタミナが大きく減る）'],
-        ['突進', '長く押す：チェーンソーを突き出したまま突っ込む（最後に吹き飛ばす）'],
-        ['咆哮', '操ボタン・氣力 1 つ：エンジンを吹かして、まわりの英雄をすくませる'],
-        ['轟回', '必殺ボタン・氣力 2 つ：チェーンソーを外へ突き出して 2 回まわる（まわり全部）'],
+    energy: { max: 2, refill: 18 },   // 氣力：2 本（點火に 1・轟回に 2）
+    play: { hp: 260, icon: 'saw', ult: 'spin', ctrl: 'engine',
+      desc: '頭巾で顔を隠した、屈強な處刑人。エンジンをかけたチェーンソーは、当てている間ずっと削る。ひるまず、遅いが重い。エンジンの音が遠くまで響く',
+      moves: [['點火', '操ボタン・氣力 1 つ：紐を引いてエンジンをかける（20 秒で勝手に切れる。切れている間のチェーンソーは削らず、弱く当たるだけ）'],
+        ['連擊', '短く押す：一歩踏み込んで右から左へ横に薙ぐ → 胸の高さから低くかがむまで刻み下ろす（エンジンがかかっていれば、当てている間ずっと削る。扉・タンス・ベッド・木も削って壊す）'],
+        ['蹴擊', '長く押す：右足で胸を蹴り、尻もちをつかせる（楯で受けると、スタミナが大きく減る）'],
+        ['轟回', '必殺ボタン・氣力 2 つ：ひるまず、チェーンソーを振り回しながら突っ込む（エンジンが切れていても回る）'],
         ['致命', '無防備な相手へ、正面から：胸を蹴って倒し、振り下ろす']] },
-    // 考え（AI の處刑人。Claude の案）：leapFrom＝この間合いで前にいれば突進・spinFrom＝氣力が 2 本あり、この近さに相手がいれば轟回・
-    //   roarFrom＝氣力が満ちるたびに roarOdds の割合で、この近さの相手へ咆哮
-    ai: { cool: 1.5, heavyOdds: 0, guardOdds: 0, leapFrom: [3.4, 5.6], crouch: 0, spinFrom: 2.2, roarFrom: 7, roarOdds: 0.4 },
+    // 考え（AI の處刑人。Claude の案。2026-12-12 に作り直した）：igniteFrom＝獲物を見つけて、この近さならエンジンをかける・
+    //   spinFrom＝エンジンがかかっていて氣力が 2 本あり、この間合いで前にいれば轟回・kickOdds／guardKick＝蹴りの届く所で蹴る割合（楯を構えていない／いる）
+    ai: { cool: 1.5, heavyOdds: 0, guardOdds: 0, igniteFrom: 14, spinFrom: [1.6, 4.5], kickOdds: 0.25, guardKick: 0.7 },
     attack: { reach: 2.4, arc: 150, windup: 0.42, recovery: 0.73, damage: 5, power: 'l', cool: 1.5, clip: 'hs_c1' } },
   // 叢鬼（そうき。2026-12-06。利用者の指示「草人間」。名前は Claude の案のまま。籠屍と一緒に、名前を替えるかをプルリクエストで聞く）：
   //   全身が草に覆われた人の形。利用者の指示「大体地中に潜伏しており、姿を現しているのは頭部のみ。敵が近くを通ったら、地上に飛び出ます（その瞬間 50% カット）」。
@@ -1067,7 +1101,7 @@ export const CREATURES = {
     energy: { max: 2, refill: 16 },   // 氣力：2 本まで（利用者の指示）。1 本溜まるのに refill 秒
     play: { hp: 240, icon: 'cage', ult: 'leap', ctrl: 'crush', desc: '亡者の詰まった大きな鳥籠が、人の脚 8 本で歩く。遅いが重く、ふつうの攻撃ではひるまない。体当たりで転び、籠を転がして轢く。致命の一撃は効かない',
       moves: [['連擊', '短く押す：手足で薙ぎ払う → 手足で叩きつける → 籠を揺らしながら手足をまばらに叩きつける'],
-        ['強擊', '長く押す：深く溜め、籠ごと傾いて体当たり（そのまま転び、倒れる籠にも傷）。転んだ間にもう一度押すと、籠を回して轢き、立ち上がる'],
+        ['強擊', '長く押す：深く溜め、籠ごと傾いて体当たり（そのまま転び、倒れる籠にも傷。扉・タンス・ベッドは壊れる）。転んだ間にもう一度押すと、籠を回して轢き、立ち上がる'],
         ['押潰', '操ボタン・氣力 1 本：手足で相手を捕まえ、籠で 2 度押し潰す（楯では防げない。回避で避けられる）'],
         ['跳躍', '必殺ボタン・氣力 2 本：低く溜めて高く跳び、相手の上へ落ちる。直撃は突っ伏し、まわりは吹き飛ぶ（楯では防げない）']] },
     // 技。pose：見た目の姿（render/cage-view.js）。c3 の strikes：まばらな踏みつけ（[秒, 右 m, 前 m, 半径 m, 傷, 強さ]。chain でひるむ）。
@@ -1081,7 +1115,7 @@ export const CREATURES = {
       c2:     { pose: 'smash', windup: 0.62, time: 1.3, link: 0.8, next: 'c3', reach: 2.5, arc: 100, damage: 15, power: 'h', chain: 0.9 },
       c3:     { pose: 'rattle', windup: 0.42, time: 1.85, range: 2.6,
         strikes: [[0.42, 0.7, 1.7, 0.8, 5, 'l'], [0.62, -0.8, 2.0, 0.8, 5, 'l'], [0.82, 0.3, 2.4, 0.8, 5, 'l'], [1.02, -0.4, 1.5, 0.8, 5, 'l'], [1.24, 0.9, 2.2, 0.8, 9, 'h']], chain: 0.45 },
-      heavy:  { pose: 'tackle', windup: 1.12, time: 2.35, link: 1.62, next: 'heavy2', after: 'rise', reach: 1.9, arc: 110, damage: 20, power: 'h', impact: 60, blow: 2.6,
+      heavy:  { pose: 'tackle', windup: 1.12, time: 2.35, link: 1.62, next: 'heavy2', after: 'rise', reach: 1.9, arc: 110, damage: 20, power: 'h', impact: 60, blow: 2.6, breaks: 100,
         lunge: 2.6, lungeAt: [0.86, 1.14], pull: 1.0, fall: { at: 1.5, fwd: 1.9, r: 1.3, damage: 14 } },
       heavy2: { pose: 'roll', windup: 0.2, time: 2.6, range: 5.5, aim: false, lunge: 5.3, lungeAt: [0.2, 1.45], lungeEase: 'lin', roll: { from: 0.2, to: 1.45, r: 1.1, damage: 16 } },
       rise:   { pose: 'rise', windup: 0, time: 1.25, quiet: true },

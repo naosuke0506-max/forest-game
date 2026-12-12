@@ -397,6 +397,9 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
   // 處刑人のチェーンソー（2026-12-11）：削るたびに、当たった所から火花（血は出さない）。楯の上は多く、明るく
   combat.on('hit', ({ attacker: a, target: t, guarded, kind }) => {
     if (a?.creature !== 'headsman' || kind !== 'melee' || !t) return;
+    // 2026-12-12：火花はチェーンソーが回っていて削った時だけ（蹴擊・エンジンの切れた一撃は出さない）
+    const A = a.action, saw = (a.engine > 0 || (A?.kind === 'claw' && A.move?.revs)) && (A?.kind === 'critical' || (A?.kind === 'claw' && A.move?.grind));
+    if (!saw) return;
     const dx = a.x - t.x, dz = a.z - t.z, L = Math.hypot(dx, dz) || 1;
     const x = t.x + (dx / L) * 0.45, z = t.z + (dz / L) * 0.45, y = yOf(t) + (t.lift || 0) + 1.05;
     for (let n = guarded ? 8 : 4; n > 0; n--) burstSpark(x, y, z, rnd() < 0.5 ? [1, 0.75, 0.3] : [1, 0.95, 0.7], guarded ? 6 : 4);

@@ -9,6 +9,8 @@ import { TIMES } from './world/time-of-day.js';
 import { createFighter, createMatch, randomLoadout } from './game/match.js';
 import { createBot } from './game/bot.js';
 import { createCombat } from './game/combat.js';
+import { createWood } from './game/wood.js';
+import { createWoodFx } from './render/wood-fx.js';
 import { createRandom } from './core/random.js';
 import { createFighterView } from './render/fighter-view.js';
 import { loadCharacterModel, createCharacterView } from './render/character-view.js';
@@ -87,7 +89,7 @@ export function planRoster(myChar, count = 3, exclude = []) {
  *   net：マルチ（2026-12-03。net/）。{ role: 'host', transport } ＝親（試合を計算する。roster の peer のある人は、ほかの人の iPad が動かす）・
  *        { role: 'guest', transport, start } ＝子（試合の計算はせず、親から届く様子を写す。start：親が決めた顔ぶれと出る場所）
  */
-export async function startPracticeMatch({ app, config, terrain, obstacles, player, myChar, loadout = null, timeOfDay = null, zones = null, buildings = [], trees = [], groundAt = null, insideHouse = null, hides = [], covers = [], furniture = null, sight = null, debug = false, phaseDuration = null, houses = [], tutorial = null, doors = null, church = null, roster = null, staged = false, trunks = [], villageMaterials = null, net = null, plan = null, creatures: creaturesOn = true }) {
+export async function startPracticeMatch({ app, config, terrain, obstacles, player, myChar, loadout = null, timeOfDay = null, zones = null, buildings = [], trees = [], groundAt = null, insideHouse = null, hides = [], covers = [], furniture = null, sight = null, debug = false, phaseDuration = null, houses = [], tutorial = null, doors = null, church = null, roster = null, staged = false, trunks = [], villageMaterials = null, forest = null, net = null, plan = null, creatures: creaturesOn = true }) {
   const rng = createRandom(config.seed + 9000);
 
   // マルチ（2026-12-03）：親（host）は試合を計算し、ほかの人の体を、その人の iPad から届く操作で動かす。子（guest）は計算せず、親の様子を写す
@@ -168,7 +170,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     if (insideHouse && insideHouse(x, z)) return null;
     const gx = Math.floor(x / 4), gz = Math.floor(z / 4);
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-      for (const t of trunkGrid.get(`${gx + i},${gz + j}`) || []) if (Math.hypot(t.x - x, t.z - z) < t.r + 0.8) return { kind: 'tree', x: t.x, z: t.z, top: t.top };
+      for (const t of trunkGrid.get(`${gx + i},${gz + j}`) || []) if (!t.off && Math.hypot(t.x - x, t.z - z) < t.r + 0.8) return { kind: 'tree', x: t.x, z: t.z, top: t.top };   // off：切り倒された木
     }
     if (zones && zones.weights(x, z).prairie > 0.35) return { kind: 'grass', x: Math.round(x / 1.2) * 1.2, z: Math.round(z / 1.2) * 1.2 };
     return null;
@@ -184,7 +186,25 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     if (y == null && groundAt && Math.abs(groundAt(x, z) - h) > 0.5) return false;   // 橋・床の上
     return true;
   };
-  const combat = createCombat({ match, heightAt: terrain.heightAt, obstacles, groundAt, hiding, cover, senses, flammable, sight, soilAt });
+  // 木の物を壊す（2026-12-12。game/wood.js）：扉・タンス・ベッド・木。壊れた形にする見た目は、扉・家具・木の部品と render/wood-fx.js（破片・家具を描かない）
+  const wood = createWood({
+    doors: doors?.doors || [], spots: hides, trees: forest?.fellable || [],
+    hooks: {
+      door: (d) => doors?.smash(d),
+      spot: (s) => furniture?.smash?.(s),
+      tree: (t, e) => forest?.fell(t, e.dx ?? 0, e.dz ?? 1),
+    },
+  });
+  const woodFx = createWoodFx(app, { materials: villageMaterials, groundAt: (x, z, y) => (groundAt ? groundAt(x, z, y ?? null) : terrain.heightAt(x, z)) });
+  const combat = createCombat({ match, heightAt: terrain.heightAt, obstacles, groundAt, hiding, cover, senses, flammable, sight, soilAt, wood });
+  // 親は combat の中で壊れた形にしてから知らせる（ここでは見た目だけ）。子は届いた知らせで壊れた形にする
+  combat.on('woodBreak', (e) => { const it = wood.mark(e.kind, e.id, e); if (it) woodFx.burst(it, e); });
+  combat.on('woodHit', (e) => {
+    const it = wood.byKind[e.kind]?.[e.id];
+    if (!it) return;
+    woodFx.chip(it, e);
+    if (e.kind === 'tree') forest?.shake(it.ref, e.dx ?? 0, e.dz ?? 1);
+  });
   // 教練では、決まった所に置き（自分の近く・家の中・壁の前など）、動きの決まった相手にする（game/tutorial.js）
   const lessonCtx = () => ({
     me, bots: fighters.filter((f) => !f.isPlayer), hides, hiding, coverSegs: covers, houses, isFree: (x, z, r) => obstacles.isFree(x, z, r, true),
@@ -306,8 +326,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     summon: ['#8a7a5a', '#4a3e26', '#1a140a', '#d8c08a'], bind: ['#7d8794', '#3c434c', '#111519', '#cfdbe8'],
     hug: ['#5f9a3a', '#2f5a1a', '#0e1e06', '#a8e070'], burrow: ['#7a6a48', '#3e3220', '#140f08', '#b8d08a'],
     crush: ['#8a6a4a', '#4a3420', '#1a0f06', '#e0b080'], leap: ['#a0582a', '#5a2a10', '#200a02', '#ff9a50'],   // 籠屍（2026-12-07）：押潰＝錆びた鉄・跳躍＝熱い錆
-    cleave: ['#9a3a2a', '#561a10', '#1e0604', '#ff7a5a'],    // 斧屍（2026-12-11）：跳斬＝血の色の錆
-    spin: ['#b08a2a', '#6a4a10', '#241604', '#ffd060'], roar: ['#8a8a7a', '#4a4a3e', '#16160f', '#e8e8c8'] };   // 處刑人（2026-12-11）：轟回＝黄色い機械・咆哮＝排気の煙
+    cleave: ['#9a3a2a', '#561a10', '#1e0604', '#ff7a5a'],    // 斧屍（2026-12-11）：叩斬（2026-12-12 に跳斬から替えた）＝血の色の錆
+    spin: ['#b08a2a', '#6a4a10', '#241604', '#ffd060'], engine: ['#c06a2a', '#6a3410', '#221004', '#ffb070'] };   // 處刑人（2026-12-11）：轟回＝黄色い機械・點火＝燃える燃料（2026-12-12）
   const paintBeast = (btn, key) => {
     const c = BEAST_COLORS[key] || BEAST_COLORS.hook;
     btn.classList.add('beast');
@@ -331,12 +351,14 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       return;
     }
     const M = beast.moves[key], need = M.energy || 1, e = me.energy || 0, ready = e >= need - 1e-6;
-    const on = me.action?.kind === 'claw' && me.action.key === key;
-    setCd(btn, ready ? 0 : 1 - e / need);
-    const k = `${ready}|${on}`;
+    // 處刑人の點火（2026-12-12）：エンジンがかかっている間は光り、切れるまでの秒を出す（影は残りが減るほど広がる）
+    const run = M.ignite && me.engine > 0, left = run ? Math.ceil(me.engine) : '';
+    const on = (me.action?.kind === 'claw' && me.action.key === key) || run;
+    setCd(btn, run ? 1 - me.engine / (beast.engine?.time || 20) : ready ? 0 : 1 - e / need);
+    const k = `${ready}|${on}|${left}`;
     if (k === beastShown.get(btn)) return;
     beastShown.set(btn, k);
-    setBtn(btn, ICONS[key] || ICONS.skill, L[key] || key);
+    setBtn(btn, ICONS[key] || ICONS.skill, L[key] || key, left);
     btn.classList.toggle('ready', ready && !on);
     btn.classList.toggle('spent', !ready && !on);
     btn.classList.toggle('on', on);
@@ -1112,6 +1134,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     /** 狂信の目と闇の気（確かめ用。render/zeal-fx.js） */
     zealFx,
     vineFx,
+    /** 木の物を壊す（確かめ用。game/wood.js・render/wood-fx.js） */
+    wood,
+    woodFx,
     /** クリーチャーの出し入れ（確かめ用。誦屍の召喚。game/creatures.js） */
     get creatureDirector() { return creatureDirector; },
     me,
@@ -1410,6 +1435,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       if (!frozenTime) sfx.update(dt, match.bodies);   // 時間が止まっている間は、見聞きも息遣いも止まる（クリーチャーの足音・鎖・讀經も）
       viewModel.paused = frozenTime;
       furniture?.update(dt, fighters, frozenTime);   // タンスの扉・ベッドの掛け布（隠れる・探す動きに合わせて）
+      if (!frozenTime) woodFx.update(dt);   // 木の物の破片（game/wood.js）
       // 回避・致命攻撃の寄り・押されて下がる（重い被弾・よろめき）は試合の計算が体を動かすので、その位置をプレイヤーの操作へ戻す
       const pushed = me.react && me.react.push > 0 && me.react.t <= me.react.time;
       const lunging = me.action?.kind === 'attack' && ((me.action.tech?.dash && me.action.t <= DASH.lungeTime + 0.05) || me.action.tech?.slide);   // 疾驅攻撃の踏み込み・奧義の滑り

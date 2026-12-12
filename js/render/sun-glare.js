@@ -68,6 +68,7 @@ export function createSkyOcclusion({ canopies = [], trunks = [], fence = null, h
       // 木の幹（円柱）：横から見た距離が幹の太さより近く、その高さが幹の中なら見えない
       const ha = Math.hypot(dx, dz) || 1e-6;
       for (const k of trunks) {
+        if (k.off) continue;   // 切り倒された木（game/wood.js）
         const px = k.x - ox, pz = k.z - oz;
         const t = (px * dx + pz * dz) / (ha * ha);        // 横から見て、線が幹に一番近づく所
         if (t <= 0 || t > 60) continue;
@@ -82,6 +83,7 @@ export function createSkyOcclusion({ canopies = [], trunks = [], fence = null, h
     const ox = from.x, oy = from.y, oz = from.z, dx = dir.x, dy = dir.y, dz = dir.z;
     let v = 1;
     for (const c of canopies) {
+      if (c.off) continue;
       const px = c.x - ox, py = c.y - oy, pz = c.z - oz;
       const t = px * dx + py * dy + pz * dz;            // 線の上で、球の中心に一番近い所
       if (t <= 0 || t > 60) continue;

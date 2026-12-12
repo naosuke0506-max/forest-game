@@ -32,7 +32,7 @@ export class Furniture {
     Object.assign(this, { B, F, y0, yaw, reg, range, routes, rooms, deco, life, items: reg.items || null });
   }
   /** 視線をさえぎる箱（家の中の座標。bot の目。game/sight.js） */
-  block(x, y, z, w, d, h, rot) { this.reg.block?.(x, y, z, w, d, h, rot); }
+  block(x, y, z, w, d, h, rot) { const o = this.reg.block?.(x, y, z, w, d, h, rot) || null; if (o && this.grab) this.grab.push(o); return o; }
   bx(surf, x, y, z, w, d, h, rot, opt = {}) {
     const p = this.F.at(x, 0, z);
     box(this.B, surf, p[0], this.y0 + y, p[2], w, d, h, this.yaw + rot, opt);
@@ -51,7 +51,19 @@ export class Furniture {
   world(x, y, z) { const p = this.F.at(x, 0, z); return [p[0], this.y0 + y, p[2]]; }
   solid(x, z, r, floorY) {
     const p = this.F.at(x, 0, z);
-    this.reg.solid(p[0], p[2], r, { y0: this.y0 + floorY - 0.6, y1: this.y0 + floorY + 0.7 });
+    const o = this.reg.solid(p[0], p[2], r, { y0: this.y0 + floorY - 0.6, y1: this.y0 + floorY + 0.7 }) || null;
+    if (o && this.grab) this.grab.push(o);   // 壊せる家具（タンス・ベッド）の当たり判定を集める（game/wood.js が壊れた時に外す）
+    return o;
+  }
+  /**
+   * 壊せる家具（2026-12-12。game/wood.js）の箱を隠れ場所に書く：家の中の座標の真ん中 (x, z)・幅 w（横）・奥行き d・高さ h・向き rot。
+   * 集めた当たり判定と視線の箱（grab）を parts に入れる
+   */
+  breakable(spot, x, z, y, w, d, h, rot) {
+    const p = this.F.at(x, 0, z);
+    spot.box = { x: p[0], z: p[2], y: this.y0 + y, w, d, h, yaw: this.yaw + rot };
+    spot.parts = this.grab || [];
+    this.grab = null;
   }
   /** Poly Haven の模型を置く（家の中の座標と向き） */
   prop(id, x, y, z, rot, opt) {
@@ -88,6 +100,7 @@ export class Furniture {
   /** ベッド：長さ 2m・幅 1m。頭は rot の向きの後ろ。下に 0.3m の隙間（潜って隠れる）。低い木の台・厚いマットレス・布の頭板 */
   bed(x, z, y, rot, rnd) {
     const L = 2.0, Wd = 1.0;
+    this.grab = [];
     const P = (dx, dz) => this.local(x, z, dx, dz, rot);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const [px, pz] = P(sx * (Wd / 2 - 0.07), sz * (L / 2 - 0.07)); this.bx('steel', px, y, pz, 0.05, 0.05, 0.31, rot, { shade: BLACK }); }   // 細い鉄の脚
     { const [px, pz] = P(0, 0); this.bx('cloth', px, y + 0.3, pz, Wd + 0.04, L, 0.1, rot, { shade: OAK, bottom: true }); this.block(px, y + 0.3, pz, Wd, L, 0.33, rot); }   // 台（と布団の分の高さ）
@@ -106,11 +119,13 @@ export class Furniture {
     const spot = (() => { const [px, pz] = P(0, 0.1); return this.hide('bed', px, pz, y, rot + side * 90, { eyeAhead: 0.4, eyeH: 0.2, outAhead: 1.05 }); })();
     // 掛け布団の、部屋の側に垂れた所（掛け布）：縁から下へ垂れ、探すときに持ち上げられる（動く部品。蝶番は掛け布団の縁）
     { const [px, pz] = P(side * (Wd / 2 + 0.015), 0.3); spot.flap = { ...this.hinge(px, y + 0.62, pz, rot, side > 0 ? 0 : 180), tone }; }
+    this.breakable(spot, x, z, y, Wd + 0.14, L + 0.04, 1.24, rot);   // 頭板（高さ 1.22）まで
     return { side };
   }
   /** タンス：幅 1.05・奥行き 0.55・高さ 1.95。扉は rot の向きの前（中に入って隠れる）。明るい木の平らな板の今ふうのタンス */
   wardrobe(x, z, y, rot) {
     const P = (dx, dz) => this.local(x, z, dx, dz, rot);
+    this.grab = [];
     // 本体は前の面が無い箱（扉を開けると中が見える）。中は明るい灰の板で、奥の壁・底・天井・横の壁を内側に張る
     { const [px, pz] = P(0, 0); this.bx('cloth', px, y, pz, 1.05, 0.55, 1.95, rot, { shade: CABINET, skip: 'front' }); this.block(px, y, pz, 1.05, 0.58, 2.03, rot); }
     { const [px, pz] = P(0, -0.25); this.bx('cloth', px, y + 0.05, pz, 0.97, 0.02, 1.85, rot, { shade: [0.55, 0.54, 0.52] }); }    // 奥の壁
@@ -122,6 +137,7 @@ export class Furniture {
     // 扉 2 枚（取っ手付き。動く部品）：蝶番は外の縁。右・左は、タンスに向いて立った人から見て（右の扉は +x の側）。
     // 左の扉は、右の扉の形を 180 度回して使う
     spot.doors = [1, -1].map((s) => { const [px, pz] = P(s * 0.495, 0.285); return this.hinge(px, y + 0.12, pz, rot, s > 0 ? 0 : 180); });
+    this.breakable(spot, x, z, y, 1.09, 0.62, 2.04, rot);   // 扉の厚さ（前へ 0.3）まで
   }
   /**
    * 食卓（1.4 × 0.8。明るい木の天板と黒い鉄の脚）と白い椅子 2 つ。人が消えた直後：皿と食べかけの物・杯・水差し。椅子が 1 つ引かれている

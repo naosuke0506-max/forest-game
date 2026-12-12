@@ -334,6 +334,12 @@ class Rig:
                         Wh, wrist = self.grip_solve('L', hh, hp, q_r @ Vector((0, 0, 1)), spec.get('roll', 0.0), V(*spec['pole']), W, H, self.sL2)
                     else:
                         wrist = hp + (hh - hp).normalized() * (0.055 * self.K)
+                    if 'gmix' in spec:
+                        # 柄を握る・離す途中（2026-12-12。斧屍の叩斬）：片手の構えの手首（free＝肩から・腕の長さの割合）と、握った手首の間を
+                        # gmix（0＝離した手・1＝握った手）で混ぜる。手の向きは前腕の所で混ぜる（side_targets の s + 'g'）
+                        g = min(1.0, max(0.0, spec['gmix']))
+                        wrist = (hh + V(*spec['free']) * AR).lerp(wrist, g)
+                        side_targets[s + 'g'] = g
                 else:
                     wrist = hh + V(*spec['wrist']) * AR
                 # 手首が胴に埋もれないように（前腕の太さだけ離す）。両手持ちの左手は、押し出した右手の持ち手の点に添う
@@ -356,6 +362,8 @@ class Rig:
                 Wr = v.rotation_difference(wrist - hh) @ Wr
                 if Whr is None:
                     Whr = Wr
+                elif side_targets.get(s + 'g', 1.0) < 1.0:
+                    Whr = Wr.slerp(Whr, side_targets[s + 'g'])
                 axis_rest = (h[f'{s}_Hand'] - h[n]).normalized()
                 rel = Wr.inverted() @ Whr
                 side_targets[s] = (elbow, wrist, Whr, twist_angle(rel, axis_rest), Wr)
