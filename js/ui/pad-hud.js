@@ -17,6 +17,7 @@ const ITEMS = [
   { id: 'btn-left', act: 'cast', when: (el) => el.classList.contains('miracle') },
   { id: 'btn-swap', act: 'swap', when: (el) => !el.closest('[hidden]') && el.textContent.trim() !== '' },
   { id: 'btn-sprint', act: 'dodge', hold: true },
+  { id: 'train-btn', key: 'クリエイト' },   // 訓練場の道具の板（2026-12-12。割り当ては替えない）
 ];
 
 export function createPadHud() {
@@ -34,8 +35,8 @@ export function createPadHud() {
   // ボタンの印：設定で割り当てを替えたら書き直す
   const drawKeys = () => {
     for (const r of rows) {
-      r.key.className = `pc-key ${actionClass(r.it.act)}`;
-      r.key.innerHTML = `${actionLabel(r.it.act)}${r.it.hold ? '<small>長</small>' : ''}`;
+      r.key.className = `pc-key ${r.it.key ? '' : actionClass(r.it.act)}`;
+      r.key.innerHTML = `${r.it.key ?? actionLabel(r.it.act)}${r.it.hold ? '<small>長</small>' : ''}`;
     }
   };
   drawKeys();

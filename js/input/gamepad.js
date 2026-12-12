@@ -26,12 +26,13 @@ import { BTN as B, ACTIONS, padMap, onPadMap, keyParts, padCapture } from './pad
 const COUNT = 16;
 
 // 選ぶ画面（上にあるものから）。ここに無い時に試合の画面（#hud）が出ていれば、試合の操作
-const LAYERS = ['namer', 'settings', 'reward', 'result', 'matching', 'intro', 'coffin', 'title', 'codex', 'lobby'];   // codex：圖鑑の本（大廳の上に画面一面。2026-12-12）   // namer：名乘（設定の上にも出る）
+const LAYERS = ['namer', 'settings', 'reward', 'train', 'result', 'matching', 'intro', 'coffin', 'title', 'codex', 'lobby'];   // codex：圖鑑の本（大廳の上に画面一面。2026-12-12）   // namer：名乘（設定の上にも出る）
 // 開いた時に光らせる部品（無ければ、十字キーを押すまで光らせない）
 const PREFER = {
   namer: ['#namer-ok'],
   settings: ['.set-tab[aria-pressed="true"]', '#settings-close'],
   reward: ['.reward-card:not([disabled])'],
+  train: ['.tr-opt[aria-pressed="true"]', '.tr-opt'],   // 訓練場の道具の板（2026-12-12）
   result: ['#again'],
   coffin: ['#coffin-open'],
   matching: ['#matching-go'],   // マルチの親の「出陣」（2026-12-03）
@@ -40,7 +41,7 @@ const PREFER = {
   lobby: ['.sel', '[aria-pressed="true"]', '.menu [data-go]', '.start'],
 };
 // × で戻る
-const BACK = { namer: '#namer-cancel', settings: '#settings-close', matching: '#matching-back', intro: '#intro-skip', codex: '#codex-back', lobby: '#lobby-back' };
+const BACK = { namer: '#namer-cancel', settings: '#settings-close', train: '#train-close', matching: '#matching-back', intro: '#intro-skip', codex: '#codex-back', lobby: '#lobby-back' };
 
 /** 見えていて押せるか */
 function usable(el) {
@@ -275,6 +276,7 @@ export function createGamepadInput(cb) {
         if (down(i)) { const b = layer.querySelector(sel); if (usable(b)) b.click(); }
       }
       if (down(B.options)) toggleSettings();
+      if (down(B.create) && layer.id === 'train') document.getElementById('train-close')?.click();   // クリエイト：訓練場の道具の板を閉じる
     } else if (mode === 'play') {
       state.moveX = lx; state.moveY = -ly;
       // 見回す：小さく倒すとゆっくり（細かく狙える）
@@ -308,6 +310,8 @@ export function createGamepadInput(cb) {
       for (const k in held) held[k] = false;
       for (const [id, i] of plan.solo) fire(id, eDown(i), eUp(i), eff[i]);
       for (const [id] of plan.chords) fire(id, chordEdge.get(id) === 'down', chordEdge.get(id) === 'up', !!chordOn.get(id));
+      // クリエイト：訓練場の道具の板を開く（2026-12-12。「具」はコントローラーの間は隠しているので、隠した場面の中に無いかで見る）
+      if (down(B.create)) { const t = document.getElementById('train-btn'); if (t && !t.closest('[hidden]')) t.click(); }
       // オプション：押して離す＝設定、長押し＝視點（一人稱・三人稱）
       if (down(B.options)) optAt = now;
       if (cur[B.options] && optAt != null && now - optAt >= PAD.optHold * 1000) { optAt = null; document.getElementById('view-btn')?.click(); }

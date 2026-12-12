@@ -72,6 +72,13 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   // 当たる相手：英雄とクリーチャーを合わせた並び（match.bodies。2026-12-04 からクリーチャーも入る。順位などは match.fighters＝英雄だけ）
   const fighters = match.bodies || match.fighters;
   let clock = 0;   // 試合の時計（秒）。技の長押し・つながる時間を数える
+  // クリーチャー同士は争わない（当たらない）。ただし訓練場（2026-12-12。match.training）では、魔物を操作している自分と相手の魔物は当たる
+  //   （自分が呼んだ屍は仲間のまま）
+  const kin = (f, t) => {
+    if (!(f?.creature && t?.creature)) return false;
+    if (!match.training || !(f.isPlayer || t.isPlayer)) return true;
+    return t.master === f.id || f.master === t.id;
+  };
 
   const SA = STAMINA_USE.attack;   // 攻撃のスタミナの倍率（2026-12-05 から軽く。data.js の STAMINA_USE）
   function spendStamina(f, n) {
@@ -168,6 +175,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     emit('hit', { attacker, target, amount, guarded, kind, power });
     lastHit = { amount, guarded, steady };
     if (target.stats.hp <= 0) {
+      // 倒れない人（教練の自分・訓練場の自分と相手）：体力を戻して「やられた」だけ知らせる（傷はもう hit で知らせた＝counted）
+      if (target.deathless) { target.stats.hp = target.stats.maxHp; emit('spared', { attacker, target, how: kind, amount: 0, counted: true }); return; }
       if (revive(target, attacker)) return;
       target.stats.hp = 0;
       target.action = null;
@@ -598,9 +607,10 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     if (!target.alive || match.state !== 'running') return;
     // 教練の自分（deathless）：倒れない。体力を戻し、「やられた」ことだけ知らせる（教練でやり直せるように）
     if (target.deathless) {
+      const amount = target.stats.hp;   // 倒れるはずだった一撃の傷（訓練場の連鎖が数える）
       target.stats.hp = target.stats.maxHp;
       target.hitFlash = 0.25;
-      emit('spared', { attacker, target, how });
+      emit('spared', { attacker, target, how, amount });
       return;
     }
     if (target.invuln > 0 && !(target.action?.kind === 'critted' && target.action.by === attacker)) return;   // 致命攻撃の間の無敵は、入れている本人の一撃だけ通る
@@ -647,6 +657,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     t.stats.hp -= n;
     if (t.stats.hp > 0) return;
     const by = byWho !== undefined ? byWho : t.burn?.by || null;
+    if (t.deathless) { t.stats.hp = t.stats.maxHp; emit('spared', { attacker: by, target: t, how: 'burn', amount: 0, counted: true }); return; }
     if (t.blaze) endBlaze(t, 'gone');
     if (revive(t, by, 'burn')) return;
     t.stats.hp = 0;
@@ -905,7 +916,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
 
   // 致命攻撃と背刺（game/critical.js。2026-12-05。暗殺の代わり）：攻擊ボタンで、無防備な相手・背中を見せた相手へ
   const critical = createCritical({
-    fighters, yOf, move: (f, dx, dz) => shove(f, dx, dz), wound: criticalWound, sight, emit,
+    fighters, yOf, move: (f, dx, dz) => shove(f, dx, dz), wound: criticalWound, sight, emit, kin,
     ready(f) {
       if (f.hidden) hiding?.exit(f);
       if (f.cover) cover?.exit(f);
@@ -1296,7 +1307,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     else if (L && M.aim !== false) {   // aim false：相手の手前で止まらず、いつも lunge m（籠屍の轢く。2026-12-07）
       let best = null, bd = L + (M.reach ?? 1);   // 籠屍の跳躍・轢くは reach が無い
       for (const t of fighters) {
-        if (t === f || !t.alive || t.hidden || t.creature) continue;
+        if (t === f || !t.alive || t.hidden || kin(f, t) || (t.creature && !f.creature)) continue;
         const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
         if (d < bd && angleTo(f.yaw, dx, dz) <= 35 && Math.abs(yOf(t) - yOf(f)) < 1.6) { bd = d; best = t; }
       }
@@ -1508,7 +1519,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   function inCircle(f, x, z, r, dy = 1.8) {
     const fy = yOf(f), out = [];
     for (const t of fighters) {
-      if (t === f || !t.alive || t.hidden || t.creature) continue;
+      if (t === f || !t.alive || t.hidden || kin(f, t) || (t.creature && !f.creature)) continue;
       if (Math.hypot(t.x - x, t.z - z) > r + hitRadius(t) || Math.abs(yOf(t) - fy) > dy) continue;
       out.push(t);
     }
@@ -1688,7 +1699,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (d > w.r + hitRadius(t)) continue;
       if (w.half < 180 && d > 0.6 && angleTo(w.yaw, dx, dz) > w.half) continue;
       if (Math.abs(yOf(t) - w.y) > 2) continue;
-      if (t.creature) {
+      if (t.creature && (kin(owner, t) || t.master === owner.id)) {
         // 付いてくる屍（主がこの誦屍）：その屍からも衝撃波が出る（1 回の呪詛で 1 体 1 度）。ほかのクリーチャーには効かない（クリーチャー同士は争わない）
         if (t.master === owner.id && C?.chain && !w.cast.chained.has(t)) {
           w.cast.chained.add(t);
@@ -1720,7 +1731,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     let hits = 0;
     for (const t of fighters) {
       if (t === f || !t.alive || t.hidden) continue;
-      if (f.creature && t.creature) continue;   // クリーチャー同士は当たらない（鎖童の重りを振り回しても、仲間には当たらない）
+      if (kin(f, t)) continue;   // クリーチャー同士は当たらない（鎖童の重りを振り回しても、仲間には当たらない）
       const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
       if (d > w.reach + hitRadius(t)) continue;
       if (Math.abs(yOf(t) - fy) > 1.6) continue;
@@ -1904,7 +1915,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     for (const t of fighters) {
       if (p.deflected) break;   // 水の衣に弾かれた矢は、もう誰にも当たらない
       if (t === p.owner || !t.alive || (t.hidden && !p.pierce)) continue;   // 隠れている人には当たらない（貫く矢は、隠れ場所ごと貫く）
-      if (p.kind === 'axe' && p.owner?.creature && t.creature) continue;   // 斧屍の手斧は、ほかのクリーチャーに当たらない（クリーチャー同士は争わない）
+      if (p.kind === 'axe' && kin(p.owner, t)) continue;   // 斧屍の手斧は、ほかのクリーチャーに当たらない（クリーチャー同士は争わない）
       const g = yOf(t), wide = p.width || 0;
       if (p.y < g - wide * 0.5 || p.y > g + stanceShape(t).height + wide * 0.5) continue;   // しゃがむ・伏せると体が低い（嵐の大矢は太い）
       const sx = p.x - ox, sz = p.z - oz, len2 = sx * sx + sz * sz || 1e-6;

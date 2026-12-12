@@ -1508,3 +1508,57 @@ body.pad #hud .act-btn, body.pad #hud .icon-btn, body.pad #stick { display: none
 @keyframes cxThrob { 50% { box-shadow: inset 7px 0 8px -4px rgba(0,0,0,.6), 0 0 18px rgba(200,20,10,.55), 3px 6px 12px rgba(0,0,0,.6); } }
 @keyframes cxEye { 50% { box-shadow: 0 0 0 2px #2a0a06, 0 0 34px rgba(255,40,10,.85), 3px 6px 12px rgba(0,0,0,.6); } }
 @media (prefers-reduced-motion: reduce) { .cx-vol { animation: none !important; } }
+
+/* ---- 訓練場（2026-12-12。js/ui/training-panel.js）：左上の「具」・右の道具の板・連鎖の大きな数字 ---- */
+#hud.training .feed { display: block; }   /* 教練と同じ見出しの形だが、知らせ（相手を替えた・状態）は出す */
+.icon-btn.train-btn { top: calc(126px + var(--safe-t)); padding: 0; font-family: var(--serif); font-size: 20px; }   /* 視點のすぐ下 */
+.icon-btn.train-btn.on { box-shadow: 0 0 0 1.5px #0b0906, 0 0 0 3.5px var(--gold-hi), 0 0 0 5px #0b0906, 0 0 14px rgba(243, 220, 154, .55); }
+.train {
+  position: absolute; right: calc(10px + var(--safe-r)); top: calc(10px + var(--safe-t)); bottom: calc(10px + var(--safe-b));
+  width: min(392px, 48vw); display: flex; flex-direction: column;
+  background: var(--panel-bg); border: 1px solid var(--edge); border-radius: 6px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .55), inset 0 0 0 3px rgba(217, 180, 95, .07);
+  pointer-events: auto; z-index: 6; color: var(--ink);
+}
+.train .tr-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px 6px 14px; border-bottom: 1px solid var(--edge-soft); }
+.train h3 { margin: 0; font-family: var(--serif); color: var(--gold-hi); font-size: 18px; letter-spacing: .14em; display: flex; flex-direction: column; }
+.train h3 .sub { font-family: inherit; letter-spacing: 0; font-size: 11px; color: var(--dim); font-weight: 400; }
+.train .tr-close { min-width: 52px; min-height: 40px; font: 16px var(--serif); color: var(--gold-hi); background: rgba(0, 0, 0, .35); border: 1px solid var(--edge); border-radius: 4px; cursor: pointer; }
+.train .tr-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4px 10px 10px; overscroll-behavior: contain; }
+.train .tr-sec { margin-top: 8px; }
+.train h4 { margin: 0 0 4px 2px; font-family: var(--serif); color: var(--gold); font-size: 14px; letter-spacing: .12em; display: flex; align-items: baseline; gap: 8px; }
+.train h4 .sub { letter-spacing: 0; font-size: 11px; color: var(--dim); font-family: system-ui, sans-serif; font-weight: 400; }
+.train .tr-grid { display: grid; gap: 5px; }
+.train .tr-grid.g3 { grid-template-columns: repeat(3, 1fr); }
+.train .tr-grid.g4 { grid-template-columns: repeat(4, 1fr); }
+.train .tr-grid.g5 { grid-template-columns: repeat(5, 1fr); }
+.train .tr-opt {
+  min-height: 42px; padding: 4px 2px 3px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  font: 14px var(--serif); color: var(--ink); line-height: 1.15;
+  background: linear-gradient(180deg, rgba(60, 50, 36, .75), rgba(24, 20, 15, .85)); border: 1px solid rgba(217, 180, 95, .28); border-radius: 4px;
+  cursor: pointer; touch-action: manipulation;
+}
+.train .tr-opt .sub { font: 10px system-ui, sans-serif; color: var(--dim); letter-spacing: 0; white-space: nowrap; }
+.train .tr-opt rt { font-size: 8px; color: var(--dim); }
+.train .tr-opt:active { filter: brightness(1.3); }
+.train .tr-opt[aria-pressed="true"] { border-color: var(--gold-hi); background: linear-gradient(180deg, rgba(140, 108, 44, .8), rgba(60, 44, 18, .9)); color: #fff6dc; box-shadow: 0 0 8px rgba(243, 220, 154, .35); }
+.train .tr-opt[aria-pressed="true"] .sub { color: #f0dfb4; }
+.train .tr-opt:disabled { opacity: .35; cursor: default; }
+.train .tr-best { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; align-items: center; }
+.train .tr-best span { font-family: var(--serif); font-size: 15px; color: var(--ink); padding-left: 4px; }
+.train .tr-best b { font-size: 22px; color: var(--gold-hi); }
+.train .tr-foot { margin-top: 12px; display: grid; grid-template-columns: 1fr; }
+/* 道具の板を開いている間は、右の大きなボタン（板の下になる）を薄くする */
+#hud.train-open .act-btn { opacity: .25; }
+/* 連鎖：画面の左、体力の板の下あたりに、大きな数字と「連」。切れたら少し残して薄く消える */
+.chain {
+  position: absolute; left: calc(18px + var(--safe-l)); top: max(calc(var(--mm) + 170px + var(--safe-t)), 40%);
+  display: grid; grid-template-columns: auto auto; align-items: baseline; column-gap: 6px; pointer-events: none;
+  font-family: var(--serif); color: var(--gold-hi); text-shadow: 0 2px 6px rgba(0, 0, 0, .9), 0 0 18px rgba(217, 140, 40, .45);
+}
+.chain .ch-n { font-size: clamp(46px, 8vmin, 72px); line-height: 1; font-weight: 700; }
+.chain .ch-u { font-size: clamp(20px, 3.4vmin, 30px); letter-spacing: .1em; }
+.chain .ch-dmg { grid-column: 1 / -1; font-size: 14px; color: var(--ink); letter-spacing: .08em; }
+.chain.pop .ch-n { animation: chainPop .22s ease-out; }
+.chain.done { opacity: .55; transition: opacity .4s; }
+@keyframes chainPop { 0% { transform: scale(1.35); color: #fff; } 100% { transform: scale(1); } }

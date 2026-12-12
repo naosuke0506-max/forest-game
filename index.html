@@ -59,6 +59,8 @@
 <link rel="modulepreload" href="./js/world/cave-plan.js">
 <link rel="modulepreload" href="./js/world/water.js">
 <link rel="modulepreload" href="./js/world/arena.js">
+<link rel="modulepreload" href="./js/game/training.js">
+<link rel="modulepreload" href="./js/ui/training-panel.js">
 <link rel="modulepreload" href="./js/game/swim.js">
 <link rel="modulepreload" href="./js/game/slope.js">
 <link rel="modulepreload" href="./js/game/fall.js">
@@ -244,6 +246,10 @@
   <button id="settings-btn" class="icon-btn" type="button" aria-label="設定">⚙</button>
   <!-- 一人称と三人称を切り替える（利用者の指示 2026-11-13。PC は V） -->
   <button id="view-btn" class="icon-btn view-btn" type="button" aria-label="視點を切り替える"></button>
+  <!-- 訓練場（2026-12-12。js/ui/training-panel.js）：左上の「具」で右の道具の板を開く（PC は P・コントローラーはクリエイト）。連鎖は大きな数字 -->
+  <button id="train-btn" class="icon-btn train-btn" type="button" aria-label="訓練の道具（相手と状態を選ぶ）" hidden>具</button>
+  <section id="train" class="train" hidden></section>
+  <div id="chain" class="chain" hidden><b class="ch-n"></b><span class="ch-u">連</span><small class="ch-dmg"></small></div>
   <!-- 教練（チュートリアル）の手順（js/ui/tutor-panel.js） -->
   <section id="tutor" class="tutor" hidden>
     <h3 class="tu-name"></h3>

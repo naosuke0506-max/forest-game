@@ -57,7 +57,9 @@ import { createNetHost } from './net/net-host.js';
 import { createNetGuest } from './net/net-guest.js';
 import { addCreaturePool, createCreatureDirector, becomeCreature } from './game/creatures.js';
 import { createCreatureMinds } from './game/creature-ai.js';
-import { CREATURES, CREATURE_RULES } from './game/data.js';
+import { CREATURES, CREATURE_RULES, TRAINING } from './game/data.js';
+import { createChain, refill as trainRefill, elementOfChar } from './game/training.js';
+import { createTrainingPanel } from './ui/training-panel.js';
 
 const PLAYER_COLOR = '#ffd75e';
 const BOT_COLORS = ['#e0574a', '#5aa6e0', '#7cc070'];
@@ -89,7 +91,7 @@ export function planRoster(myChar, count = 3, exclude = []) {
  *   net：マルチ（2026-12-03。net/）。{ role: 'host', transport } ＝親（試合を計算する。roster の peer のある人は、ほかの人の iPad が動かす）・
  *        { role: 'guest', transport, start } ＝子（試合の計算はせず、親から届く様子を写す。start：親が決めた顔ぶれと出る場所）
  */
-export async function startPracticeMatch({ app, config, terrain, obstacles, player, myChar, loadout = null, timeOfDay = null, zones = null, buildings = [], trees = [], groundAt = null, insideHouse = null, hides = [], covers = [], furniture = null, sight = null, debug = false, phaseDuration = null, houses = [], tutorial = null, doors = null, church = null, roster = null, staged = false, trunks = [], villageMaterials = null, forest = null, net = null, plan = null, creatures: creaturesOn = true }) {
+export async function startPracticeMatch({ app, config, terrain, obstacles, player, myChar, loadout = null, timeOfDay = null, zones = null, buildings = [], trees = [], groundAt = null, insideHouse = null, hides = [], covers = [], furniture = null, sight = null, debug = false, phaseDuration = null, houses = [], tutorial = null, doors = null, church = null, roster = null, staged = false, trunks = [], villageMaterials = null, forest = null, net = null, plan = null, creatures: creaturesOn = true, training = false }) {
   const rng = createRandom(config.seed + 9000);
 
   // マルチ（2026-12-03）：親（host）は試合を計算し、ほかの人の体を、その人の iPad から届く操作で動かす。子（guest）は計算せず、親の様子を写す
@@ -115,8 +117,10 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     // マルチの親：roster の peer のある人は、ほかの人（その人の iPad が動かす。remote）
     const names = [...BOT_NAMES];
     fighters = [createFighter({ id: 0, name: L.you, char: myChar, isPlayer: true, color: PLAYER_COLOR, loadout })];
-    // 教練（game/tutorial.js）：相手はその教練で決まった人物と動き。ほかは bot 3 体
-    const foes = lesson ? lesson.bots : (roster || planRoster(myChar));
+    // 教練（game/tutorial.js）：相手はその教練で決まった人物と動き。ほかは bot 3 体。
+    // 訓練場（2026-12-12）：相手は英雄 1 人（道具の板で、ほかの英雄・魔物に替えられる）
+    const firstFoe = myChar === 'polearm' ? 'shield' : 'polearm';
+    const foes = lesson ? lesson.bots : training ? [{ char: firstFoe, name: CHARACTERS[firstFoe].name }] : (roster || planRoster(myChar));
     foes.forEach((b, i) => {
       const name = b.name || names.splice(Math.floor(rng.next() * names.length), 1)[0];
       fighters.push(createFighter({ id: i + 1, name, char: b.char, isPlayer: false, color: BOT_COLORS[i % BOT_COLORS.length], loadout: b.loadout || randomLoadout(b.char, () => rng.next()) }));
@@ -129,14 +133,18 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     if (loadout?.creature && CREATURES[loadout.creature]?.play) becomeCreature(me, loadout.creature);
   }
   const match = createMatch({ fighters, rng, phaseDuration });
+  // 訓練場（2026-12-12）：歩ける範囲は丸い場の中だけ（world/arena.js の石の壁の内側）
+  if (training) { match.training = true; match.areaRadius = match.targetRadius = TRAINING.radius; }
   // クリーチャー（2026-12-04。game/creatures.js）：教練には出さない。入れ物は親と子で同じ物を作る（子は親の様子を写すだけ）。
   // 誦屍を操作している人がいれば、その人が呼ぶ屍の入れ物も作る（教練でも。2026-12-05）
   const summoners = fighters.filter((f) => f.creature && CREATURES[f.creature].summon).length;
-  if ((creaturesOn && !lesson) || summoners) addCreaturePool(match, { waves: creaturesOn && !lesson, summoners });
+  const waves = creaturesOn && !lesson && !training;
+  // 訓練場：相手の魔物の入れ物を 1 つと、相手の誦屍が呼ぶ屍の入れ物
+  if (waves || summoners || training) addCreaturePool(match, { waves, summoners: summoners + (training ? 1 : 0), train: training });
 
   // 出現する場所：最初の範囲の中で、互いに 80m 以上離れ、木や岩から離れた所（子は、親が決めた場所）
   const spots = [];
-  for (const f of isGuest ? [] : fighters) {
+  for (const f of isGuest || training ? [] : fighters) {
     let best = null;
     for (let k = 0; k < 200; k++) {
       const r = 6 + Math.sqrt(rng.next()) * (match.areaRadius - 30);   // 周りの山の斜面には出さない
@@ -151,6 +159,12 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     spots.push(best || { x: 0, z: 0 });
     f.x = spots.at(-1).x; f.z = spots.at(-1).z;
     f.yaw = (Math.atan2(f.x, f.z) * 180) / Math.PI; // 森の中心を向く
+  }
+  // 訓練場：相手は場の真ん中（距離の輪の中心）で、こちらを向く。自分はその前 TRAINING.foeDist m
+  if (training) {
+    const foe = fighters[1];
+    foe.x = 0; foe.z = 0; foe.yaw = 180;
+    me.x = 0; me.z = TRAINING.foeDist; me.yaw = 0;
   }
   player.spawn(me.x, me.z, me.yaw);
 
@@ -217,7 +231,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     lesson.setup(lessonCtx());
     for (const f of foeFighters) if (!f.hidden) f.y = (groundAt || ((x, z) => terrain.heightAt(x, z)))(f.x, f.z, f.y ?? null);
   }
+  if (training) for (const f of fighters) f.deathless = true;   // 訓練場：自分も相手も倒れない（体力が尽きると戻る）
   const bots = (isGuest ? [] : fighters.filter((f) => !f.isPlayer && !f.remote)).map((f, i) => (lesson ? createTutorBot(f, lesson.bots[i].role, me)
+    : training ? createTutorBot(f, 'still', me, { real: true })
     : createBot(f, createRandom(config.seed + 100 + i), match.bodies)));   // bot の目と耳はクリーチャーも数える（近いものとだけ戦う。game/bot.js の wantsFight）
   const botOf = new Map(bots.map((b) => [b.fighter, b]));
   combat.on('swing', ({ fighter }) => senses.noise(fighter, 'swing'));
@@ -247,7 +263,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   // クリーチャーの模型（2026-12-04。assets/creatures/。data.js の CREATURES の look）・手に持つ道具・鎖童の鎖と鉄球。
   // 試合に出るかもしれない種類だけ読む（出る数は刻ごとに変わるので、入れ物のある種類は全部）
   // 誦屍が出るなら、呼ぶ屍（耕屍・斧屍）も読む（召喚の入れ物は、呼ぶ時に種類が決まる）
-  const creatureTypes = [...new Set([...match.creatures, ...fighters.filter((f) => f.creature)].flatMap((c) => [c.creature, ...(CREATURES[c.creature].summon?.kinds || [])]))];
+  //   訓練場の相手の魔物（と、その誦屍が呼ぶ屍）は、選んだ時に読む（訓練場の loadBeast）
+  const creatureTypes = [...new Set([...(training ? [] : match.creatures), ...fighters.filter((f) => f.creature)].flatMap((c) => [c.creature, ...(CREATURES[c.creature].summon?.kinds || [])]))];
   const creatureModels = new Map();
   const creatureTools = creatureTypes.flatMap((t) => (CREATURES[t].look?.tools || []).map((x) => x.id));
   const chainLoaded = creatureTypes.some((t) => CREATURES[t].look?.chain) ? loadBallChain(app) : Promise.resolve(null);
@@ -260,13 +277,16 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       console.warn(err);
       window.__showError?.(`クリーチャーの模型を読み込めませんでした（仮の人形で続けます）: ${err.message}`);
     }))]);
-  const ballChain = await chainLoaded;
+  let ballChain = await chainLoaded;   // 訓練場で鎖童を選んだ時に読むこともある
   const views = new Map(fighters.map((f) => {
     if (f.creature) return [f, creatureView(f)];   // 魔物を操作している人（教練の耕屍）
     const m = models.get(CHARACTERS[f.char].model);
     return [f, m ? createCharacterView(app, f, terrain, m) : createFighterView(app, f, terrain)];
   }));
-  const hud = createHud(match, me, { label: lesson ? ['教練', lesson.name] : null, trial: !lesson && phaseDuration && phaseDuration < 1e5 ? phaseDuration : null });   // 教練では残り時間の代わりに教練の名前
+  // 訓練場は「訓練場」と相手の名前（相手を替えると書き換える）
+  const hudLabel = lesson ? ['教練', lesson.name] : training ? ['訓練場', `相手・${fighters[1].name}`] : null;
+  const hud = createHud(match, me, { label: hudLabel, trial: !lesson && !training && phaseDuration && phaseDuration < 1e5 ? phaseDuration : null });   // 教練では残り時間の代わりに教練の名前
+  document.getElementById('hud')?.classList.toggle('training', !!training);   // 訓練場：知らせは出す・順位は出さない（css の #hud.training）
   const padHud = createPadHud();   // コントローラーで遊ぶ間の右下の札（ui/pad-hud.js）
   // 試合の前に選んだ兵器・變異：その刻を越えたときに届く（中身はまだ無いので、今は知らせだけ）
   const arms = ARMS[loadout?.arms], mutation = MUTATIONS[loadout?.mutation];
@@ -877,7 +897,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   combat.on('spared', ({ target }) => {
     if (target !== me) return;
     hud.hurt(1);
-    hud.centerMsg('やられた', lesson?.retry ? (lesson.retryMsg || 'もう一度') : '教練では倒れない', 2.6);
+    hud.centerMsg('やられた', lesson?.retry ? (lesson.retryMsg || 'もう一度') : training ? '訓練場では倒れない' : '教練では倒れない', 2.6);
     retryWait = !!lesson?.retry;
   });
   // 手元の武器（模型が読めなかった時の一人称）。魔物を操作している間は三人称だけなので要らない
@@ -1068,7 +1088,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     me.x = player.position.x; me.z = player.position.z; me.yaw = player.yaw;
   });
   match.on('eliminated', ({ victim }) => { if (victim === me) player.setFrozen(true); });
-  match.on('end', (res) => { if (!lesson) setTimeout(() => hud.showResult(res), 1200); });   // 教練では試合の結果を出さない（手順の札に「教練達成」）
+  match.on('end', (res) => { if (!lesson && !training) setTimeout(() => hud.showResult(res), 1200); });   // 教練では試合の結果を出さない（手順の札に「教練達成」）
   match.on('rewardChosen', ({ fighter }) => { if (fighter === me) player.speedScale = me.stats.speed; });
 
   // 刻を越えると体力が上限の 5 割戻る（2026-12-05。利用者の指示。game/match.js の endPhase）
@@ -1090,12 +1110,13 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   let holdT = isHost ? 0 : NET_HOLD, holdShown = false;
   const opening = () => {
     if (lesson) hud.centerMsg(`教練・${lesson.name}`, lesson.desc);
+    else if (training) hud.centerMsg('訓練場', '左上の「具」（P・クリエイト）で、相手と状態を選ぶ', 4);
     else hud.centerMsg(`${match.phaseInfo.name}・${TIMES[match.phaseInfo.time].name}`, match.phaseInfo.note);
   };
   if (begun) opening();
   else { for (const v of views.values()) v.setVisible(false); viewModel.setVisible(false); }   // 棺桶から出るまで、誰の体も（手元の武器も）出さない
   // 時間帯：フェーズが進むと変わる（朝 → 昼 → 夕暮れ → 深夜）
-  timeOfDay?.set(match.phaseInfo.time, 2);
+  timeOfDay?.set(training ? 'day' : match.phaseInfo.time, 2);   // 訓練場はいつも白晝
   match.on('phaseStart', ({ info }) => timeOfDay?.set(info.time, 20));   // 20 秒かけてゆっくり移り変わる
 
   // テスト用の操作：設定画面のボタンと、?debug=1 のときの画面上のボタンから使う
@@ -1118,6 +1139,165 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   document.getElementById('again').onclick = () => returnToHall();   // 試合の後は大廳へ戻る（core/resume.js）
   let tutorDone = false;
 
+  // ---- 訓練場（2026-12-12。利用者の指示「チェインカウンターや、難しい条件もすぐに可能とする」。game/training.js・ui/training-panel.js・world/arena.js）----
+  //   相手は 1 人：英雄の記録（heroFoe。替える時は同じ記録の中身を入れ替える）か、魔物の入れ物（slot 'train'）。
+  //   道具の板で、相手・動き・状態（崩す）・自分の溜まりを選ぶ。連鎖（続けて当てた数）を数えて大きく出す
+  const trainer = training && !isGuest ? (() => {
+    const heroFoe = fighters[1];
+    const slot = match.creatures.find((c) => c.slot === 'train');
+    const S = { foe: `hero:${heroFoe.char}`, role: 'still', beast: false, full: false, enchant: false, control: false, quiet: 0, busy: false };
+    const chain = createChain(me, combat);
+    const foeNow = () => (S.beast ? slot : heroFoe);
+    const ROLE_OK = { still: [true, true], guard: [true, false], attack: [true, false], fight: [true, true] };   // [英雄, 魔物]
+    // 自分の前 TRAINING.foeDist m（場の壁より内側）。相手はこちらを向く
+    function spotAhead() {
+      const a = me.yaw * Math.PI / 180;
+      let x = me.x - Math.sin(a) * TRAINING.foeDist, z = me.z - Math.cos(a) * TRAINING.foeDist;
+      const r = Math.hypot(x, z), lim = TRAINING.radius - 2;
+      if (r > lim) { x *= lim / r; z *= lim / r; }
+      return { x, z, yaw: Math.atan2(-(me.x - x), -(me.z - z)) * 180 / Math.PI };
+    }
+    const placeAt = (f, p) => { f.x = p.x; f.z = p.z; f.yaw = p.yaw; f.y = (groundAt || ((x, z) => terrain.heightAt(x, z)))(p.x, p.z, null); };
+    /** 英雄の相手の動き（bot を作り直す）・魔物の相手の動き（still の印） */
+    function applyRole() {
+      if (S.beast) {
+        if (!slot.alive) return;
+        slot.still = S.role === 'still';
+        if (slot.still && slot.under) { slot.under = false; slot.lift = 0; }   // 叢鬼：地中から出して立たせる
+        return;
+      }
+      const b = S.role === 'fight' ? createBot(heroFoe, createRandom(config.seed + 300 + Math.floor(rng.next() * 1000)), match.bodies)
+        : createTutorBot(heroFoe, S.role === 'attack' ? 'attacker' : S.role, me, { real: true });
+      const i = bots.findIndex((x) => x.fighter === heroFoe);
+      if (i >= 0) bots[i] = b; else bots.push(b);
+      botOf.set(heroFoe, b);
+    }
+    /** 英雄を相手にする：模型・武器を読み、記録の中身を、その英雄の新しい記録に入れ替える（同じ記録なので、試合・戦いの並びはそのまま） */
+    async function setHero(char, at) {
+      const nf = createFighter({ id: heroFoe.id, name: CHARACTERS[char].name, char, isPlayer: false, color: heroFoe.color, loadout: randomLoadout(char, () => rng.next()) });
+      const mid = CHARACTERS[char].model;
+      await Promise.all([
+        loadWeaponModels(app, [nf.primary, ...(nf.sidearm ? [nf.sidearm] : []), ...(nf.shield ? ['shield'] : []), ...(nf.left === 'miracle' ? ['talisman'] : [])]),
+        models.has(mid) ? null : loadCharacterModel(app, mid).then((m) => models.set(mid, m)).catch((err) => console.warn(err)),
+      ]);
+      views.get(heroFoe)?.destroy?.();
+      hiding.drop(heroFoe); cover.drop(heroFoe);
+      for (const k of Object.keys(heroFoe)) if (!(k in nf)) delete heroFoe[k];
+      Object.assign(heroFoe, nf);
+      heroFoe.bot = true; heroFoe.deathless = true;
+      placeAt(heroFoe, at);
+      const m = models.get(mid);
+      const v = m ? createCharacterView(app, heroFoe, terrain, m) : createFighterView(app, heroFoe, terrain);
+      v.setVisible(begun);
+      views.set(heroFoe, v);
+    }
+    /** 英雄の相手を場から外す（魔物を相手にする間。倒れた扱いにはしない＝試合は終わらない） */
+    function parkHero() {
+      if (!heroFoe.alive) return;
+      heroFoe.alive = false; heroFoe.action = null; heroFoe.guarding = false;
+      heroFoe.x = 0; heroFoe.z = -(TRAINING.wall + 30);   // 壁の外の遠い所
+      views.get(heroFoe)?.setVisible(false);
+    }
+    /** 魔物の模型（と、その誦屍が呼ぶ屍・持つ道具・鎖と鉄球）を読む */
+    async function loadBeast(type) {
+      const kinds = [type, ...(CREATURES[type].summon?.kinds || [])];
+      const tools = kinds.flatMap((k) => (CREATURES[k].look?.tools || []).map((x) => x.id));
+      await Promise.all([
+        loadWeaponModels(app, tools),
+        ...kinds.filter((k) => !creatureModels.has(k)).map((k) => loadCharacterModel(app, CREATURES[k].look.model, 'creatures').then((m) => creatureModels.set(k, m)).catch((err) => console.warn(err))),
+        !ballChain && kinds.some((k) => CREATURES[k].look?.chain) ? loadBallChain(app).then((b) => { ballChain = b; }) : null,
+      ]);
+    }
+    /** 魔物の相手を消す（呼んでいた屍は、主がいなくなって崩れる） */
+    function clearBeast() {
+      if (slot.dormant) return;
+      slot.alive = false; slot.dormant = true; slot.action = null; slot.still = false;
+    }
+    async function chooseFoe(key) {
+      if (S.busy || key === S.foe) return;
+      S.busy = true;
+      const [kind, id] = key.split(':');
+      try {
+        const at = spotAhead();
+        if (kind === 'hero') {
+          await setHero(id, at);
+          clearBeast();
+          S.beast = false;
+        } else {
+          await loadBeast(id);
+          parkHero();
+          creatureDirector.spawnNow(slot, { x: at.x, z: at.z, yaw: at.yaw, type: id });
+          slot.deathless = true;
+          S.beast = true;
+        }
+        if (!ROLE_OK[S.role][S.beast ? 1 : 0]) S.role = 'still';
+        S.foe = key; S.quiet = 0;
+        applyRole();
+        hudLabel[1] = `相手・${foeNow().name}`;
+        hud.addFeed(`相手：${foeNow().name}`);
+        panel.setFoe(S);
+      } finally { S.busy = false; }
+    }
+    function setRole(role) {
+      if (!ROLE_OK[role]?.[S.beast ? 1 : 0]) return;
+      S.role = role;
+      applyRole();
+      panel.setFoe(S);
+    }
+    function setState(id) {
+      const t = foeNow();
+      if (!t.alive) return;
+      if (id === 'back') {
+        // 背を向けさせる：動きは「不動」にする（こちらを向き直らないように）
+        if (S.role !== 'still') setRole('still');
+        if (t.under) { t.under = false; t.lift = 0; }
+        t.yaw = Math.atan2(-(t.x - me.x), -(t.z - me.z)) * 180 / Math.PI;
+        hud.addFeed(`${t.name}が背を向けた`);
+        return;
+      }
+      if (combat.trainState(t, id, me)) hud.addFeed(`${t.name}：${id === 'break' ? '無防備' : panelName(id)}`);
+      else hud.addFeed('その状態にはできない');
+    }
+    const panelName = (id) => document.querySelector(`#train [data-state="${id}"] .tr-name`)?.textContent || id;
+    function setSelf(id) {
+      if (id === 'fill') { trainRefill(me); hud.addFeed('満タンにした'); return; }
+      if (id === 'full') { S.full = !S.full; me.ultFree = S.full; if (S.full) trainRefill(me); }
+      else if (id === 'enchant' && !me.creature) { S.enchant = !S.enchant; me.enchant = S.enchant ? elementOfChar(me.char) : null; }
+      else if (id === 'control' && !me.creature) { S.control = !S.control; me.ctrl = S.control ? { cool: 0 } : null; me.ctrlFree = S.control; }
+      panel.setFoe(S);
+    }
+    const panel = createTrainingPanel({
+      me,
+      onAction(act, v) {
+        if (act === 'foe') chooseFoe(v);
+        else if (act === 'role') setRole(v);
+        else if (act === 'state') setState(v);
+        else if (act === 'self') setSelf(v);
+        else if (act === 'reset') { chain.reset(); hud.addFeed('連鎖の最高を 0 に戻した'); }
+        else if (act === 'leave') returnToHall();
+      },
+    });
+    panel.setFoe(S);
+    // 相手が打たれていない間が TRAINING.heal 秒続いたら、体力を戻す
+    combat.on('hit', ({ target }) => { if (target === foeNow()) S.quiet = 0; });
+    combat.on('spared', ({ target }) => { if (target === foeNow()) hud.addFeed(`${target.name}を倒した（體力を戻した）`); });
+    return {
+      get state() { return S; },
+      chain,
+      panel,
+      get foe() { return foeNow(); },
+      chooseFoe, setRole, setState, setSelf,
+      update(dt) {
+        chain.update(dt);
+        panel.setChain(chain.state);
+        const t = foeNow();
+        if (t.alive && t.stats.hp < t.stats.maxHp && (S.quiet += dt) >= TRAINING.heal) t.stats.hp = t.stats.maxHp;
+        if (S.full) trainRefill(me);
+        if (t.alive && me.alive) tagShown.set(t, lock?.target === t ? TAG_LOCKED : TAG_PLAIN);   // 相手の体力の棒はいつも出す
+      },
+    };
+  })() : null;
+
   if (begun) netGuest?.ready();   // すぐ始める時（?intro=0）は、できた所で親へ知らせる
   return {
     match,
@@ -1139,6 +1319,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     woodFx,
     /** クリーチャーの出し入れ（確かめ用。誦屍の召喚。game/creatures.js） */
     get creatureDirector() { return creatureDirector; },
+    /** 訓練場（確かめ用。相手を替える・状態・連鎖。訓練場でなければ null） */
+    trainer,
     me,
     /** 棺桶から出た：試合を始める（staged のとき。相手の体を出し、始まりの知らせを出す） */
     begin() {
@@ -1546,6 +1728,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         }
         if (lock?.target?.alive) tagShown.set(lock.target, TAG_LOCKED);
       }
+      trainer?.update(dt);   // 訓練場：連鎖・相手の体力を戻す・常滿・相手の体力の棒
       hud.updateTags(player.camera, tagShown, terrain.heightAt);
       // マルチ：親は様子を子へ、子は位置とボタンを親へ
       netHost?.update(dt, hold);

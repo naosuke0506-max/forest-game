@@ -424,12 +424,13 @@ function place(f, me, d, ang = 0, side = 0) {
  * @param {string} role dummy・guard・attacker・patrol・hidden
  * @param {object} me 自分（向く相手・攻める相手）
  */
-export function createTutorBot(f, role, me) {
+export function createTutorBot(f, role, me, { real = false } = {}) {
   const input = { forward: 0, strafe: 0, run: false, yaw: f.yaw, pitch: 0 };
   let tap = false, cd = 1.2, leg = 1, dir = 1, wait = 0, stuck = 0, started = false;
-  // 倒れない案山子（dummy・guard）。攻めてくる相手は弱くする（教練で自分が倒れないように）
-  if (role === 'dummy' || role === 'guard') { f.stats.maxHp = f.stats.hp = 5000; }
-  if (role === 'attacker') f.stats.attack *= 0.35;
+  // 倒れない案山子（dummy・guard）。攻めてくる相手は弱くする（教練で自分が倒れないように）。
+  // real：訓練場（2026-12-12）。体力・攻撃はその英雄のまま（倒れないのは deathless）。still：向きも変えずに立つだけ
+  if (!real && (role === 'dummy' || role === 'guard')) { f.stats.maxHp = f.stats.hp = 5000; }
+  if (!real && role === 'attacker') f.stats.attack *= 0.35;
   return {
     fighter: f,
     alert() {}, knowSpot() {}, forget() {},
@@ -451,7 +452,7 @@ export function createTutorBot(f, role, me) {
           want = yawTo(f, f.patrol[leg].x, f.patrol[leg].z);
           if (wait <= 0) input.forward = 0.55;   // ゆっくり歩く（こちらには気づかない）
         }
-      } else if (me.alive) {
+      } else if (me.alive && role !== 'still') {
         want = yawTo(f, me.x, me.z);
         if (role === 'attacker') {
           const d = Math.hypot(me.x - f.x, me.z - f.z);
