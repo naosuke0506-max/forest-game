@@ -69,7 +69,8 @@ export function createFighterView(app, fighter, terrain) {
   const R = arm(1), L = arm(-1), legR = leg(1), legL = leg(-1);
 
   // 武器と盾
-  const w = WEAPONS[fighter.weapon];
+  // クリーチャーは武器を持たない（weapon が null）。模型を読めなかったクリーチャーもこの仮の人形で描くので、武器が無くても止まらないようにする（2026-12-12）
+  const w = WEAPONS[fighter.weapon] || { kind: 'none' };
   const weapon = createWeaponModel(fighter.weapon);
   if (w.kind === 'bow') {
     L.hand.addChild(weapon);             // 弓は左手

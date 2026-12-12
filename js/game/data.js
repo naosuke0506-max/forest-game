@@ -1096,8 +1096,9 @@ export const CREATURES = {
     ai: { cool: 1.3, heavyOdds: 0.35, guardOdds: 0.6, rollOdds: 0.6, leapFrom: [4.5, 9.0], crushFrom: [1.2, 2.6], crushOdds: 0.5, tackleFrom: [2.4, 4.3] },
     attack: { reach: 2.6, arc: 160, windup: 0.55, recovery: 0.6, damage: 11, power: 'l', cool: 1.3 } },
 };
-/** クリーチャーの種類の並び（出す順・圖鑑の順）。斧屍は森には出ない（誦屍の召喚だけ）。叢鬼は 2026-12-06、籠屍は 2026-12-07 から */
-export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall', 'hatchet', 'thicket', 'cage'];
+/** クリーチャーの種類の並び（出す順・圖鑑の順）。斧屍は森には出ない（誦屍の召喚だけ）。叢鬼は 2026-12-06、籠屍は 2026-12-07、處刑人は 2026-12-11 から。
+ *  ここに無い種類は入れ物が作られず、森に出ない（2026-12-12：處刑人を足し忘れ、CREATURE_WAVES に書いても出なかった） */
+export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall', 'hatchet', 'thicket', 'cage', 'headsman'];
 /**
  * 刻ごとに森にいるクリーチャーの数（Claude の案）。第 1 刻（朝）から順に。最後の行より後の刻は、最後の行のまま
  * 倒されると、CREATURE_RULES.respawn 秒の後に、誰にも見られていない所へまた出る
