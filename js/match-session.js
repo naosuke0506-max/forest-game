@@ -48,7 +48,7 @@ import { createVineFx } from './render/vine-fx.js';
 import { createArrowHoles } from './world/arrow-holes.js';
 import { LESSONS, createTutorBot, createTutorState } from './game/tutorial.js';
 import { createTutorPanel } from './ui/tutor-panel.js';
-import { returnToHall } from './core/resume.js';
+import { returnToHall, enterArena } from './core/resume.js';
 import { createLanterns } from './render/lantern.js';
 import { createTimeGate } from './ui/time-gate.js';
 import { createLockOn } from './game/lockon.js';
@@ -58,7 +58,7 @@ import { createNetGuest } from './net/net-guest.js';
 import { addCreaturePool, createCreatureDirector, becomeCreature } from './game/creatures.js';
 import { createCreatureMinds } from './game/creature-ai.js';
 import { CREATURES, CREATURE_RULES, TRAINING } from './game/data.js';
-import { createChain, refill as trainRefill, elementOfChar } from './game/training.js';
+import { createChain, refill as trainRefill, elementOfChar, TRAIN_BEASTS } from './game/training.js';
 import { createTrainingPanel } from './ui/training-panel.js';
 
 const PLAYER_COLOR = '#ffd75e';
@@ -119,7 +119,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     fighters = [createFighter({ id: 0, name: L.you, char: myChar, isPlayer: true, color: PLAYER_COLOR, loadout })];
     // 教練（game/tutorial.js）：相手はその教練で決まった人物と動き。ほかは bot 3 体。
     // 訓練場（2026-12-12）：相手は英雄 1 人（道具の板で、ほかの英雄・魔物に替えられる）
-    const firstFoe = myChar === 'polearm' ? 'shield' : 'polearm';
+    //   人物を替えて読み込み直した時（training.keep）は、前の相手の英雄で始める（魔物だった時は、始めてから呼ぶ）
+    const keptHero = /^hero:/.test(training?.keep?.foe || '') && CHARACTERS[training.keep.foe.slice(5)] ? training.keep.foe.slice(5) : null;
+    const firstFoe = keptHero || (myChar === 'polearm' ? 'shield' : 'polearm');
     const foes = lesson ? lesson.bots : training ? [{ char: firstFoe, name: CHARACTERS[firstFoe].name }] : (roster || planRoster(myChar));
     foes.forEach((b, i) => {
       const name = b.name || names.splice(Math.floor(rng.next() * names.length), 1)[0];
@@ -140,7 +142,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const summoners = fighters.filter((f) => f.creature && CREATURES[f.creature].summon).length;
   const waves = creaturesOn && !lesson && !training;
   // 訓練場：相手の魔物の入れ物を 1 つと、相手の誦屍が呼ぶ屍の入れ物
-  if (waves || summoners || training) addCreaturePool(match, { waves, summoners: summoners + (training ? 1 : 0), train: training });
+  if (waves || summoners || training) addCreaturePool(match, { waves, summoners: summoners + (training ? 1 : 0), train: !!training });
 
   // 出現する場所：最初の範囲の中で、互いに 80m 以上離れ、木や岩から離れた所（子は、親が決めた場所）
   const spots = [];
@@ -1110,7 +1112,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   let holdT = isHost ? 0 : NET_HOLD, holdShown = false;
   const opening = () => {
     if (lesson) hud.centerMsg(`教練・${lesson.name}`, lesson.desc);
-    else if (training) hud.centerMsg('訓練場', '右上の「具」（P・クリエイト）で、相手と状態を選ぶ', 4);
+    else if (training) hud.centerMsg('訓練場', '右上の「具」（P・クリエイト）で、自分の人物・相手・状態を選ぶ', 4);
     else hud.centerMsg(`${match.phaseInfo.name}・${TIMES[match.phaseInfo.time].name}`, match.phaseInfo.note);
   };
   if (begun) opening();
@@ -1259,6 +1261,21 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       else hud.addFeed('その状態にはできない');
     }
     const panelName = (id) => document.querySelector(`#train [data-state="${id}"] .tr-name`)?.textContent || id;
+    /**
+     * 自分の人物を替える（2026-12-12。利用者の指示「入ってから具でいつでも変えれるように」）：人物の模型・ボタン・操作の作りが人物ごとに違うので、
+     *   訓練場を読み込み直す（core/resume.js の enterArena）。相手・動き・常滿・纏・操・連鎖の最高は、読み込み直した後に戻す（下の keep）
+     */
+    function switchSelf(key) {
+      const [kind, id] = key.split(':');
+      const creature = kind === 'beast' && CREATURES[id]?.play ? id : null;
+      const char = kind === 'hero' && CHARACTERS[id] ? id : me.char;   // 魔物にする時も、下に敷く英雄の記録は今のまま
+      if (kind === 'hero' && !CHARACTERS[id]) return;
+      if (kind === 'beast' && !creature) return;
+      if ((me.creature || null) === creature && (creature || char === me.char)) return;   // 今と同じ
+      hud.addFeed(`${creature ? CREATURES[creature].name : CHARACTERS[char].name}に替える…`);
+      panel.setSwitching(key);
+      enterArena({ char, creature, keep: { foe: S.foe, role: S.role, full: S.full, enchant: S.enchant, control: S.control, best: chain.state.best } });
+    }
     function setSelf(id) {
       if (id === 'fill') { trainRefill(me); hud.addFeed('満タンにした'); return; }
       if (id === 'full') { S.full = !S.full; me.ultFree = S.full; if (S.full) trainRefill(me); }
@@ -1270,6 +1287,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       me,
       onAction(act, v) {
         if (act === 'foe') chooseFoe(v);
+        else if (act === 'me') switchSelf(v);
         else if (act === 'role') setRole(v);
         else if (act === 'state') setState(v);
         else if (act === 'self') setSelf(v);
@@ -1278,6 +1296,17 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       },
     });
     panel.setFoe(S);
+    // 人物を替えて読み込み直した：前に選んでいた物を戻す（相手が魔物なら呼び直してから、動きを戻す）
+    const keep = training?.keep;
+    if (keep) {
+      if (keep.full) setSelf('full');
+      if (keep.enchant && !me.creature) setSelf('enchant');
+      if (keep.control && !me.creature) setSelf('control');
+      chain.state.best = keep.best || 0;
+      const role = () => { if (keep.role && keep.role !== S.role) setRole(keep.role); };
+      if (/^beast:/.test(keep.foe || '') && TRAIN_BEASTS.includes(keep.foe.slice(6))) chooseFoe(keep.foe).then(role).catch((err) => console.warn(err));
+      else role();
+    }
     // 相手が打たれていない間が TRAINING.heal 秒続いたら、体力を戻す
     combat.on('hit', ({ target }) => { if (target === foeNow()) S.quiet = 0; });
     combat.on('spared', ({ target }) => { if (target === foeNow()) hud.addFeed(`${target.name}を倒した（體力を戻した）`); });
@@ -1286,7 +1315,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       chain,
       panel,
       get foe() { return foeNow(); },
-      chooseFoe, setRole, setState, setSelf,
+      chooseFoe, setRole, setState, setSelf, switchSelf,
       update(dt) {
         chain.update(dt);
         panel.setChain(chain.state);

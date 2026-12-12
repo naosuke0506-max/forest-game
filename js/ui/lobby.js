@@ -12,7 +12,7 @@ import { resolveLoadout } from '../game/match.js';
 import { createCodex } from './codex.js';
 import { LESSONS, LESSON_ORDER } from '../game/tutorial.js';
 import { ICONS } from './icons.js';
-import { takeResume, arenaMark, enterArena } from '../core/resume.js';
+import { takeResume, arenaMark, enterArena, lastArenaSelf } from '../core/resume.js';
 
 // 武器の枠：右手（主の武器）・左手（楯）・持替（天翔弓聖の近接武器）・護符（天啓聖者）。2026-12-01 から英雄ごとに専用の 1 つ（選ばない）
 const SLOTS = [['main', L.main], ['shield', L.shield], ['side', L.side]];
@@ -22,7 +22,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 // 画面の順番と見出し（大廳は数えない）。戰鬥の 4 つと、教練の 2 つ
 const STEPS = ['mode', 'map', 'char', 'arms'];
 const TSTEPS = ['tchar', 'tutorial'];
-const HEADS = { hall: L.hall, codex: L.codex, tchar: `教練・${L.person}`, arena: `訓練場・${L.person}`, tutorial: '教練', mode: L.battle, map: L.map, char: `${L.person}・${L.weapon}`, arms: `${L.arms}・${L.mutation}` };
+const HEADS = { hall: L.hall, codex: L.codex, tchar: `教練・${L.person}`, tutorial: '教練', mode: L.battle, map: L.map, char: `${L.person}・${L.weapon}`, arms: `${L.arms}・${L.mutation}` };
 const BACK = { codex: 'hall', tchar: 'hall', tutorial: 'tchar', mode: 'hall', map: 'mode', char: 'map', arms: 'char' };
 
 /**
@@ -78,23 +78,27 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
   // ---- 画面の切り替え ----
   const codex = createCodex({ hall, onClose: () => go('hall') });   // 圖鑑は画面一面の本（2026-12-12）。閉じると大廳へ
   let step = 'hall';
-  // 人物の画面（tchar）を、教練の前と訓練場の前のどちらで出しているか（2026-12-12。同じ画面を使う。「次」が「入場」になる）
-  let flow = 'tutorial';
-  const tStart = panes.tchar?.querySelector('.start'), tStartLabel = tStart?.innerHTML || '';
+  // 訓練場（2026-12-12）：人物を選ばずにすぐ入る（利用者の指示「訓練場ではなんのキャラか選ばずに入れるようにして、入ってから具でいつでも変えれるように」）。
+  //   前に訓練場で使った人物（この端末に覚えている）か、無ければ大廳で選んでいる英雄で入る。人物は訓練場の中の「具」の板で替える
+  function goArena() {
+    if (lobby.dataset.busy) return;
+    lobby.dataset.busy = '1';
+    const last = lastArenaSelf();
+    const char = last && CHARACTERS[last.char] ? last.char : pick.char;
+    const creature = last?.creature && CREATURES[last.creature]?.play ? last.creature : null;
+    enterArena({ char, creature });
+  }
   function go(to) {
-    if (to === 'arena') { flow = 'arena'; to = 'tchar'; }
-    else if (to === 'tchar' && step === 'hall') flow = 'tutorial';
+    if (to === 'arena') { goArena(); return; }
     // 圖鑑を閉じたら、動きと武器を片付けて、選んでいる人物を立たせ直す
     if (step === 'codex' && to !== 'codex') { codex.close(); show(); }
     const was = beastNow();
     step = to;
     if (beastNow() !== was) show();   // 教練の画面に入った・出た：大廳の人物を魔物・英雄に替える
     for (const [k, p] of Object.entries(panes)) p.hidden = k !== to;
-    const arenaFlow = to === 'tchar' && flow === 'arena';
-    head.innerHTML = ruby(HEADS[arenaFlow ? 'arena' : to]);   // 読みにくい漢字にはふりがな（ui/ruby.js）
+    head.innerHTML = ruby(HEADS[to]);   // 読みにくい漢字にはふりがな（ui/ruby.js）
     const seq = TSTEPS.includes(to) ? TSTEPS : STEPS, i = seq.indexOf(to);
-    stepEl.textContent = arenaFlow ? '' : i >= 0 ? `${i + 1} / ${seq.length}` : '';
-    if (tStart) tStart.innerHTML = arenaFlow ? ruby('入場') : tStartLabel;
+    stepEl.textContent = i >= 0 ? `${i + 1} / ${seq.length}` : '';
     backBtn.hidden = to === 'hall';
     if (to === 'hall') renderWho();
     if (to === 'arms') renderArms();
@@ -105,14 +109,6 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
   backBtn.addEventListener('click', () => go(BACK[step] || 'hall'));
   lobby.addEventListener('click', (e) => {
     const g = e.target.closest('[data-go]');
-    // 訓練場の「入場」：選んだ英雄（魔物）で、訓練場を作るように読み込み直す
-    if (g && g.dataset.go === 'tutorial' && step === 'tchar' && flow === 'arena') {
-      if (lobby.dataset.busy) return;
-      lobby.dataset.busy = '1';
-      g.textContent = `${L.loading}…`;
-      enterArena({ char: pick.char, creature: pick.side === 'beast' ? pick.beast : null });
-      return;
-    }
     if (g) { go(g.dataset.go); return; }
     if (e.target.closest('[data-act="settings"]')) onSettings();
   });
@@ -212,8 +208,7 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
   const tNote = document.getElementById('tchar-note'), heroNote = tNote?.textContent || '';
   const renderSide = () => {
     const beast = pick.side === 'beast';
-    if (tNote) tNote.textContent = flow === 'arena' ? `訓練場で${beast ? '操作する魔物' : '使う英雄'}を選ぶ。相手・相手の状態・自分の溜まりは、訓練場の中の板で選べる`
-      : beast ? '教練で操作する魔物を選ぶ（魔物は今は教練・訓練場だけ。戰鬥では英雄のまま）' : heroNote;
+    if (tNote) tNote.textContent = beast ? '教練で操作する魔物を選ぶ（魔物は今は教練・訓練場だけ。戰鬥では英雄のまま）' : heroNote;
     for (const b of sideEl?.children || []) { const on = b.dataset.side === pick.side; b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on); }
     if (tList) tList.hidden = beast;
     if (beastList) beastList.hidden = !beast;
@@ -289,7 +284,7 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
         const char = CHARACTERS[arena.char] ? arena.char : pick.char;
         const creature = arena.creature && CREATURES[arena.creature]?.play ? arena.creature : null;
         pick.char = char;
-        Promise.resolve(onStart(char, { ...loadouts[char], training: true, ...(creature ? { creature } : {}) }))
+        Promise.resolve(onStart(char, { ...loadouts[char], training: true, trainKeep: arena.keep || null, ...(creature ? { creature } : {}) }))
           .catch((err) => { console.error(err); window.__showError?.(`訓練場を始められませんでした: ${err.message}`); })
           .finally(() => {
             title.hidden = true;

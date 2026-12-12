@@ -1544,6 +1544,10 @@ body.pad #hud .act-btn, body.pad #hud .icon-btn, body.pad #stick { display: none
 .train .tr-opt[aria-pressed="true"] { border-color: var(--gold-hi); background: linear-gradient(180deg, rgba(140, 108, 44, .8), rgba(60, 44, 18, .9)); color: #fff6dc; box-shadow: 0 0 8px rgba(243, 220, 154, .35); }
 .train .tr-opt[aria-pressed="true"] .sub { color: #f0dfb4; }
 .train .tr-opt:disabled { opacity: .35; cursor: default; }
+/* 己（自分の人物。2026-12-12）：英雄の段と魔物の段。替えている間（読み込み直すまで）は、押した札だけ脈打つ */
+.train .tr-me .tr-grid + .tr-grid { margin-top: 5px; }
+.train .tr-me.busy .tr-opt[aria-pressed="true"] { opacity: 1; animation: tr-busy .8s ease-in-out infinite alternate; }
+@keyframes tr-busy { to { filter: brightness(1.45); } }
 .train .tr-best { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; align-items: center; }
 .train .tr-best span { font-family: var(--serif); font-size: 15px; color: var(--ink); padding-left: 4px; }
 .train .tr-best b { font-size: 22px; color: var(--gold-hi); }
