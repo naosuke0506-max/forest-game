@@ -1509,9 +1509,9 @@ body.pad #hud .act-btn, body.pad #hud .icon-btn, body.pad #stick { display: none
 @keyframes cxEye { 50% { box-shadow: 0 0 0 2px #2a0a06, 0 0 34px rgba(255,40,10,.85), 3px 6px 12px rgba(0,0,0,.6); } }
 @media (prefers-reduced-motion: reduce) { .cx-vol { animation: none !important; } }
 
-/* ---- 訓練場（2026-12-12。js/ui/training-panel.js）：左上の「具」・右の道具の板・連鎖の大きな数字 ---- */
+/* ---- 訓練場（2026-12-12。js/ui/training-panel.js）：右上の「具」・右の道具の板・連鎖の大きな数字 ---- */
 #hud.training .feed { display: block; }   /* 教練と同じ見出しの形だが、知らせ（相手を替えた・状態）は出す */
-.icon-btn.train-btn { top: calc(126px + var(--safe-t)); padding: 0; font-family: var(--serif); font-size: 20px; }   /* 視點のすぐ下 */
+.icon-btn.train-btn { left: auto; right: calc(16px + var(--safe-r)); top: calc(14px + var(--safe-t)); padding: 0; font-family: var(--serif); font-size: 20px; }   /* 右上（訓練場では順位を出さないので空いている。左上は性能表示の字と重なった） */
 .icon-btn.train-btn.on { box-shadow: 0 0 0 1.5px #0b0906, 0 0 0 3.5px var(--gold-hi), 0 0 0 5px #0b0906, 0 0 14px rgba(243, 220, 154, .55); }
 .train {
   position: absolute; right: calc(10px + var(--safe-r)); top: calc(10px + var(--safe-t)); bottom: calc(10px + var(--safe-b));

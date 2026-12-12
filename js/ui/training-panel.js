@@ -1,6 +1,6 @@
 // 訓練場の道具の板（2026-12-12。利用者の指示「チェインカウンターや、難しい条件もすぐに可能とする」）：
 //   右の引き出し。相手（英雄 6 人・魔物 7 体）・相手の動き・相手の状態（崩す）・自分の溜まり・連鎖の最高・退場。
-//   開く・閉じるのは左上の「具」ボタン・PC の P・コントローラーのクリエイトボタン（input/gamepad.js）。
+//   開く・閉じるのは右上の「具」ボタン・PC の P・コントローラーのクリエイトボタン（input/gamepad.js）。
 //   連鎖（続けて当てた数）の大きな数字（#chain）もここで描く。計算は game/training.js
 import { CHARACTERS, CREATURES } from '../game/data.js';
 import { TRAIN_HEROES, TRAIN_BEASTS, TRAIN_ROLES, TRAIN_STATES, elementName } from '../game/training.js';

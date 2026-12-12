@@ -1110,7 +1110,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   let holdT = isHost ? 0 : NET_HOLD, holdShown = false;
   const opening = () => {
     if (lesson) hud.centerMsg(`教練・${lesson.name}`, lesson.desc);
-    else if (training) hud.centerMsg('訓練場', '左上の「具」（P・クリエイト）で、相手と状態を選ぶ', 4);
+    else if (training) hud.centerMsg('訓練場', '右上の「具」（P・クリエイト）で、相手と状態を選ぶ', 4);
     else hud.centerMsg(`${match.phaseInfo.name}・${TIMES[match.phaseInfo.time].name}`, match.phaseInfo.note);
   };
   if (begun) opening();
