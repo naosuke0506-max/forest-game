@@ -80,7 +80,7 @@
     見た目（2026-12-04 に利用者の模型へ差し替えた）：体は `assets/creatures/`（`tools/characters/build_creature.py` が `creatures.json` の設定で作る。Meshy の骨は英雄と同じ骨の名前に直し、
     動きは耕屍の模型に入った Meshy の動き＋英雄の被弾・よろめきを骨ごとに移し、足を地面へそろえる。作り直したら、作業用の場所の `footz.py` で動きごとの足の高さを測る）。持つ道具（鍬・本）は `weapons.js` の `MODEL_FILES`、鎖童の鎖と鉄球は `js/render/ball-chain.js`
     （`tools/make_ball_chain.py`）。どの模型・道具・点かは `data.js` の `CREATURES` の `look`、動きの名前は `attack.clip`・`chant.clip`。作るのは `match-session.js` の `creatureView`。
-    **クリーチャーを足すときは** `CREATURES`（`look`・背刺を取れるかの `backstab` も）・`CREATURE_WAVES`・`creature-ai.js` の `fight`・`creatures.js` の `candidate`（出る所）・音・ふりがな・`creatures.json` に足す。
+    **クリーチャーを足すときは** `CREATURES`（`look`・背刺を取れるかの `backstab` も）・`CREATURE_WAVES`・`CREATURE_TYPES`（無いと入れ物が作られず森に出ない。2026-12-12 に處刑人で足し忘れた）・`creature-ai.js` の `fight`・`creatures.js` の `candidate`（出る所）・音・ふりがな・`creatures.json` に足す。
     叢鬼は 2026-12-06、籠屍は 2026-12-07 に入れた（下）。斧屍（手斧）は 2026-12-05 に入れた（誦屍の召喚だけで出る。動きは `tools/characters/hatchet_moves.py`。確かめは作業用の場所の `hatchettest.mjs`）。
     確かめは作業用の場所の `creaturetest.mjs`（計算だけ 31 項目）と `creatureshot.js`（本物のページ）・`nettest_cr.js`（2 つのタブでマルチ。この機械は 1 秒に 1 回ほどしか描けないので、決まった秒ではなく出来事を待つ）。`?creatures=0` で出さない
 - 大廳の背景は時代ごとにランダムで替わる予定（今は中世の城だけ）。時代を足すときは、広間の形・小物（`hall-room.js`・`hall-props.js`）を時代ごとに作り、
@@ -305,7 +305,7 @@
     斧屍の投斧（長押し）は `combat.js` の `throwAxe`（飛ぶ手斧は矢と同じ `projectiles` の `kind: 'axe'`・刺さったら拾うまで残る＝`axeOnGround`・投げている間は `f.axeOut`・素手は `fistOf`）、跳斬は必殺ボタン。
     處刑人（`CREATURES.headsman`。体 `assets/creatures/headsman.glb`・チェーンソー `chainsaw.glb`）のチェーンソーは当てている間ずっと削る（技の `grind`＝[始め, 終わり, 間の秒]・`combat.js` の `grindStep`）、
     咆哮は `sawRoar`、エンジンの音は `sfx.js` の `sawUpdate`（いちばん近い 1 人だけ鳴らし続ける）。動きは `tools/characters/headsman_moves.py`（腕を組んだ模型なので、歩きの上半身は `creatures.json` の `arms` で構えた姿に差し替える）。
-    確かめは作業用の場所の `hatchettest.mjs`（39 項目）・`headsmantest.mjs`（28 項目）・`hatchtut.js`・`hstut.js`（本物のページで教練を最後まで）・`hsshot.js`（大廳で處刑人の技の姿）
+    確かめは作業用の場所の `hatchettest.mjs`（39 項目）・`headsmantest.mjs`（28 項目）・`hatchtut.js`・`hstut.js`（本物のページで教練を最後まで）・`hsshot.js`（大廳で處刑人の技の姿）・`hspool.mjs`（處刑人が第 3 刻に本当に森に出るか）・`nettest_hs.js`（2 つのタブで處刑人・斧屍）。試験の `toHall` は、題の画面が出るまで最初の幕に触れ直す（読み込みの前に触れると消える）
 - **一人称は手から肘まで**（2026-12-11。利用者の指示）：自分の体は、前腕・手・指の骨の重みが半分より多い所だけ描く（`character-view.js` の `FP_DECL_VS`・`showFpArms`。影は体全部）。
   攻撃中に腕を肩から先まで潰すのはやめた（刃を隠す `guardEye`・`bladeBlocks` は残した）
 - **攻撃中の向き**（2026-12-06。利用者の指示「全キャラ共通：攻撃中、画面スクロールしても体の向きは変わらず入力した時の体の向きで攻撃」）：攻撃の行動は `movement.js` の `ATTACK_KINDS`、
