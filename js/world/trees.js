@@ -354,7 +354,7 @@ export function createModelTrees(app, config, seed, terrain, obstacles, models, 
     mesh.setPositions(pos); mesh.setNormals(nor); mesh.setColors(col); mesh.setIndices(idx);
     mesh.update();
     const mat = new pc.StandardMaterial();
-    mat.diffuseVertexColor = true;
+    mat.diffuseVertexColor = true; mat.vertexColorGamma = true;   // 頂点の色は sRGB で書いた（無いと白っぽい石に見える）
     mat.useMetalness = true; mat.metalness = 0; mat.gloss = 0.12;
     mat.update();
     const MAX = 48;
@@ -374,7 +374,7 @@ export function createModelTrees(app, config, seed, terrain, obstacles, models, 
     const S = stumpSet();
     const k = S.n % S.MAX;   // 多すぎたら古い物から使い回す
     tmpQ.setFromEulerAngles(0, (t.x * 37 + t.z * 11) % 360, 0);
-    tmpM.setTRS(tmpV.set(t.x, t.y - 0.05, t.z), tmpQ, new pc.Vec3(t.r * 1.15, 0.45, t.r * 1.15));
+    tmpM.setTRS(tmpV.set(t.x, t.y - 0.05, t.z), tmpQ, new pc.Vec3(t.r * 0.95, 0.42, t.r * 0.95));
     S.data.set(tmpM.data, k * 16);
     S.n++;
     S.mi.instancingCount = Math.min(S.n, S.MAX);

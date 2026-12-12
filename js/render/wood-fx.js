@@ -107,7 +107,7 @@ export function createWoodFx(app, { materials = null, groundAt }) {
   /**
    * 飛び散らせる：中心 (x, y, z)・広がり（横 w・高さ h）・飛ぶ向き (dx, dz)・板 planks 枚・木くず chips 個・板の長さ len
    */
-  function scatter({ x, y, z, w = 0.6, h = 1.2, dx = 0, dz = 1, planks = 6, chips = 10, len = [0.5, 1.1], floor = null }) {
+  function scatter({ x, y, z, w = 0.6, h = 1.2, dx = 0, dz = 1, planks = 6, chips = 10, len = [0.5, 1.1], floor = null, room = null }) {
     const fl = floor ?? groundAt(x, z, y + 0.5);
     for (let i = 0; i < planks + chips; i++) {
       const chip = i >= planks;
@@ -120,10 +120,33 @@ export function createWoodFx(app, { materials = null, groundAt }) {
         sx: chip ? L * 0.5 : rand(0.08, 0.16), sy: chip ? L * 0.35 : rand(0.025, 0.04), sz: L,
         q: new pc.Quat().setFromEulerAngles(rand(0, 360), rand(0, 360), rand(0, 360)),
         ax: new pc.Vec3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(), spin: rand(180, chip ? 900 : 520),
-        floor: fl, rest: false, life: chip ? rand(5, 8) : 90, chip, bounced: false,
+        floor: fl, rest: false, life: chip ? rand(5, 8) : 90, chip, bounced: false, room,
       };
+      if (room) keepIn(p);
       spawn(p);
     }
+  }
+
+  /**
+   * 部屋の中に留める（タンス・ベッドの破片が壁を抜けて家の外へ落ちないように）。
+   * 部屋（game/hiding.js の inRoom と同じ形：中心 x・z・向き yaw・横の半分 hw・奥行き z0〜z1）の外へ出たら、壁で跳ね返す
+   */
+  function keepIn(p) {
+    const r = p.room, a = (r.yaw * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+    const ox = p.x - r.x, oz = p.z - r.z;
+    let lx = ox * c - oz * s, lz = ox * s + oz * c;
+    let vx = p.vx * c - p.vz * s, vz = p.vx * s + p.vz * c;
+    const m = Math.max(p.sx, p.sz) / 2 + 0.05, hit = { v: false };
+    const clamp = (v, lo, hi, vel) => {
+      if (v < lo) { hit.v = true; return [lo, Math.abs(vel) * 0.35]; }
+      if (v > hi) { hit.v = true; return [hi, -Math.abs(vel) * 0.35]; }
+      return [v, vel];
+    };
+    [lx, vx] = clamp(lx, -r.hw + m, r.hw - m, vx);
+    [lz, vz] = clamp(lz, r.z0 + m, r.z1 - m, vz);
+    if (!hit.v) return;
+    p.x = r.x + lx * c + lz * s; p.z = r.z - lx * s + lz * c;
+    p.vx = vx * c + vz * s; p.vz = -vx * s + vz * c;
   }
 
   function write() {
@@ -151,7 +174,7 @@ export function createWoodFx(app, { materials = null, groundAt }) {
         if (item.ref.box) hideBox(item.ref.box);
         const b = item.ref.box || { h: 1 };
         const bed = item.type === 'bed';
-        scatter({ x: item.x, y: item.y, z: item.z, w: Math.min(1, item.hw * 2), h: bed ? 0.5 : b.h * 0.8, dx, dz, planks: bed ? 7 : 9, chips: 12, len: bed ? [0.5, 1.0] : [0.6, 1.3], floor: item.y });
+        scatter({ x: item.x, y: item.y, z: item.z, w: Math.min(1, item.hw * 2), h: bed ? 0.5 : b.h * 0.8, dx, dz, planks: bed ? 7 : 9, chips: 12, len: bed ? [0.5, 1.0] : [0.6, 1.3], floor: item.y, room: item.room });
       } else if (item.kind === 'door') {
         scatter({ x: item.x, y: item.y, z: item.z, w: item.hw * 1.6, h: 1.8, dx, dz, planks: 7, chips: 12, len: [0.6, 1.4] });
       } else {
@@ -162,7 +185,7 @@ export function createWoodFx(app, { materials = null, groundAt }) {
     chip(item, e = {}) {
       const dx = e.dx ?? 0, dz = e.dz ?? 1;
       const r = item.r ?? Math.min(item.hw ?? 0.3, item.hd ?? 0.3);
-      scatter({ x: item.x - dx * r, y: item.y + (item.kind === 'tree' ? 0.7 : 0.4), z: item.z - dz * r, w: 0.2, h: 0.5, dx: -dx, dz: -dz, planks: 0, chips: e.saw ? 3 : 5 });
+      scatter({ x: item.x - dx * r, y: item.y + (item.kind === 'tree' ? 0.7 : 0.4), z: item.z - dz * r, w: 0.2, h: 0.5, dx: -dx, dz: -dz, planks: 0, chips: e.saw ? 3 : 5, floor: item.kind === 'tree' ? null : item.y, room: item.room });
     },
     update(dt) {
       if (!pieces.length) return;
@@ -176,9 +199,10 @@ export function createWoodFx(app, { materials = null, groundAt }) {
         moved = true;
         p.vy -= G * dt;
         p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        if (p.room) keepIn(p);
         dq.setFromAxisAngle(p.ax, p.spin * dt);
         p.q.mul2(dq, p.q);
-        const fl = groundAt(p.x, p.z, p.y + 0.4);
+        const fl = p.room ? p.floor : groundAt(p.x, p.z, p.y + 0.4);
         if (Number.isFinite(fl) && fl > p.floor - 1.5) p.floor = fl;   // 段差を落ちる（家の外の地面など）。上の段へは上がらない
         if (p.y - p.sy / 2 <= p.floor) {
           if (!p.bounced && p.vy < -2.2) {   // 一度だけ跳ねる
