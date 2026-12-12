@@ -44,7 +44,22 @@ def reset():
     sc.view_settings.look = 'AgX - Medium High Contrast'
     sc.render.film_transparent = False
     w = bpy.data.worlds.new('world'); sc.world = w; w.use_nodes = True
-    bg = w.node_tree.nodes['Background']; bg.inputs[0].default_value = (0.012, 0.010, 0.009, 1); bg.inputs[1].default_value = 1.0
+    nt = w.node_tree; bg = nt.nodes['Background']
+    tc = nt.nodes.new('ShaderNodeTexCoord'); sep = nt.nodes.new('ShaderNodeSeparateXYZ'); nt.links.new(tc.outputs['Generated'], sep.inputs[0])
+    rp = nt.nodes.new('ShaderNodeValToRGB'); el = rp.color_ramp.elements
+    el[0].position, el[0].color = 0.35, (0.004, 0.003, 0.002, 1); el[1].position, el[1].color = 1.0, (0.16, 0.11, 0.07, 1)
+    nt.links.new(sep.outputs[2], rp.inputs[0])
+    nz = nt.nodes.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 2.2; nz.inputs['Detail'].default_value = 1.0
+    nt.links.new(tc.outputs['Generated'], nz.inputs['Vector'])
+    blob = nt.nodes.new('ShaderNodeValToRGB'); e2 = blob.color_ramp.elements
+    e2[0].position, e2[0].color = 0.58, (0, 0, 0, 1); e2[1].position, e2[1].color = 0.68, (1.6, 1.3, 0.95, 1)
+    nt.links.new(nz.outputs['Fac'], blob.inputs[0])
+    mx = nt.nodes.new('ShaderNodeMixRGB'); mx.blend_type = 'ADD'; mx.inputs[0].default_value = 1.0
+    nt.links.new(rp.outputs[0], mx.inputs[1])
+    ml = nt.nodes.new('ShaderNodeMixRGB'); ml.blend_type = 'MULTIPLY'; ml.inputs[0].default_value = 1.0
+    nt.links.new(blob.outputs[0], ml.inputs[1]); nt.links.new(rp.outputs[0], ml.inputs[2])
+    nt.links.new(ml.outputs[0], mx.inputs[2])
+    nt.links.new(mx.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = 1.0
     return sc
 
 # ---------------------------------------------------------------- 節点の手伝い
@@ -90,7 +105,7 @@ class Mat:
     def mix(self, fac, a, b, blend='MIX'):
         x = self.n('ShaderNodeMixRGB'); x.blend_type = blend
         for sock, v in ((x.inputs['Fac'], fac), (x.inputs['Color1'], a), (x.inputs['Color2'], b)):
-            if isinstance(v, (int, float)): sock.default_value = v
+            if isinstance(v, (int, float)): sock.default_value = v if sock.type == 'VALUE' else (v, v, v, 1)
             elif isinstance(v, tuple): sock.default_value = (*v, 1) if len(v) == 3 else v
             else: self.l(v, sock)
         return x.outputs[0]
@@ -109,7 +124,7 @@ class Mat:
         if normal is not None: self.l(normal, x.inputs['Normal'])
         return x.outputs[0]
     def ao(self, distance=0.01):
-        x = self.n('ShaderNodeAmbientOcclusion'); x.inputs['Distance'].default_value = distance; x.samples = 8; return x.outputs['AO']
+        x = self.n('ShaderNodeAmbientOcclusion'); x.inputs['Distance'].default_value = distance; x.samples = 8; x.only_local = True; return x.outputs['AO']
     def image(self, path, space='UV', non_color=True, extension='CLIP'):
         x = self.n('ShaderNodeTexImage'); x.image = bpy.data.images.load(path, check_existing=True)
         if non_color: x.image.colorspace_settings.name = 'Non-Color'
@@ -157,7 +172,7 @@ def mat_leather(name, base, dark, grain=520, rough=(0.42, 0.68), crease=1.0, wea
     col = M.mix(M.math('SUBTRACT', 1.0, dirt), col, (0.01, 0.008, 0.006), 'MIX')
     rgh = M.maprange(mott.outputs['Fac'], 0.3, 0.7, rough[0], rough[1])
     h = M.math('ADD', M.math('MULTIPLY', pits, 0.6), M.math('MULTIPLY', creaseM, -0.8))
-    M.set(**{'Base Color': col, 'Roughness': rgh, 'Normal': M.bump(h, 0.45, 0.0005)})
+    M.set(**{'Base Color': col, 'Roughness': rgh, 'Specular IOR Level': 0.32, 'Normal': M.bump(h, 0.45, 0.0005)})
     if sheen: M.set(**{'Sheen Weight': sheen, 'Sheen Roughness': 0.4})
     return M.m
 
@@ -181,7 +196,8 @@ def mat_paper(name, base, aged=0.5, fiber=1.0, foxing=0.3, edge=0.5, ruled=None,
         d = M.math('MINIMUM', du, dv)
         en = M.noise(co, 30, 6)
         d = M.math('ADD', d, M.math('MULTIPLY', M.math('SUBTRACT', en.outputs['Fac'], 0.5), 0.03))
-        burn = M.maprange(d, 0.0, 0.07, edge, 0.0)
+        burn = M.math('POWER', M.maprange(d, 0.0, 0.13, 1.0, 0.0), 2.2)
+        burn = M.math('MULTIPLY', burn, edge)
         col = M.mix(burn, col, (base[0] * 0.6, base[1] * 0.45, base[2] * 0.25))
     if ruled:
         img = M.image(ruled, 'UV')
@@ -239,7 +255,7 @@ def mat_wood(name, light, dark, scale=3.0, coat=0.5, grain_dir='Y'):
              'Normal': M.bump(M.math('ADD', fine.outputs['Fac'], M.math('MULTIPLY', scratch, -0.4)), 0.12, 0.0004)})
     return M.m
 
-def mat_metal(name, base, rough=0.32, rust=0.0, scratches=0.5, tarnish=0.5, rust_col=(0.30, 0.10, 0.03)):
+def mat_metal(name, base, rough=0.32, rust=0.0, scratches=0.5, tarnish=0.5, rust_col=(0.075, 0.026, 0.010)):
     M = Mat(name)
     co = M.coord('Object')
     n = M.noise(co, 60, 8, 0.6)
@@ -256,7 +272,7 @@ def mat_metal(name, base, rough=0.32, rust=0.0, scratches=0.5, tarnish=0.5, rust
         rn = M.noise(co, 18, 10, 0.65, 0.4)
         rm = M.ramp(rn.outputs['Fac'], [(0.0, (0, 0, 0)), (max(0.01, 0.62 - rust * 0.3), (0, 0, 0)), (0.68 - rust * 0.25, (1, 1, 1))])
         rn2 = M.noise(co, 140, 6)
-        rc = M.mix(rn2.outputs['Fac'], rust_col, (rust_col[0] * 1.6, rust_col[1] * 1.2, rust_col[2]))
+        rc = M.mix(rn2.outputs['Fac'], rust_col, (rust_col[0] * 2.4, rust_col[1] * 1.7, rust_col[2] * 1.2))
         col = M.mix(rm, col, rc)
         met = M.math('SUBTRACT', 1.0, rm)
         rgh = M.mix(rm, rgh, 0.92)
@@ -283,8 +299,8 @@ def mat_skin(name):
     vein = M.voronoi(M.mix(0.08, co, M.noise(co, 20, 4).outputs['Color'], 'LINEAR_LIGHT'), 55, 'DISTANCE_TO_EDGE')
     vm = M.ramp(vein.outputs['Distance'], [(0.0, (1, 1, 1)), (0.035, (0, 0, 0))])
     mott = M.noise(co, 10, 8, 0.6)
-    col = M.mix(mott.outputs['Fac'], srgb((176, 140, 128)), srgb((120, 80, 78)))
-    col = M.mix(M.math('MULTIPLY', vm, 0.7), col, srgb((70, 18, 40)))
+    col = M.mix(mott.outputs['Fac'], srgb((100, 72, 62)), srgb((52, 28, 26)))
+    col = M.mix(M.math('MULTIPLY', vm, 0.85), col, srgb((48, 8, 22)))
     wr = M.noise(M.coord('Object', (1, 6, 1)), 40, 6, 0.7)
     M.set(**{'Base Color': col, 'Roughness': M.maprange(mott.outputs['Fac'], 0.3, 0.7, 0.35, 0.6), 'Subsurface Weight': 0.35,
              'Subsurface Radius': (0.008, 0.003, 0.002), 'Coat Weight': 0.25, 'Coat Roughness': 0.3,
@@ -351,6 +367,25 @@ def mat_decal(name, mask_path, shader, invert=False, threshold=None, bump=0.0, c
     M.m.blend_method = 'HASHED'
     return M.m
 
+def mat_blood(name, mask_path, fresh=False, gain=1.0):
+    """血の跡：型の濃さ（縁が濃い）で、薄く染みた赤茶〜濃い黒赤。fresh は濡れて光る"""
+    M = Mat(name)
+    img = M.image(mask_path, 'UV')
+    n = M.noise(M.coord('Object'), 500, 6)
+    dens = M.math('MULTIPLY', img.outputs['Color'], M.maprange(n.outputs['Fac'], 0.3, 0.7, 0.8 * gain, 1.15 * gain))
+    alpha = M.maprange(dens, 0.03, 0.30, 0.0, 1.0)
+    if fresh:
+        col = M.mix(M.maprange(dens, 0.2, 0.9, 0, 1), srgb((128, 14, 14)), srgb((42, 2, 4)))
+        M.set(**{'Base Color': col, 'Roughness': 0.1, 'Coat Weight': 0.9, 'Coat Roughness': 0.05,
+                 'Normal': M.bump(dens, 0.25, 0.0004)})
+    else:
+        col = M.mix(M.maprange(dens, 0.15, 0.85, 0, 1), srgb((150, 66, 48)), srgb((52, 10, 8)))
+        M.set(**{'Base Color': col, 'Roughness': M.maprange(dens, 0.2, 0.9, 0.75, 0.35)})
+    tr = M.n('ShaderNodeBsdfTransparent')
+    mx = M.n('ShaderNodeMixShader'); M.l(alpha, mx.inputs[0]); M.l(tr.outputs[0], mx.inputs[1]); M.l(M.b.outputs[0], mx.inputs[2])
+    M.l(mx.outputs[0], M.out.inputs[0])
+    return M.m
+
 def foil(color=(0.95, 0.70, 0.30), rough=0.22):
     def f(M):
         n = M.noise(M.coord('Object'), 300, 6)
@@ -398,6 +433,18 @@ def plane(name, x0, x1, y0, y1, z, mat, sub=1):
 
 def decal(name, x0, x1, y0, y1, z, mask, shader, **kw):
     return plane(name, x0, x1, y0, y1, z, mat_decal(name, mask, shader, **kw))
+
+def surf_decal(name, x0, x1, y0, y1, surf, mat, n=24, lift=0.00025):
+    """曲がった頁の上に沿わせて貼る（surf(x, y) が頁の高さ）"""
+    verts, faces, uvs = [], [], []
+    for j in range(n + 1):
+        for i in range(n + 1):
+            x, y = x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * j / n
+            verts.append((x, y, surf(x, y) + lift)); uvs.append((i / n, j / n))
+    for j in range(n):
+        for i in range(n):
+            a = j * (n + 1) + i; faces.append((a, a + 1, a + n + 2, a + n + 1))
+    return mesh_obj(name, verts, faces, mat, uvs, smooth=True)
 
 def cylinder(name, p0, p1, r, mat, n=16, caps=True):
     p0, p1 = Vector(p0), Vector(p1)
@@ -462,31 +509,40 @@ def rivet(name, at, r, mat):
     return ob
 
 # ---------------------------------------------------------------- 頁の塊（開いた本の片側）
-def page_block(name, side, W, H, S, z0, mats, deckle=0.0, seed=0, curl=1.0):
+def page_block(name, side, W, H, S, z0, mats, deckle=0.0, seed=0, curl=1.0, fan=0.0045):
     """side：+1 右頁・−1 左頁。u（背からの距離）0〜W、高さ H、厚み S。上の面は紙、まわりは頁の縁。
-       背の近くで紙が沈み（のど）、少し外へ下がる"""
+       背の近くで紙が沈み（のど）、外の縁へ少し下がる。外の縁の先 fan m は、重なった頁の縁が斜めに見える所（縁の質感）"""
     rnd = random.Random(seed)
-    nx, ny = 64, 40
+    nx, ny, nf = 72, 40, 5
     def ztop(u):
-        g = 1 - math.exp(-u / (0.012 * curl))
-        return z0 + S * g * (1 - 0.18 * (u / W) ** 2) + 0.0035 * math.sin(math.pi * min(1, u / (0.06))) * (1 - u / W) * curl
+        u = min(u, W)
+        g = 1 - math.exp(-u / (0.022 * curl))
+        return z0 + S * g * (1 - 0.22 * (u / W) ** 1.6) + 0.004 * math.sin(math.pi * min(1, u / 0.09)) * (1 - u / W) * curl
+    ph = [rnd.uniform(0, 6.28) for _ in range(6)]
+    def cockle(u, v):   # 紙のうねり（±1 mm ほど。のどと縁では小さく）
+        k = min(1.0, u / 0.03) * min(1.0, (W - u) / 0.01 + 0.2)
+        return k * 0.0007 * (math.sin(u * 61 + ph[0]) * math.sin(v * 37 + ph[1]) + 0.6 * math.sin(u * 23 + v * 41 + ph[2])
+                             + 0.4 * math.sin(u * 97 - v * 19 + ph[3]))
     verts, faces, uvs, idx = [], [], [], []
-    def dx(u, v):
-        if not deckle: return 0.0, 0.0
-        return rnd.uniform(-deckle, deckle) if u >= W - 1e-6 else 0.0, rnd.uniform(-deckle, deckle) if abs(abs(v) - H / 2) < 1e-6 else 0.0
+    cols = [W * i / nx for i in range(nx + 1)]
+    zW = ztop(W)
+    fanc = [(W + fan * (k / nf) ** 0.8, zW - (zW - z0) * 0.85 * (k / nf) ** 1.5) for k in range(1, nf + 1)]
     grid = {}
     for j in range(ny + 1):
-        for i in range(nx + 1):
-            u = W * (i / nx) ** 1.0
-            v = -H / 2 + H * j / ny
-            ex, ey = dx(u, v) if (i == nx or j in (0, ny)) else (0.0, 0.0)
+        v = -H / 2 + H * j / ny
+        dv = rnd.uniform(-deckle, deckle) if deckle else 0.0
+        for i in range(nx + 1 + nf):
+            if i <= nx: u, z = cols[i], ztop(cols[i]) + cockle(cols[i], v)
+            else: u, z = fanc[i - nx - 1]
+            ex = dv if (deckle and i >= nx) else 0.0
+            ey = rnd.uniform(-deckle, deckle) if (deckle and j in (0, ny)) else 0.0
             grid[(i, j)] = len(verts)
-            verts.append((side * (u + ex), v + ey, ztop(u))); uvs.append((i / nx, j / ny))
+            verts.append((side * (u + ex), v + ey, z)); uvs.append((min(1.0, u / W), j / ny))
     for j in range(ny):
-        for i in range(nx):
+        for i in range(nx + nf):
             a, b, c, d = grid[(i, j)], grid[(i + 1, j)], grid[(i + 1, j + 1)], grid[(i, j + 1)]
-            faces.append((a, b, c, d) if side > 0 else (a, d, c, b)); idx.append(0)
-    # まわりの壁：外の縁（u=W）・頭（v=+H/2）・地（v=−H/2）
+            faces.append((a, b, c, d) if side > 0 else (a, d, c, b)); idx.append(0 if i < nx else 1)
+    # まわりの壁：外の縁・頭（v=+H/2）・地（v=−H/2）
     def skirt(chain_ids):
         for a, b in zip(chain_ids[:-1], chain_ids[1:]):
             pa, pb = verts[a], verts[b]
@@ -494,11 +550,12 @@ def page_block(name, side, W, H, S, z0, mats, deckle=0.0, seed=0, curl=1.0):
             ib = len(verts); verts.append((pb[0], pb[1], z0)); uvs.append(uvs[b])
             f = (a, b, ib, ia)
             faces.append(f if side > 0 else f[::-1]); idx.append(1)
-    skirt([grid[(nx, j)] for j in range(ny + 1)])
-    skirt([grid[(i, ny)] for i in range(nx, -1, -1)])
-    skirt([grid[(i, 0)] for i in range(nx + 1)])
+    last = nx + nf
+    skirt([grid[(last, j)] for j in range(ny + 1)])
+    skirt([grid[(i, ny)] for i in range(last, -1, -1)])
+    skirt([grid[(i, 0)] for i in range(last + 1)])
     ob = mesh_obj(name, verts, faces, uvs=uvs, mats=mats, mat_idx=idx, smooth=True)
-    return ob, ztop
+    return ob, ztop, (lambda u, v: ztop(u) + cockle(min(max(u, 0.0), W), v))
 
 # ---------------------------------------------------------------- 卷ごとの本
 #   W・H：表紙の板の幅・高さ（m）、T：閉じた厚み、board：板の厚み、over：板が頁より出る分
@@ -525,11 +582,11 @@ def materials(theme):
                     paper=lambda m: mat_paper('paper' + m, srgb((206, 184, 146)), aged=0.9, fiber=2.2, foxing=0.5, edge=0.7, mirror=m == 'L'),
                     edge=mat_page_edge('edge', srgb((190, 166, 128)), dirt=0.6))
     if theme == 'chusei':
-        return dict(cover=mat_leather('oxblood', srgb((92, 22, 20)), srgb((40, 8, 8)), grain=600, rough=(0.38, 0.6), wear=srgb((128, 52, 38))),
-                    paper=lambda m: mat_paper('parch' + m, srgb((232, 214, 176)), aged=0.6, foxing=0.35, edge=0.45, mirror=m == 'L'),
+        return dict(cover=mat_leather('oxblood', srgb((104, 22, 20)), srgb((46, 8, 8)), grain=600, rough=(0.38, 0.6), wear=srgb((128, 52, 38))),
+                    paper=lambda m: mat_paper('parch' + m, srgb((232, 212, 172)), aged=0.95, foxing=0.45, edge=0.75, mirror=m == 'L'),
                     edge=mat_page_edge('gilt', srgb((220, 200, 160)), gilt=True))
     if theme == 'kinsei':
-        return dict(cover=mat_cloth('indigo', srgb((34, 46, 78)), srgb((18, 24, 44)), scale=2200, fuzz=0.2),
+        return dict(cover=mat_cloth('indigo', srgb((30, 42, 92)), srgb((12, 18, 46)), scale=2200, fuzz=0.08),
                     paper=lambda m: mat_paper('washi' + m, srgb((236, 226, 202)), aged=0.4, fiber=2.8, foxing=0.15, edge=0.3, mirror=m == 'L'),
                     edge=mat_page_edge('edge', srgb((228, 216, 190)), dirt=0.2))
     if theme == 'gendai':
@@ -564,9 +621,9 @@ def materials(theme):
 # 共通の小物の質感（場面ごとに作る）
 def common_mats():
     return dict(
-        brass=mat_metal('brass', srgb((196, 150, 72)), rough=0.3, scratches=0.6, tarnish=0.7),
-        iron=mat_metal('iron', srgb((54, 52, 50)), rough=0.5, rust=0.5, tarnish=0.6),
-        rusty=mat_metal('rusty', srgb((70, 60, 54)), rough=0.55, rust=0.9, tarnish=0.5),
+        brass=mat_metal('brass', srgb((200, 154, 76)), rough=0.26, scratches=0.35, tarnish=0.4),
+        iron=mat_metal('iron', srgb((58, 56, 54)), rough=0.48, rust=0.25, tarnish=0.6),
+        rusty=mat_metal('rusty', srgb((64, 58, 54)), rough=0.55, rust=0.7, tarnish=0.5),
         steel=mat_metal('steel', srgb((150, 150, 152)), rough=0.28, scratches=0.8, tarnish=0.5),
         bone=mat_bone('bone'),
         thong=mat_leather('thong', srgb((110, 76, 44)), srgb((60, 40, 22)), grain=900, rough=(0.5, 0.75)),
@@ -639,11 +696,11 @@ def cover_dress(theme, C, W, H, ztop, x0=0.0, flip=1):
         decal('tape', X0, X1, -H / 2, H / 2, z + 0.0001, D('tape_zohyo'), {'Base Color': srgb((206, 196, 170)), 'Roughness': 0.7})
         decal('hand', X0, X1, -H / 2, H / 2, z + 0.0002, D('title_zohyo'), INK)
         bx0, bx1 = xs(W * 0.42, W * 0.62)
-        decal('blood', bx0 - 0.04, bx1 + 0.04, -H * 0.42, -H * 0.06, z + 0.0003, D('blood2'), DRIED, bump=0.2)
+        plane('blood', bx0 - 0.04, bx1 + 0.04, -H * 0.42, -H * 0.06, z + 0.0003, mat_blood('blood', D('blood2')))
         ex, _ = xs(W - 0.016, W - 0.016)
         box('band', ex - 0.003, ex + 0.003, -H / 2 - 0.001, H / 2 + 0.001, ztop, ztop + 0.0014, C['elastic'], 0.0005)
     elif theme == 'kyoteki':
-        full('title', D('title_kyoteki'), {'Base Color': srgb((60, 58, 56)), 'Metallic': 1.0, 'Roughness': 0.4}, bump=-0.4)
+        full('title', D('title_kyoteki'), {'Base Color': srgb((150, 146, 140)), 'Metallic': 0.55, 'Roughness': 0.45}, bump=-0.4)
         full('claw', D('claw'), {'Base Color': srgb((70, 54, 40)), 'Roughness': 0.95}, bump=-1.2)
         for yy in (-H * 0.36, H * 0.36):   # 鉄の帯と鋲
             a, b = xs(-0.002, W + 0.002)
@@ -677,7 +734,7 @@ def cover_dress(theme, C, W, H, ztop, x0=0.0, flip=1):
         a, b = xs(-0.012, W + 0.012)
         chain('ch1', [(a, H * 0.38, ztop + 0.006), (b, H * 0.30, ztop + 0.006)], 0.0075, C['rusty'], sag=0.002)
         chain('ch2', [(a, -H * 0.34, ztop + 0.006), (b, -H * 0.40, ztop + 0.006)], 0.0075, C['rusty'], sag=0.002)
-        full('blood', D('blood1'), DRIED, bump=0.2)
+        plane('blood', X0, X1, -H / 2, H / 2, z + 0.0003, mat_blood('blood', D('blood1'), gain=0.9))
     elif theme == 'shokei':
         a, b = xs(0.01, W - 0.006)
         box('plate', a, b, -H / 2 + 0.012, H / 2 - 0.012, ztop, ztop + 0.0025, C['rusty'], 0.0012)
@@ -686,7 +743,7 @@ def cover_dress(theme, C, W, H, ztop, x0=0.0, flip=1):
                 rx, _ = xs(xx, 0)
                 rivet('r', (rx, -H / 2 + 0.03 + (H - 0.06) * i / 4, ztop + 0.0026), 0.0026, C['iron'])
         decal('title', X0, X1, -H / 2, H / 2, ztop + 0.0028, D('title_shokei'), {'Base Color': srgb((200, 190, 170)), 'Roughness': 0.75})
-        decal('blood', X0, X1, -H / 2, H / 2, ztop + 0.0029, D('blood0'), BLOOD, bump=0.3)
+        plane('blood', X0, X1, -H / 2, H / 2, ztop + 0.0029, mat_blood('blood', D('blood0'), fresh=True))
         # チェーンソーの鎖（横に巻いた刃）
         a, b = xs(-0.012, W + 0.012)
         saw_chain('saw', a, b, -H * 0.18, ztop + 0.0045, C['steel'])
@@ -730,11 +787,36 @@ def closed_book(theme, C=None, at=Matrix(), dress=True):
     return M
 
 # ---------------------------------------------------------------- 机・光・カメラ
+def mat_desk(name, light, dark):
+    """机の板：幅 14 cm ほどの板を並べ、板ごとに色と木目をずらす。継ぎ目は暗い溝"""
+    M = Mat(name)
+    co = M.coord('Object')
+    sep = M.n('ShaderNodeSeparateXYZ'); M.l(co, sep.inputs[0])
+    plank = M.math('FLOOR', M.math('DIVIDE', sep.outputs[1], 0.14))
+    frac = M.math('FRACT', M.math('DIVIDE', sep.outputs[1], 0.14))
+    seam = M.math('LESS_THAN', frac, 0.012)
+    comb = M.n('ShaderNodeCombineXYZ')
+    M.l(M.math('ADD', sep.outputs[0], M.math('MULTIPLY', plank, 3.7)), comb.inputs[0])
+    M.l(M.math('MULTIPLY', sep.outputs[1], 1.6), comb.inputs[1]); M.l(M.math('MULTIPLY', plank, 1.3), comb.inputs[2])
+    mp = M.n('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (0.08, 1, 1); M.l(comb.outputs[0], mp.inputs['Vector'])
+    rings = M.wave(mp.outputs[0], 9, 'BANDS', 'Y', 14.0, 5.0)
+    fine = M.noise(mp.outputs[0], 90, 8, 0.65, 1.2)
+    tint = M.noise(comb.outputs[0], 0.6, 2)
+    base = M.mix(M.maprange(tint.outputs['Fac'], 0.35, 0.65, 0, 1), light, tuple(v * 0.75 for v in light))
+    col = M.mix(M.math('MULTIPLY', rings.outputs['Fac'], 0.55), base, dark)
+    col = M.mix(M.math('MULTIPLY', fine.outputs['Fac'], 0.22), col, tuple(v * 0.5 for v in dark))
+    col = M.mix(seam, col, (0.004, 0.003, 0.002))
+    wear = M.noise(co, 2.5, 6)
+    rough = M.maprange(wear.outputs['Fac'], 0.3, 0.7, 0.32, 0.62)
+    h = M.math('ADD', M.math('MULTIPLY', fine.outputs['Fac'], 0.4), M.math('MULTIPLY', seam, -1.5))
+    M.set(**{'Base Color': col, 'Roughness': rough, 'Coat Weight': 0.35, 'Coat Roughness': 0.25, 'Normal': M.bump(h, 0.25, 0.0006)})
+    return M.m
+
 def desk(theme):
     if theme == 'mirai':
         m = mat_metal('deskm', srgb((30, 32, 36)), rough=0.45, scratches=0.4, tarnish=0.1)
     else:
-        m = mat_wood('desk', srgb((92, 58, 34)), srgb((36, 20, 12)), 4.0, 0.55, 'X')
+        m = mat_desk('desk', srgb((70, 42, 24)), srgb((22, 12, 6)))
     plane('desk', -1.4, 1.4, -1.0, 1.0, 0.0, m)
 
 def lights(kind='desk', theme=''):
@@ -745,14 +827,19 @@ def lights(kind='desk', theme=''):
         return ob
     if kind == 'desk':
         warm = (1.0, 0.80, 0.58) if theme not in ('mirai',) else (0.85, 0.92, 1.0)
-        area('key', (-0.55, 0.55, 0.95), (0.02, 0, 0), 0.7, 95, warm)
-        area('fill', (0.7, -0.45, 0.7), (0, 0, 0), 1.2, 16, (0.72, 0.82, 1.0))
+        # 鍵の光：左上の低めの所からの灯り（スポットで本のまわりを明るく、机の端は暗く）。頁の反りとのどの影が出る
+        S_ = bpy.data.lights.new('key', 'SPOT'); S_.energy = 170; S_.color = warm; S_.shadow_soft_size = 0.22
+        S_.spot_size = math.radians(44); S_.spot_blend = 1.0
+        ob = bpy.data.objects.new('key', S_); bpy.context.collection.objects.link(ob); ob.location = (-0.62, 0.42, 0.62)
+        ob.rotation_euler = (Vector((0.03, -0.02, 0)) - ob.location).to_track_quat('-Z', 'Y').to_euler()
+        if theme == 'mirai': area('fill', (1.1, -0.2, 0.25), (0, 0, 0), 0.6, 12, (0.72, 0.82, 1.0))
+        else: area('fill', (0.7, -0.5, 0.8), (0, 0, 0), 1.2, 7, (0.72, 0.82, 1.0))
         if theme == 'maou':
-            area('red', (0.3, -0.5, 0.25), (0, 0, 0.02), 0.4, 25, (1.0, 0.12, 0.05))
+            area('red', (0.3, -0.5, 0.25), (0, 0, 0.02), 0.4, 12, (1.0, 0.12, 0.05))
     else:   # 書架
-        area('key', (-0.9, -1.4, 1.9), (0, 0, 0.45), 1.0, 520, (1.0, 0.80, 0.56))
-        area('fill', (1.2, -1.5, 0.7), (0, 0, 0.4), 1.6, 120, (0.65, 0.78, 1.0))
-        area('top', (0, -0.35, 1.25), (0, 0, 0.5), 1.4, 80, (1.0, 0.86, 0.66))
+        area('key', (-1.0, -1.5, 1.7), (0.1, 0, 0.42), 0.8, 230, (1.0, 0.78, 0.52))
+        area('fill', (1.4, -1.6, 0.6), (0, 0, 0.4), 1.6, 30, (0.65, 0.78, 1.0))
+        area('top', (0, -0.45, 1.2), (0, 0, 0.5), 1.0, 22, (1.0, 0.86, 0.66))
 
 def top_camera(width_m, aspect):
     cam = bpy.data.cameras.new('cam'); cam.lens = 50; cam.sensor_width = 36; cam.sensor_fit = 'HORIZONTAL'
@@ -791,7 +878,7 @@ def open_book(theme, layout):
         box('spineb', -spine, spine, -H / 2, H / 2, -0.001, tb * 0.6, M['cover'], 0.0005)
         z0 = tb
         S = (T - 2 * tb) / 2
-    rects = {}
+    rects = {}; surfs = {}
     Wp, Hp = W - o - 0.002, H - 2 * o
     for side, tag in ((-1, 'L'), (1, 'R')):
         if theme == 'mirai':
@@ -802,8 +889,9 @@ def open_book(theme, layout):
             corners = [(side * gx, H / 2 - 0.008), (side * (gx + uW), H / 2 - 0.008), (side * (gx + uW), -H / 2 + 0.008), (side * gx, -H / 2 + 0.008)]
             zc = [ztop(0)] * 4
         else:
-            pb, ztop = page_block('pages' + tag, side, Wp, Hp, S, z0, [M['paper'](tag), M['edge']],
-                                  deckle=0.0025 if theme == 'genshi' else 0.0, seed=7 if side > 0 else 8)
+            pb, ztop, sf = page_block('pages' + tag, side, Wp, Hp, S, z0, [M['paper'](tag), M['edge']],
+                                      deckle=0.0025 if theme == 'genshi' else 0.0, seed=7 if side > 0 else 8)
+            surfs[tag] = (lambda sf_: (lambda x, y: sf_(abs(x) - 0.0015, y)))(sf)
             pb.location.x = side * 0.0015
             gx = 0.0015; uW = Wp
             corners = [(side * gx, Hp / 2), (side * (gx + uW), Hp / 2), (side * (gx + uW), -Hp / 2), (side * gx, -Hp / 2)]
@@ -828,15 +916,12 @@ def open_book(theme, layout):
                               [(0, 1, 2), (5, 4, 3), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)], C['brass'])
                 for p in ob.data.polygons: p.flip() if s * sy < 0 else None
     if theme == 'zohyo':
-        zz = rects['R'][2](0.1)
-        decal('ring', 0.07, 0.13, -0.09, -0.03, zz + 0.0004, D('ring1'), {'Base Color': srgb((120, 80, 40)), 'Roughness': 0.85})
-        zl = rects['L'][2](0.1)
-        decal('bl', -0.13, -0.05, 0.03, 0.10, zl + 0.0004, D('blood3'), DRIED, bump=0.15)
+        surf_decal('ring', 0.06, 0.13, -0.10, -0.03, surfs['R'], mat_decal('ring', D('ring1'), {'Base Color': srgb((128, 88, 50)), 'Roughness': 0.85}))
+        surf_decal('bl', -0.13, -0.05, 0.03, 0.11, surfs['L'], mat_blood('bl', D('blood3')))
         box('band', -spine - W - 0.02, -spine - W - 0.014, -H / 2, H / 2, 0, 0.0014, C['elastic'], 0.0005)
     if theme == 'shokei':
-        zr = rects['R'][2](0.12); zl = rects['L'][2](0.12)
-        decal('b1', 0.03, 0.15, 0.02, 0.14, zr + 0.0004, D('blood4'), DRIED, bump=0.1)
-        decal('b2', -0.16, -0.08, -0.12, -0.04, zl + 0.0004, D('blood5'), DRIED, bump=0.1)
+        surf_decal('b1', 0.03, 0.15, 0.02, 0.14, surfs['R'], mat_blood('b1', D('blood4')))
+        surf_decal('b2', -0.16, -0.08, -0.12, -0.04, surfs['L'], mat_blood('b2', D('blood5'), gain=0.8))
         saw_chain('saw', -spine - W - 0.03, spine + W + 0.03, -H / 2 - 0.03, 0.003, C['steel'])
     if theme == 'kyoteki':
         for s in (-1, 1):
@@ -893,12 +978,17 @@ def shelf_shot(layout):
     box('floor', -2, 2, -2, 0.5, -0.07, -0.06, mat_wood('floor', srgb((60, 40, 26)), srgb((20, 12, 8)), 3, 0.3, 'X'), 0.0)
     plane('wall', -2.5, 2.5, 0.021, 0.022, 0, mat_simple('wall', srgb((30, 24, 20)), 0.9))
     # 真鍮の札（棚の前の縁）
+    PM = Mat('plaque'); bn = PM.noise(PM.coord('Object', (1, 60, 1)), 40, 3)   # 横に擦った細い筋（ヘアライン）
+    PM.set(**{'Base Color': srgb((214, 168, 92)), 'Metallic': 1.0, 'Roughness': PM.maprange(bn.outputs['Fac'], 0.3, 0.7, 0.28, 0.4)})
+    plaque_m = PM.m
     for z, nm in ((0.46, 'plaque_hero'), (0.0, 'plaque_beast')):
-        pw, ph = 0.24, 0.045
-        pl = box('plaque', -pw / 2, pw / 2, -D_ - 0.006, -D_ - 0.004, z + 0.0005, z + 0.0005 + ph, C['brass'], 0.001)
-        dm = mat_decal('engr', D(nm), {'Base Color': srgb((30, 22, 10)), 'Roughness': 0.6}, bump=-0.6)
-        verts = [(-pw / 2 + 0.004, -D_ - 0.0062, z + 0.0005 + 0.003), (pw / 2 - 0.004, -D_ - 0.0062, z + 0.0005 + 0.003),
-                 (pw / 2 - 0.004, -D_ - 0.0062, z + 0.0005 + ph - 0.003), (-pw / 2 + 0.004, -D_ - 0.0062, z + 0.0005 + ph - 0.003)]
+        # 札は棚板の前の縁に打ちつける（本の前をふさがない）。磨いた真鍮
+        pw, ph, zb = 0.30, 0.05, z - 0.026
+        pl = box('plaque', -pw / 2, pw / 2, -D_ - 0.007, -D_ - 0.004, zb, zb + ph, plaque_m, 0.0012)
+        for sx in (-1, 1): rivet('pr', (sx * (pw / 2 - 0.008), -D_ - 0.0072, zb + ph / 2), 0.0028, plaque_m)
+        dm = mat_decal('engr', D(nm), {'Base Color': srgb((14, 10, 5)), 'Roughness': 0.75}, bump=-0.8)
+        verts = [(-pw / 2 + 0.004, -D_ - 0.0072, zb + 0.003), (pw / 2 - 0.004, -D_ - 0.0072, zb + 0.003),
+                 (pw / 2 - 0.004, -D_ - 0.0072, zb + ph - 0.003), (-pw / 2 + 0.004, -D_ - 0.0072, zb + ph - 0.003)]
         mesh_obj('engr', verts, [(0, 1, 2, 3)], dm, uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
     # 本を立てて並べる（表紙を前へ。少し後ろへもたれる）
     hot = {}
@@ -911,21 +1001,19 @@ def shelf_shot(layout):
             P = THEMES[t]; W, H, T = P['W'], P['H'], P['T']
             lean = math.radians(rnd.uniform(7, 11))
             # 本の局所（背 x=0・前小口 x=W・高さ y・表紙 z=T）→ 立てる：y→z、z→−y。下の縁を棚に
-            rtl = P.get('rtl')
-            base = Matrix.Translation((x + (W if rtl else 0), -D_ + 0.05 + T, z + 0.001)) @ Matrix.Rotation(-lean, 4, 'X') \
+            base = Matrix.Translation((x, -D_ + 0.05 + T, z + 0.001)) @ Matrix.Rotation(-lean, 4, 'X') \
                 @ Matrix.Translation((0, 0, H / 2)) @ Matrix.Rotation(math.pi / 2, 4, 'X')
-            if rtl: base = base @ Matrix.Scale(-1, 4, Vector((1, 0, 0)))
             closed_book(t, C, at=base)
             corners = [base @ Vector(c) for c in [(0, H / 2, T), (W, H / 2, T), (W, -H / 2, T), (0, -H / 2, T)]]
             hot[t] = corners
             x += W + gap
     cam = bpy.data.cameras.new('cam'); cam.lens = 42; cam.sensor_width = 36
     co = bpy.data.objects.new('cam', cam); bpy.context.collection.objects.link(co)
-    co.location = (0, -1.62, 0.47); co.rotation_euler = (math.radians(90), 0, 0)
+    co.location = (0, -D_ - 1.95, 0.45); co.rotation_euler = (math.radians(90), 0, 0)
     bpy.context.scene.camera = co
     bpy.context.view_layer.update()
     layout['shelf'] = {'res': RES, 'books': {t: [project(co, c) for c in cs] for t, cs in hot.items()},
-                       'plaques': {'hero': project(co, (0, -D_ - 0.006, 0.46 + 0.023)), 'beast': project(co, (0, -D_ - 0.006, 0.023))}}
+                       'plaques': {'hero': project(co, (0, -D_ - 0.007, 0.46 - 0.001)), 'beast': project(co, (0, -D_ - 0.007, -0.001))}}
     render(os.path.join(OUT, 'shelf.png'))
 
 # ----------------------------------------------------------------

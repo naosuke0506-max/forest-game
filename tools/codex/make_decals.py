@@ -4,7 +4,7 @@
 #   使い方（普通の Python。PIL が要る）：python3 tools/codex/make_decals.py [出す所＝tools/codex/build/decals]
 #   字の形は Noto Serif CJK JP（SIL Open Font License。Debian の fonts-noto-cjk）。絵に焼き込むだけで、字の形そのものは配らない
 import math, os, random, sys
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), 'build', 'decals')
 os.makedirs(OUT, exist_ok=True)
@@ -193,7 +193,12 @@ def splatter(seed, size=1024, n=1, drips=True, name='blood'):
     for _ in range(n):
         cx, cy = rnd.uniform(.3, .7) * size, rnd.uniform(.3, .7) * size
         r = rnd.uniform(.08, .14) * size
-        dr.ellipse([cx - r, cy - r, cx + r, cy + r], fill=255)
+        ph = [rnd.uniform(0, 6.28) for _ in range(5)]
+        blob = [(cx + math.cos(a) * r * rr, cy + math.sin(a) * r * rr)
+                for k in range(120) for a in [2 * math.pi * k / 120]
+                for rr in [1 + .13 * math.sin(3 * a + ph[0]) + .08 * math.sin(5 * a + ph[1]) + .05 * math.sin(9 * a + ph[2])
+                           + .03 * math.sin(17 * a + ph[3])]]
+        dr.polygon(blob, fill=255)   # 丸ではなく、ゆがんだ溜まり
         for _ in range(60):   # 飛び散った粒
             a = rnd.uniform(0, 2 * math.pi); d = r * rnd.uniform(1.0, 3.2); s = r * rnd.uniform(.02, .16) * (1.6 - d / (3.2 * r))
             x, y = cx + math.cos(a) * d, cy + math.sin(a) * d
@@ -206,7 +211,20 @@ def splatter(seed, size=1024, n=1, drips=True, name='blood'):
                 dr.rounded_rectangle([x - w / 2, cy, x + w / 2, cy + r * .4 + L], radius=w / 2, fill=255)
                 dr.ellipse([x - w * .8, cy + r * .4 + L - w * .8, x + w * .8, cy + r * .4 + L + w * .8], fill=255)
     im = im.filter(ImageFilter.GaussianBlur(1.6))
-    save(im, name)
+    # 濃さ：乾いた血は縁が濃く（輪じみ）、中は薄くむらがある
+    rim = ImageChops.subtract(im, im.filter(ImageFilter.GaussianBlur(9)))
+    mott = canvas(size, size); md = ImageDraw.Draw(mott)
+    for _ in range(160):
+        x, y, q = rnd.uniform(0, size), rnd.uniform(0, size), rnd.uniform(6, 40)
+        md.ellipse([x - q, y - q, x + q, y + q], fill=int(rnd.uniform(0, 255)))
+    mott = mott.filter(ImageFilter.GaussianBlur(14))
+    px, rp, mp = im.load(), rim.load(), mott.load()
+    out = canvas(size, size); op = out.load()
+    for y in range(size):
+        for x in range(size):
+            v = px[x, y]
+            if v: op[x, y] = min(255, int(v * (.55 + .3 * mp[x, y] / 255) + rp[x, y] * 2.2))
+    save(out.filter(ImageFilter.GaussianBlur(1.0)), name)
 
 
 def stain_ring(seed, name):
@@ -215,14 +233,16 @@ def stain_ring(seed, name):
     size = 1024
     im = canvas(size, size); dr = ImageDraw.Draw(im)
     cx = cy = size / 2; r = size * .36
-    for i in range(10):
-        rr = r * rnd.uniform(.97, 1.02)
-        dr.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=int(255 * rnd.uniform(.5, 1)), width=int(size * .012))
-    inner = canvas(size, size); ImageDraw.Draw(inner).ellipse([cx - r, cy - r, cx + r, cy + r], fill=60)
-    im = Image.composite(im, inner, im)
-    # 欠けた所（輪が途切れる）
-    dr = ImageDraw.Draw(im)
-    a0 = rnd.uniform(0, 360); dr.pieslice([0, 0, size, size], a0, a0 + rnd.uniform(40, 90), fill=0)
+    ph = [rnd.uniform(0, 6.28) for _ in range(3)]
+    for i in range(14):   # 少しずつずれた輪を重ね、向きで濃さを変える（途切れそうに薄い所もある）
+        rr = r * rnd.uniform(.97, 1.02); ox, oy = rnd.uniform(-6, 6), rnd.uniform(-6, 6)
+        for k in range(180):
+            a = 2 * math.pi * k / 180
+            v = .55 + .45 * math.sin(a + ph[0]) * math.sin(2 * a + ph[1])
+            if v < .25: continue
+            x, y = cx + ox + math.cos(a) * rr, cy + oy + math.sin(a) * rr
+            w = size * .006
+            dr.ellipse([x - w, y - w, x + w, y + w], fill=max(int(255 * v * rnd.uniform(.5, 1)), 0))
     save(im.filter(ImageFilter.GaussianBlur(3)), name)
 
 
