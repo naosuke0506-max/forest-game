@@ -198,7 +198,7 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       return null;
     }
     // 斧屍（2026-12-11。Claude の案）：手斧を持っていれば、離れて見えている相手（throwFrom）へ throwOdds の割合で投げる。
-    //   氣力があり cleaveFrom の間合いで前にいれば跳斬。手斧を投げた後は拾いに行く（近い相手は素手で殴る）。届けば連擊
+    //   氣力があり cleaveFrom の間合いで前にいれば叩斬（2026-12-12 に跳斬から替えた。近い間合いで薙ぎ払う）。手斧を投げた後は拾いに行く（近い相手は素手で殴る）。届けば連擊
     if (c.creature === 'hatchet') {
       const AI = T.ai, M = T.moves;
       if (m.cool <= 0 && facing < 30 && t.helpless > 0 && combat.tryCritical(c)) { m.cool = AI.cool; return true; }
@@ -208,7 +208,7 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       } else if (m.cool <= 0 && m.seen) {
         const [c0, c1] = AI.cleaveFrom, [t0, t1] = AI.throwFrom;
         if ((c.energy || 0) >= M.cleave.energy - 1e-6 && d >= c0 && d <= c1 && facing < 15 && !(t.helpless > 0)) {
-          if (combat.creatureMove(c, 'cleave', Math.max(0, d - M.cleave.pull))) { m.cool = AI.cool + M.cleave.time; return true; }
+          if (combat.creatureMove(c, 'cleave')) { m.cool = AI.cool + M.cleave.time; return true; }
         }
         if (d >= t0 && d <= t1 && facing < 10 && m.throwRoll !== false) {
           if (m.throwRoll == null) m.throwRoll = rng.next() < AI.throwOdds;   // 投げるかは、間合いに入るたびに 1 度決める

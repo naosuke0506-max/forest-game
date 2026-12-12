@@ -11,6 +11,7 @@ import * as pc from 'playcanvas';
 import { createRandom } from '../core/random.js';
 import { sceneBudget } from '../core/mesh-utils.js';
 import { applyWind } from './wind.js';
+import { WOOD } from '../game/data.js';
 
 // 木の模型：Blender（Sapling Tree Gen）で作ったもの。tools/trees_blender/ で作り直せる。
 // 各模型は「樹皮（bark）」と「葉（leaves）」の 2 つの部分を持ち、それぞれ別の画像を貼る
@@ -164,6 +165,7 @@ export function createModelTrees(app, config, seed, terrain, obstacles, models, 
   const placements = {};
   const canopies = [];
   const trunks = [];
+  const fellable = [];   // 切り倒せる木（2026-12-12。game/wood.js。若木・茂みは除く）：{ x, z, y（根元）, r（幹）, h（高さ）, p（置き場所）, canopy, trunk, obstacle }
   for (const name of TREE_TYPES) placements[name] = [];
   const order = Object.entries(w.trees); // [[種類, 本数], ...]
   // エリアごとの木の多さ（中央の森を 1 とした倍率。深い森は 3 倍以上、大草原はまばら、村と道には置かない）。
@@ -220,15 +222,19 @@ export function createModelTrees(app, config, seed, terrain, obstacles, models, 
         new pc.Quat().setFromEulerAngles(rnd.range(-1.5, 1.5), yaw, rnd.range(-1.5, 1.5)),
         new pc.Vec3(s, sy, s),
       );
-      placements[name].push({ x, z, mat });
+      const place = { x, z, mat };
+      placements[name].push(place);
+      // 若木は踏み分けて通れるように当たり判定を小さく、それ以外は幹の太さで
+      const ob = obstacles.add(x, z, isSapling ? 0.01 : Math.max(0.15, m.trunkRadius * s), !isSapling);
       // 葉の広がり（太陽のまぶしさを葉がさえぎるかの判定に使う、だいたいの球）
       if (!isSapling) {
         const base = mat.getTranslation(new pc.Vec3()).y;
-        canopies.push({ x, y: base + m.height * sy * 0.62, z, r: Math.max(1.5, m.crownRadius * s * 0.55) });
-        trunks.push({ x, z, r: Math.max(0.15, m.trunkRadius * s), top: base + m.height * sy * 0.8 });
+        const canopy = { x, y: base + m.height * sy * 0.62, z, r: Math.max(1.5, m.crownRadius * s * 0.55) };
+        const trunk = { x, z, r: Math.max(0.15, m.trunkRadius * s), top: base + m.height * sy * 0.8 };
+        canopies.push(canopy);
+        trunks.push(trunk);
+        fellable.push({ x, z, y: terrain.heightAt(x, z), r: trunk.r, h: m.height * sy, crown: canopy.r, p: place, canopy, trunk, obstacle: ob });
       }
-      // 若木は踏み分けて通れるように当たり判定を小さく、それ以外は幹の太さで
-      obstacles.add(x, z, isSapling ? 0.01 : Math.max(0.15, m.trunkRadius * s), !isSapling);
       n++;
     }
   }
@@ -298,6 +304,7 @@ export function createModelTrees(app, config, seed, terrain, obstacles, models, 
     for (const g of groups) {
       let nNear = 0, nFar = 0;
       for (const p of g.list) {
+        if (p.gone) continue;   // 倒れて消えた木（切り株だけ残る）
         const dx = p.x - cx, dz = p.z - cz, dd = dx * dx + dz * dz;
         if (dd > drawDist2 || dd > g.maxDist2) continue;
         if (dd > keep2 && (dx * fx + dz * fz) / Math.sqrt(dd) < cosView - 8 / Math.sqrt(dd)) continue;
@@ -318,6 +325,102 @@ export function createModelTrees(app, config, seed, terrain, obstacles, models, 
   // 画面隅の三角形の数に、木の分（そのときの近く用・遠く用の内訳）を足す
   let treeTriangles = 0, counted = 0;
 
+  // 4. 切り倒す（2026-12-12。game/wood.js の mark から fell、削れた時は shake）：木は根元を軸に、打った人と反対へだんだん速く倒れ（WOOD.fall 秒）、
+  //    少し跳ね返って寝たまま（lie 秒）、地面へ沈みながら縮んで消える（sink 秒）。倒れた木には当たらない（見た目だけ）。
+  //    根元には切り株（1 つの描画命令。切り倒された木の数だけ）を置く
+  const moving = [];   // 動いている木 { t, kind: 'fall' | 'shake', base（元の置き方）, pivot, axis, time }
+  const tmpM = new pc.Mat4(), tmpR = new pc.Mat4(), tmpT = new pc.Mat4(), tmpQ = new pc.Quat(), tmpV = new pc.Vec3();
+  let stumps = null;
+  function stumpSet() {
+    if (stumps) return stumps;
+    // 切り株の形：8 角の筒（半径 1・高さ 1。置く時に幹の太さ・0.45 m に縮める）。横は濃い樹皮の色、上は明るい切り口
+    const N = 8, pos = [], nor = [], col = [], idx = [];
+    const side = [0.27, 0.2, 0.14], cut = [0.78, 0.64, 0.45], ring = [0.55, 0.42, 0.28];
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a), j = 0.9 + 0.12 * Math.sin(i * 2.3);
+      pos.push(c * j * 1.08, -0.3, sn * j * 1.08, c * j, 1, sn * j);
+      nor.push(c, 0, sn, c, 0, sn);
+      col.push(...side, 1, ...side.map((v) => v * 1.15), 1);
+    }
+    for (let i = 0; i < N; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    const top = pos.length / 3;
+    pos.push(0, 1.04, 0); nor.push(0, 1, 0); col.push(...cut, 1);
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * Math.PI * 2, j = 0.9 + 0.12 * Math.sin(i * 2.3);
+      pos.push(Math.cos(a) * j, 1, Math.sin(a) * j); nor.push(0, 1, 0); col.push(...ring, 1);
+    }
+    for (let i = 0; i < N; i++) idx.push(top, top + 2 + i, top + 1 + i);
+    const mesh = new pc.Mesh(device);
+    mesh.setPositions(pos); mesh.setNormals(nor); mesh.setColors(col); mesh.setIndices(idx);
+    mesh.update();
+    const mat = new pc.StandardMaterial();
+    mat.diffuseVertexColor = true;
+    mat.useMetalness = true; mat.metalness = 0; mat.gloss = 0.12;
+    mat.update();
+    const MAX = 48;
+    const data = new Float32Array(MAX * 16);
+    const vb = new pc.VertexBuffer(device, pc.VertexFormat.getDefaultInstancingFormat(device), MAX, { data, usage: pc.BUFFER_DYNAMIC });
+    const mi = new pc.MeshInstance(mesh, mat);
+    mi.setInstancing(vb);
+    mi.instancingCount = 0;
+    mi.setCustomAabb(forestBox);
+    const e = new pc.Entity('tree-stumps');
+    e.addComponent('render', { meshInstances: [mi], castShadows: false, receiveShadows: true });
+    app.root.addChild(e);
+    stumps = { mi, vb, data, n: 0, MAX };
+    return stumps;
+  }
+  function addStump(t) {
+    const S = stumpSet();
+    const k = S.n % S.MAX;   // 多すぎたら古い物から使い回す
+    tmpQ.setFromEulerAngles(0, (t.x * 37 + t.z * 11) % 360, 0);
+    tmpM.setTRS(tmpV.set(t.x, t.y - 0.05, t.z), tmpQ, new pc.Vec3(t.r * 1.15, 0.45, t.r * 1.15));
+    S.data.set(tmpM.data, k * 16);
+    S.n++;
+    S.mi.instancingCount = Math.min(S.n, S.MAX);
+    S.vb.setData(S.data);
+  }
+  /** 木 t を、(dx, dz) の向き（単位）へ傾けた置き方を p.mat に書く（angle 度・down m 沈める・k 倍に縮める） */
+  function pose(mv, angle, down = 0, k = 1) {
+    tmpQ.setFromAxisAngle(mv.axis, angle);
+    tmpR.setTRS(pc.Vec3.ZERO, tmpQ, pc.Vec3.ONE);
+    tmpT.setTranslate(mv.pivot.x, mv.pivot.y - down, mv.pivot.z);
+    tmpM.copy(tmpT).mul(tmpR);
+    if (k !== 1) tmpM.mul(tmpR.setTRS(pc.Vec3.ZERO, pc.Quat.IDENTITY, tmpV.set(k, k, k)));
+    tmpM.mul(tmpR.setTranslate(-mv.pivot.x, -mv.pivot.y, -mv.pivot.z));
+    mv.t.p.mat.copy(tmpM).mul(mv.base);
+  }
+  function startMove(t, kind, dx, dz) {
+    const l = Math.hypot(dx, dz) || 1;
+    let mv = moving.find((x) => x.t === t);
+    if (mv && mv.kind === 'fall') return;   // 倒れている木は揺らさない
+    if (mv) mv.t.p.mat.copy(mv.base);
+    else { mv = { t, base: t.p.mat.clone() }; moving.push(mv); }
+    Object.assign(mv, { kind, time: 0, pivot: new pc.Vec3(t.x, t.y, t.z), axis: new pc.Vec3(dz / l, 0, -dx / l) });
+    forceUpdate = true;
+  }
+  function animate(dt) {
+    if (!moving.length) return;
+    for (let i = moving.length - 1; i >= 0; i--) {
+      const mv = moving[i];
+      mv.time += dt;
+      const T = mv.time;
+      if (mv.kind === 'shake') {
+        // 削れた：打たれた向きへ小さく揺れて戻る（0.45 秒）
+        if (T >= 0.45) { mv.t.p.mat.copy(mv.base); moving.splice(i, 1); continue; }
+        pose(mv, 1.6 * Math.sin(T * 26) * (1 - T / 0.45));
+        continue;
+      }
+      const F = WOOD.fall, L = WOOD.lie, K = WOOD.sink, END = 84;
+      if (T < F) pose(mv, END * (T / F) * (T / F));
+      else if (T < F + 0.5) { const u = (T - F) / 0.5; pose(mv, END - 5 * Math.sin(u * Math.PI) * (1 - u * 0.5)); }
+      else if (T < F + 0.5 + L) pose(mv, END);
+      else if (T < F + 0.5 + L + K) { const u = (T - F - 0.5 - L) / K; pose(mv, END, (mv.t.crown + 1.2) * u * u, 1 - 0.35 * u); }
+      else { mv.t.p.gone = true; moving.splice(i, 1); }
+    }
+    forceUpdate = true;
+  }
+
   return {
     /** 近く用の形が届いた種類の、近く用の描画を作る */
     enableNear(name) {
@@ -335,6 +438,7 @@ export function createModelTrees(app, config, seed, terrain, obstacles, models, 
     /** 毎フレーム呼ぶ。カメラが 2m 以上動いたか、向きが変わったか、0.5 秒たったら振り分け直す */
     update(dt, camPos, camFwd = null) {
       timer += dt;
+      animate(dt);
       const moved = Math.hypot(camPos.x - lastX, camPos.z - lastZ) > 2;
       const yaw = camFwd ? Math.atan2(camFwd.x, camFwd.z) : 0;
       const turned = Math.abs(((yaw - lastYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI) > 0.15;
@@ -349,6 +453,16 @@ export function createModelTrees(app, config, seed, terrain, obstacles, models, 
       sceneBudget.triangles += treeTriangles - counted;
       counted = treeTriangles;
     },
+    /** 切り倒す（game/wood.js の mark から）：(dx, dz) の向きへ倒れ、切り株を残す */
+    fell(t, dx = 0, dz = 1) {
+      if (t.fallen) return;
+      t.fallen = true;
+      startMove(t, 'fall', dx, dz);
+      addStump(t);
+    },
+    /** 削れた木を、打たれた向きへ小さく揺らす */
+    shake(t, dx = 0, dz = 1) { if (!t.fallen) startMove(t, 'shake', dx, dz); },
+    fellable,   // 切り倒せる木（game/wood.js）
     counts: Object.fromEntries(groups.map((g) => [g.name, g.list.length])),
     placements, // 確認用（自動テストから木の位置を読むため）
     canopies,   // 葉の広がり（だいたいの球）。太陽のまぶしさを葉がさえぎるかの判定に使う

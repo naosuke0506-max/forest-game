@@ -12,7 +12,7 @@
 import { audio, placeOf, outlet, noiseHit, toneHit, metal, playSample } from './engine.js';
 import { attackStats } from '../game/combat.js';
 import { breathLevel } from '../game/hiding.js';
-import { MIRACLES, CREATURES } from '../game/data.js';
+import { MIRACLES, CREATURES, WOOD } from '../game/data.js';
 
 const R = Math.random;
 const jitter = (k = 0.06) => 1 + (R() * 2 - 1) * k;
@@ -478,6 +478,38 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
         toneHit(d, { t, dur: 0.07, f0, f1: f0 * 0.75, type: 'square', gain: g });
         noiseHit(d, { t, dur: 0.05, type: 'lowpass', freq: 500, gain: g * 2.5 });
       }
+    },
+    /**
+     * 木の物が壊れた（2026-12-12。game/wood.js）：扉・タンス・ベッドは板が割れて散らばる音。木は幹が裂けてきしみ、倒れきって地面を打つ音（WOOD.fall 秒後）
+     */
+    woodBreak(e) {
+      const d = at({ x: e.x, y: (e.y ?? 0), z: e.z }, 1.1, { ref: 4, max: 55 });
+      if (!d) return;
+      playSample(d, 'hit_wood', { rate: 0.62 * jitter(0.05), gain: 1 });
+      noiseHit(d, { dur: 0.22, type: 'bandpass', freq: 2400 * jitter(0.1), freqEnd: 900, q: 0.9, gain: 0.5 });   // 裂ける
+      if (e.kind === 'tree') {
+        playSample(d, 'wood_creak', { t: 0.15, rate: 0.5 * jitter(0.05), gain: 0.9 });
+        playSample(d, 'wood_creak', { t: 0.9, rate: 0.42, gain: 0.7 });
+        noiseHit(d, { t: 0.6, dur: 1.1, type: 'bandpass', freq: 3200, freqEnd: 1400, q: 0.6, attack: 0.5, gain: 0.12 });   // 葉がざわめく
+        playSample(d, 'body_fall', { t: WOOD.fall, rate: 0.45, gain: 1 });   // 倒れきって地面を打つ
+        toneHit(d, { t: WOOD.fall, dur: 0.5, f0: 70, f1: 38, gain: 0.45 });
+        noiseHit(d, { t: WOOD.fall, dur: 0.7, type: 'lowpass', freq: 600, q: 0.7, gain: 0.35 });
+      } else {
+        playSample(d, 'hit_wood', { t: 0.05, rate: 0.9 * jitter(0.08), gain: 0.7 });
+        playSample(d, 'wood_close', { t: 0.08, rate: 0.7, gain: 0.6 });
+        for (let i = 0; i < 4; i++) playSample(d, 'hit_wood', { t: 0.35 + i * 0.11 + Math.random() * 0.05, rate: (1.3 + Math.random() * 0.5), gain: 0.25 });   // 板が床に散らばる
+      }
+    },
+    /** 木の物が削れた（壊れていない）：回っているチェーンソーが木に食い込む、ざらついた音（ふつうの一撃は strike の音） */
+    woodHit(e) {
+      if (!e.saw) return;
+      const d = at({ x: e.x, y: (e.y ?? 0), z: e.z }, 0.8, { ref: 3, max: 40 });
+      if (d) noiseHit(d, { dur: 0.1, type: 'bandpass', freq: 1700 * jitter(0.1), q: 1.2, gain: 0.3 });
+    },
+    /** 壊されたタンス・ベッドから放り出された：落ちる音（尻もちの音は sitDown） */
+    woodEject(f) {
+      const d = at(f, 0.8);
+      if (d) playSample(d, 'pick_cloth', { rate: 0.8, gain: 0.6 });
     },
     /** 處刑人の蹴擊で尻もちをついた（2026-12-12）：尻から落ちる音・うめき */
     sitDown(f) {
@@ -1259,6 +1291,10 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
   // 處刑人（2026-12-12）：點火の紐・エンジンがかかる・切れる・蹴擊で尻もち
   combat.on('clawMove', ({ fighter, key }) => { if (fighter.creature === 'headsman' && key === 'engine') sfx.enginePull(fighter); });
   combat.on('engineOn', ({ fighter, again }) => sfx.engineOn(fighter, again));
+  // 木の物を壊す（2026-12-12。game/wood.js）
+  combat.on('woodBreak', (e) => sfx.woodBreak(e));
+  combat.on('woodHit', (e) => sfx.woodHit(e));
+  combat.on('woodEject', ({ fighter }) => sfx.woodEject(fighter));
   combat.on('engineOff', ({ fighter }) => sfx.engineOff(fighter));
   combat.on('sitDown', ({ fighter }) => sfx.sitDown(fighter));
   combat.on('shieldSkill', ({ fighter }) => sfx.shieldSwing(fighter));

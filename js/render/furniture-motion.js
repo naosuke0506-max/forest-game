@@ -80,7 +80,7 @@ export function instanced(app, name, mesh, material, parts) {
  * @param {Record<string, pc.StandardMaterial>} materials 村の質感（cloth：布。タンスの扉と掛け布）
  */
 export function createFurnitureMotion(app, hides, materials) {
-  const pos = new pc.Vec3(), q = new pc.Quat(), qb = new pc.Quat(), one = new pc.Vec3(1, 1, 1), m = new pc.Mat4();
+  const pos = new pc.Vec3(), q = new pc.Quat(), qb = new pc.Quat(), one = new pc.Vec3(1, 1, 1), none = new pc.Vec3(0, 0, 0), m = new pc.Mat4();
 
   // ---- 扉（取っ手付き。蝶番を原点に、閉じたとき -x へ伸びる） ----
   const doors = [];
@@ -116,7 +116,7 @@ export function createFurnitureMotion(app, hides, materials) {
       qb.setFromEulerAngles(0, 0, p.angle);
       q.setFromEulerAngles(0, p.yaw, 0).mul(qb);
     }
-    m.setTRS(pos, q, one);
+    m.setTRS(pos, q, p.spot.broken ? none : one);   // 壊れた家具（game/wood.js）の扉・掛け布は描かない
     set.data.set(m.data, k * 16);
   }
   const refresh = (set) => { for (let k = 0; k < set.parts.length; k++) write(set, k); set.vb.setData(set.data); };
@@ -179,6 +179,11 @@ export function createFurnitureMotion(app, hides, materials) {
       for (const fs of flapSets) if (flapMoved.has(fs.parts[0].tone)) refresh(fs);
     },
     /** 試合の始め：扉を閉め、掛け布を垂らす（前の試合で開けたままの扉も） */
+    /** 壊れたタンス・ベッド（game/wood.js の mark から）：その扉・掛け布を描かない */
+    smash(s) {
+      if (s.doors && doorSet) refresh(doorSet);
+      if (s.flap) for (const fs of flapSets) if (fs.parts.includes(s.flap)) refresh(fs);
+    },
     reset() {
       follow.clear();
       for (const d of doors) d.angle = 0;

@@ -2,7 +2,7 @@
 // 人間も bot も、同じ形の入力 { attack: 押している, guard: 押している } で動かす。
 // PlayCanvas に依存しない（後でオンライン化するとき、サーバーにそのまま移せるように）
 import { updateDive } from './swim.js';
-import { WEAPONS, COMBAT, DODGE, HEAVY, TECH, SHIELD_SKILLS, SHIELD_MOVES, SHIELDS, DASH_ATTACKS, DASH, SWIM, MIRACLES, REVIVE_TIME, ELEMENTS, CRITICAL, HIDE_ACTS, GUARD_BREAK, ARMOR, STAMINA_USE, ULT_BURST, ULTIMATE, PIERCE_ARROW, ULT_SPECS, ENCHANT, CREATURES, CREATURE_RULES, REACT } from './data.js';
+import { WEAPONS, COMBAT, DODGE, HEAVY, TECH, SHIELD_SKILLS, SHIELD_MOVES, SHIELDS, DASH_ATTACKS, DASH, SWIM, MIRACLES, REVIVE_TIME, ELEMENTS, CRITICAL, HIDE_ACTS, GUARD_BREAK, ARMOR, STAMINA_USE, ULT_BURST, ULTIMATE, PIERCE_ARROW, ULT_SPECS, ENCHANT, CREATURES, CREATURE_RULES, REACT, WOOD } from './data.js';
 import { selectedMiracle, selectMiracle, cycleMiracle, miracleReady, startCool, updateMiracles } from './miracles.js';
 import { canUlt, spendUlt, ultOf } from './ultimate.js';
 import { createUltMoves } from './ult-moves.js';
@@ -54,7 +54,7 @@ export function attackStats(weaponId, heavy = false) {
  * @param {object} [opt.senses] 目（game/senses.js）
  * @param {(x: number, z: number) => ({ kind: 'grass'|'tree', x: number, z: number }|null)} [opt.flammable] 燃える物（草・木）。火炎の人が触れると火が移る
  */
-export function createCombat({ match, heightAt, obstacles, groundAt = null, hiding = null, cover = null, senses = null, flammable = null, sight = null, soilAt = null }) {
+export function createCombat({ match, heightAt, obstacles, groundAt = null, hiding = null, cover = null, senses = null, flammable = null, sight = null, soilAt = null, wood = null }) {
   const floorAt = groundAt || ((x, z) => heightAt(x, z));
   const yOf = (f) => f.y ?? heightAt(f.x, f.z);   // 足の高さ（家の二階にいれば高い）
   const projectiles = [];
@@ -82,7 +82,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   /** ダメージを与える。from：攻撃した人（向きの判定に使う） */
   // 最後の damage の結果（{ amount, guarded, steady } か、崩した { broke }。避けられた・効かなかったら null）。耕屍の技の後の効き目に使う
   let lastHit = null;
-  function damage(target, raw, attacker, { pierce = 0, through = false, fromX, fromZ, kind = 'melee', power = 'l', physical = true, impact: impactIn, grab = false } = {}) {
+  function damage(target, raw, attacker, { pierce = 0, through = false, fromX, fromZ, kind = 'melee', power = 'l', physical = true, impact: impactIn, grab = false, breaks = 0 } = {}) {
     lastHit = null;
     if (!target.alive || match.state !== 'running') return;
     // 回避中の、攻撃が当たらない時間
@@ -133,7 +133,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       const blocked = amount * reduce;
       const need = blocked * COMBAT.guardStaminaPerDamage;
       guarded = true;
-      if (need > target.stamina && !steady) {
+      // 木の楯（SHIELDS の wood。2026-12-12。今は木の楯が無いので仕組みだけ）：木の物を壊す技（breaks。叩斬など）を受けると、楯が割れて崩れる
+      const splits = breaks > 0 && !!target.shield && !!SHIELDS[target.shield]?.wood;
+      if ((need > target.stamina || splits) && !steady) {
         // 崩し（ガードブレイク。2026-12-05。利用者の指示）：受けきるスタミナが足りない。傷は受けず、楯を大きく弾かれて無防備になる（致命攻撃を受ける）
         spendStamina(target, target.stamina);
         guardBreak(target, attacker, fromX, fromZ);
@@ -1284,7 +1286,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   function startClaw(f, key, lunge = null) {
     const M = CREATURES[f.creature]?.moves?.[key];
     if (!M) return false;
-    if ((M.throw || M.needAxe) && f.axeOut) { emit('noAxe', { fighter: f }); return false; }   // 斧屍：手斧を投げた後（拾うまで）は投斧・跳斬を出せない
+    if ((M.throw || M.needAxe) && f.axeOut) { emit('noAxe', { fighter: f }); return false; }   // 斧屍：手斧を投げた後（拾うまで）は投斧・叩斬を出せない
     if (M.energy) {
       if ((f.energy || 0) < M.energy - 1e-6) { emit('energyShort', { fighter: f }); return false; }
       f.energy -= M.energy;
@@ -1726,21 +1728,60 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       // 耕屍の鍬（クリーチャー。data.js の CREATURES の drain）：楯・防禦で受けた相手は、鍬で引っ掛けられてスタミナを大きく削られる（尽きると崩れる）
       if (w.drain && t.guarding && angleTo(t.yaw, f.x - t.x, f.z - t.z) <= COMBAT.guardArc / 2) { spendStamina(t, w.drain); emit('hooked', { fighter: f, target: t }); }
       // impact：ひるませる強さ（耕屍の強攻撃はヘビーアーマーでもひるむ）・grab：楯では受けられない（耕屍の拘束攻撃）
-      damage(t, w.damage, f, { pierce: w.guardPierce, fromX: f.x, fromZ: f.z, power: w.power || 'l', impact: w.impact, grab: !!w.grab });
+      damage(t, w.damage, f, { pierce: w.guardPierce, fromX: f.x, fromZ: f.z, power: w.power || 'l', impact: w.impact, grab: !!w.grab, breaks: w.breaks || 0 });
       const res = lastHit;
       if (f.creature && w.windup !== undefined && (w.bleed || w.chain || w.blow || w.slam || w.grab || w.sit)) clawEffects(f, t, w, res);   // 耕屍の技の効き目（sit：處刑人の蹴擊）
       if (w.push && t.alive) knock(t, f.x, f.z, w.push, 0.35, 0.5);   // 誦屍の本：push m 押し返す（よろめく）
       enchantHit(t, f, w.damage, f.x, f.z);   // 纏（属性強化）：武器に纏った属性の傷と溜まり
       hits++;
     }
+    // 木の物（扉・タンス・ベッド・木。game/wood.js）：前にあれば削る・壊す
+    const woodHits = wood ? woodStrike(f, w) : 0;
     // 振り終わり：誰にも当たらなければ、前に木の幹や壁があるか（当たった音を変える）
-    let blocked = false;
-    if (!hits) {
+    let blocked = woodHits > 0;
+    if (!hits && !blocked) {
       const yaw = f.yaw * DEG, r = w.reach * 0.75;
       const bx = f.x - Math.sin(yaw) * r, bz = f.z - Math.cos(yaw) * r;
       blocked = (f.y === undefined || f.y > heightAt(bx, bz) - 2.5) && !obstacles.isFree(bx, bz, 0.15, true);   // 地下では地上の物に当てない
     }
     if (!quiet) emit('strike', { fighter: f, weapon: f.weapon, hits, blocked });   // quiet：チェーンソーの 2 回目からの一削り（振り終わりの音は鳴らさない）
+  }
+
+  /**
+   * 木の物を削る・壊す（2026-12-12。game/wood.js）：扉・タンス・ベッドは breaks の技か、回っているチェーンソー（傷 × WOOD.saw）でだけ。
+   * 木はどの近接の一撃でも、その傷だけ削れる。壊れたら woodBreak（親でも子でも、聞いた所が wood.mark で壊れた形にする）、削れただけなら woodHit。
+   * 返り値：当たった物の数
+   */
+  function woodStrike(f, w) {
+    const heavy = w.breaks || (w.saw ? (w.damage || 0) * WOOD.saw : 0);
+    const res = wood.strike(f, yOf(f), w, heavy, w.damage || 0);
+    for (const r of res) {
+      const it = r.item;
+      const dx = it.x - f.x, dz = it.z - f.z, l = Math.hypot(dx, dz) || 1;
+      const e = { kind: it.kind, id: it.id, type: it.type, by: f, dx: dx / l, dz: dz / l, x: it.x, z: it.z, y: it.y, saw: !!w.saw };
+      if (r.broken) {
+        if (it.kind === 'spot') ejectFrom(it.ref, f);
+        wood.mark(it.kind, it.id, e);
+        emit('woodBreak', e);
+      } else emit('woodHit', e);
+    }
+    return res.length;
+  }
+  /** 壊されたタンス・ベッド：隠れていた人を放り出し（尻もち）、WOOD.eject 秒無防備に。そこへ入ろうとしていた・探していた人の動きは止める */
+  function ejectFrom(spot, by) {
+    for (const t of fighters) {
+      const a = t.action;
+      if (a?.spot === spot && (a.kind === 'hideIn' || a.kind === 'hideOut' || a.kind === 'search' || a.kind === 'drag')) t.action = null;
+    }
+    const v = spot.occupant;
+    if (!v) return;
+    hiding?.drop(v);
+    spot.occupant = null;
+    v.action = null; v.guarding = false;
+    resetStance(v);
+    sitDown(by, v, { sit: 0.4 });
+    v.helpless = Math.max(v.helpless || 0, WOOD.eject);
+    emit('woodEject', { fighter: v, by, spot });
   }
 
   /**
@@ -1755,9 +1796,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     while (a.ground < n && a.t >= g0 + a.ground * gap) {
       if (a.ground > 0 && !sawRuns(f, M)) { a.ground = n; return; }   // 削っている途中でエンジンが切れた
       const last = a.ground === n - 1;
-      if (!M._tick) {   // 一削りの技（使い回す。blow は最後の一削りだけ）
-        M._tick = { ...M, blow: 0, grind: null };
-        M._last = { ...M, grind: null };
+      if (!M._tick) {   // 一削りの技（使い回す。blow は最後の一削りだけ）。saw：回っているチェーンソー（木の物を削る。game/wood.js）
+        M._tick = { ...M, blow: 0, grind: null, saw: true };
+        M._last = { ...M, grind: null, saw: true };
       }
       meleeHit(f, last ? M._last : M._tick, a.ground > 0);
       a.ground++;

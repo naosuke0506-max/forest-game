@@ -22,6 +22,7 @@ import { buildPlaza } from './plaza.js';
 import { createVillageItems } from './village-items.js';
 import { createHouseLife } from './house-life.js';
 import { applyHoleClip } from './arrow-holes.js';
+import { applyBreakClip } from '../render/wood-fx.js';
 
 /**
  * 木の柵（杭と 2 本の横木）を a から b へ。杭の間は約 2.4m
@@ -195,6 +196,7 @@ export function createVillage(app, config, terrain, obstacles, zones, floors, si
     m.update();
     // 家の壁の質感（石・漆喰・木）：嵐の大矢（颶風一矢）が開けた大きな穴の所を描かない（world/arrow-holes.js。穴が無い間は何もしない）
     if (surf === 'stone' || surf === 'plaster' || surf === 'wood') applyHoleClip(m);
+    if (surf === 'cloth' || surf === 'steel') applyBreakClip(m);   // 壊れたタンス・ベッドを描かない（render/wood-fx.js。2026-12-12）
     materials[surf] = m;
     const e = new pc.Entity(`village-${surf}`);
     e.addComponent('render', { meshInstances: [new pc.MeshInstance(mesh, m)], castShadows: true, receiveShadows: true });

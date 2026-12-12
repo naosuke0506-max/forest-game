@@ -362,13 +362,13 @@ export const LESSONS = {
   hatchet: {
     // 斧屍（2026-12-11。利用者の指示「斧屍も実装してください」。技は Claude の案）。手斧を投げた後は拾うまで素手。
     //   教練では氣力が 5 倍の速さで溜まり、右の楯の案山子は疲れている（スタミナが少なく、手斧の連擊でも数回で崩れる）
-    name: '斧屍', creature: 'hatchet', desc: '斧屍を操作する。手斧の素早い連擊・投斧（投げた手斧は拾うまで素手）・跳斬・致命攻撃を覚える（斧屍は走れない）',
+    name: '斧屍', creature: 'hatchet', desc: '斧屍を操作する。手斧の素早い連擊・投斧（投げた手斧は拾うまで素手）・叩斬（木の物を一撃で壊す）・致命攻撃を覚える（斧屍は走れない）',
     bots: [{ char: 'sword', role: 'dummy' }, { char: 'blunt', role: 'dummy' }, { char: 'polearm', role: 'dummy' }, { char: 'shield', role: 'guard' }],
     setup({ me, bots }) {
       me.energyFast = 0.2;
       place(bots[0], me, 2.2, 0);      // すぐ前
       place(bots[1], me, 10.0, -35);   // 左の遠く（投斧の的）
-      place(bots[2], me, 4.2, 40);     // 右の先（跳斬の的）
+      place(bots[2], me, 4.2, 40);     // 右の先（叩斬の的）
       place(bots[3], me, 3.0, 100);    // 右（疲れた楯の案山子）
       bots[3].stats.maxStamina = bots[3].stamina = 24;
     },
@@ -377,7 +377,7 @@ export const LESSONS = {
       { text: '前の案山子に、攻擊ボタンを短く押して一撃目、続けてもう一度押して二撃目（PC は J）。斜めに叩き下ろし、横に払う', done: (S) => S.axeCombos >= 1 },
       { text: '左の遠くの案山子を向いて、攻擊ボタンを長押し（PC は J を長押し）。手斧を投げる（見ている上下の向きで、遠くへも山なりに届く）', done: (S) => S.axeHits >= 1 },
       { text: '投げた後は素手になる（攻擊ボタンが「素手」）。手斧が落ちた所まで歩いて拾う（拾わなくても 20 秒で手元に戻る）', done: (S) => S.axePicks >= 1 },
-      { text: '画面の下の氣力が満ちたら、右の先の案山子を向いて跳斬ボタン（PC は G）。跳んで叩き下ろし、地面に叩きつける', done: (S) => S.cleaves >= 1 },
+      { text: '画面の下の氣力が満ちたら、右の先の案山子へ寄って叩斬ボタン（PC は G）。両手で右から全身で薙ぎ払う（扉・タンス・ベッド・木は一撃で壊れる）', done: (S) => S.cleaves >= 1 },
       { text: '右の楯を構えた案山子に攻擊ボタンで攻め続け、楯を崩す（この案山子は疲れていて、すぐ崩れる）', done: (S) => S.guardBreaks >= 1 },
       { text: '無防備な間に、正面から攻擊ボタン（「致命」に変わる）で、頭上へ振りかぶって叩き込む', done: (S) => S.fatals >= 1 },
     ],
@@ -494,7 +494,7 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
     leaps: 0, spins: 0, rides: 0,   // 鎖童の教練：擲球が当たった・連擊の 4 段目が当たった・騎頸で肩に乗った（引き倒しは耕屍と同じ数え方）
     burrows: 0, crawled: 0, emerges: 0, vines: 0, lashes: 0, hugs: 0,   // 叢鬼の教練：潜った・地中で這った m・飛び出した・ツルの二撃目・強擊・抱擁が当たった
     stomps: 0, tackles: 0, rolls: 0, crushes: 0, leapHits: 0,   // 籠屍の教練：踏みつけ・体当たり（倒れる籠）・轢いた・押し潰した・跳躍の着地が当たった
-    axeCombos: 0, axeHits: 0, axePicks: 0, cleaves: 0,   // 斧屍の教練：二撃目が当たった・投げた手斧が当たった・拾った・跳斬が当たった
+    axeCombos: 0, axeHits: 0, axePicks: 0, cleaves: 0,   // 斧屍の教練：二撃目が当たった・投げた手斧が当たった・拾った・叩斬が当たった
     sawCombos: 0, kicks: 0, ignites: 0, spins: 0 };      // 處刑人の教練：二撃目・蹴擊（尻もち）・點火・轟回
   const ultHit = new Set();
   let lastX = me.x, lastZ = me.z, lastYaw = me.yaw;

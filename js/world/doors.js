@@ -5,6 +5,7 @@
 //   ・扉口に人がいる間は閉められない
 //   ・蝶番の場所と、切り替える当たり判定・箱は world/house-builder.js が登録する
 // 見た目は、同じ大きさの扉を 1 つの描画命令にまとめる（インスタンシング）。動いた扉だけ書き換える。
+// 2026-12-12：壊せる（game/wood.js。斧屍の叩斬など）。壊れた扉（broken）は描かず、当たり判定と視線の箱を外したまま、開け閉めできない
 // 2026-11-22：教会の両開きの扉（world/church.js）のため、大きさの違う扉（大きさごとに 1 つの描画命令）・左右を映した扉（flip）・
 //   2 枚で 1 組の扉（pair。片方を開け閉めすると、もう片方も）を扱えるようにした
 import * as pc from 'playcanvas';
@@ -45,20 +46,24 @@ export function createDoors(app, list, { material }) {
       g.set = instanced(app, `house-doors-${key}`, createMesh(app.graphicsDevice, B.parts.gate), material, g.list);
     }
   }
-  const pos = new pc.Vec3(), q = new pc.Quat(), one = new pc.Vec3(1, 1, 1), m = new pc.Mat4();
+  const pos = new pc.Vec3(), q = new pc.Quat(), one = new pc.Vec3(1, 1, 1), none = new pc.Vec3(0, 0, 0), m = new pc.Mat4();
   const write = (k) => {
     const d = doors[k], set = d.group?.set;
     if (!set) return;
     pos.set(d.x, d.y, d.z);
     // 内（家の -z の側）へ開く。左右を映した扉は、180 度回して逆へ回る
     q.setFromEulerAngles(0, d.flip ? d.yaw + 180 + d.angle : d.yaw - d.angle, 0);
-    m.setTRS(pos, q, one);
+    m.setTRS(pos, q, d.broken ? none : one);   // 壊れた扉は大きさ 0（描かない）
     set.data.set(m.data, d.slot * 16);
     d.group.dirty = true;
   };
   const flush = () => { for (const g of sets.values()) if (g.dirty && g.set) { g.set.vb.setData(g.set.data); g.dirty = false; } };
   /** 当たり判定と、視線をさえぎる箱を、今の開け閉めに合わせる */
   const apply = (d) => {
+    if (d.broken) {   // 壊れた扉：どれも外したまま
+      for (const o of [...d.closedSolids, ...d.openSolids, d.closedSight, d.openSight]) if (o) o.off = true;
+      return;
+    }
     for (const o of d.closedSolids) if (o) o.off = d.open;
     for (const o of d.openSolids) if (o) o.off = !d.open;
     if (d.closedSight) d.closedSight.off = d.open;
@@ -74,7 +79,7 @@ export function createDoors(app, list, { material }) {
     nearest(x, z, y = null, reach = DOOR_REACH) {
       let best = null, bd = reach;
       for (const d of doors) {
-        if (y !== null && Math.abs(y - d.y) > 1.3) continue;
+        if (d.broken || (y !== null && Math.abs(y - d.y) > 1.3)) continue;
         const dist = Math.hypot(x - d.cx, z - d.cz);
         if (dist < bd) { bd = dist; best = d; }
       }
@@ -86,6 +91,7 @@ export function createDoors(app, list, { material }) {
      * @param {object[]} [people] 扉口をふさいでいないか見る人たち（{ x, z, y, alive }）
      */
     toggle(d, by = null, people = null) {
+      if (d.broken) return false;
       if (d.open && people) {
         for (const f of people) {
           if (f.alive === false) continue;
@@ -102,6 +108,13 @@ export function createDoors(app, list, { material }) {
       if (d.pair) { d.pair.open = d.open; d.pair.wait = d.wait; apply(d.pair); }   // 両開き：もう片方も
       for (const fn of listeners) fn({ door: d, open: d.open, by });
       return true;
+    },
+    /** 壊れた扉を描かないようにする（game/wood.js の mark から。当たり判定はそちらで外す） */
+    smash(d) {
+      d.broken = true;
+      apply(d);
+      write(d.id);
+      flush();
     },
     /** 全部の扉を開ける・閉める（試合の始め・教練） */
     setAll(open) {

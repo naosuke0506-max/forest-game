@@ -146,7 +146,7 @@ export function createSkyLights(app, camera, sun, timeOfDay, { canopies = [], he
   function canopyOnRay(x, y, z, d) {
     let best = null;
     for (const c of canopies) {
-      if (Math.abs(c.x - x) > 55 || Math.abs(c.z - z) > 55) continue;
+      if (c.off || Math.abs(c.x - x) > 55 || Math.abs(c.z - z) > 55) continue;   // off：切り倒された木（game/wood.js）
       const px = c.x - x, py = c.y - y, pz = c.z - z;
       const t = px * d.x + py * d.y + pz * d.z;
       if (t < 3 || t > 55) continue;   // 朝と夕方は太陽が低いので、葉まで遠い

@@ -68,7 +68,7 @@ export function createHiding(spots) {
       let best = null, bd = reach;
       const y = f.y ?? 0;
       for (const s of spots) {
-        if (s.occupant === f || Math.abs(s.y - y) > 1.0) continue;
+        if (s.occupant === f || s.broken || Math.abs(s.y - y) > 1.0) continue;   // broken：壊されたタンス・ベッド（game/wood.js）
         if (!inRoom(s.room, f.x, f.z)) continue;
         const d = Math.hypot(s.x - f.x, s.z - f.z);
         if (d < bd) { bd = d; best = s; }
@@ -80,7 +80,7 @@ export function createHiding(spots) {
     freeNear(x, z, maxDist) {
       let best = null, bd = maxDist;
       for (const s of spots) {
-        if (s.occupant) continue;
+        if (s.occupant || s.broken) continue;
         const d = Math.hypot(s.x - x, s.z - z);
         if (d < bd) { bd = d; best = s; }
       }
@@ -91,7 +91,7 @@ export function createHiding(spots) {
      * 隠れる。すでに誰かがいれば、隠れられずにその人を見つける（{ found }）。隠れたら { hidden: true }
      */
     hide(f, s) {
-      if (!f.alive || f.hidden || !s) return null;
+      if (!f.alive || f.hidden || !s || s.broken) return null;
       if (s.occupant && s.occupant !== f) return m.reveal(f, s);
       const from = { x: f.x, z: f.z, y: f.y };   // 隠れる前に立っていた所（見られたかどうかは、ここで決める）
       s.occupant = f;

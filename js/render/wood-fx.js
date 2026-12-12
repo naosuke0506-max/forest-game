@@ -1,0 +1,201 @@
+// 木の物が壊れる見た目（2026-12-12。game/wood.js）：
+//   ・壊れたタンス・ベッドは、村の布・鉄の質感（家具の形はこの 2 つに焼き込んである）の色を決める所で、その家具の箱の中の点を描かない
+//     （嵐の大矢の壁の穴 world/arrow-holes.js と同じやり方。数は MAX_BOX まで。それより多いと古い物から元に戻る）
+//   ・板の破片と木くず：1 つの描画命令（インスタンシング。村の扉の木の質感 gate）。飛び散って床・地面に落ち、板はその試合の間そのまま残る
+//     （MAX_PIECES まで。多すぎたら古い物から使い回す）。木くずは少しして沈んで消える
+//   扉は world/doors.js の smash、タンスの扉・ベッドの掛け布は render/furniture-motion.js の smash、木は world/trees.js の fell が受け持つ
+import * as pc from 'playcanvas';
+import { createMesh } from '../core/mesh-utils.js';
+import { builder, box } from '../world/build-kit.js';
+
+const MAX_BOX = 24;
+const MAX_PIECES = 160;
+const G = 9.8;
+
+// 布・鉄の質感の色を決める所（エンジンの diffusePS）に、壊れた家具の箱の中の点を描かない処理を足す
+const BREAK_PS = /* glsl */ `
+uniform vec3 material_diffuse;
+uniform vec4 uBreakA[${MAX_BOX}];
+uniform vec4 uBreakB[${MAX_BOX}];
+uniform float uBreakN;
+void breakClip() {
+	for (int i = 0; i < ${MAX_BOX}; i++) {
+		if (float(i) >= uBreakN) break;
+		vec4 a = uBreakA[i];
+		vec4 b = uBreakB[i];
+		vec3 d = vPositionW - a.xyz;
+		float u = d.x * a.w - d.z * b.w;
+		float v = d.x * b.w + d.z * a.w;
+		if (abs(u) < b.x && abs(v) < b.z && abs(d.y) < b.y) discard;
+	}
+}
+void getAlbedo() {
+	breakClip();
+	dAlbedo = material_diffuse.rgb;
+	#ifdef STD_DIFFUSE_TEXTURE
+		dAlbedo *= {STD_DIFFUSE_TEXTURE_DECODE}(texture2DBias({STD_DIFFUSE_TEXTURE_NAME}, {STD_DIFFUSE_TEXTURE_UV}, {STD_TEXTURE_BIAS})).{STD_DIFFUSE_TEXTURE_CHANNEL};
+	#endif
+	#ifdef STD_DIFFUSE_VERTEX
+		dAlbedo *= saturate(vVertexColor.{STD_DIFFUSE_VERTEX_CHANNEL});
+	#endif
+}
+`;
+
+/** 村の質感に、壊れた家具を描かない処理を付ける（村ができた時に 1 度。壊れた物が無い間は何もしない） */
+export function applyBreakClip(material) {
+  material.getShaderChunks(pc.SHADERLANGUAGE_GLSL).set('diffusePS', BREAK_PS);
+  material.setParameter('uBreakN', 0);
+  material.setParameter('uBreakA[0]', new Float32Array(MAX_BOX * 4));
+  material.setParameter('uBreakB[0]', new Float32Array(MAX_BOX * 4));
+  material.update();
+}
+
+/**
+ * @param {pc.Application} app
+ * @param {object} o
+ * @param {Record<string, pc.StandardMaterial>} [o.materials] 村の質感（cloth・steel に描かない処理を付けておく。gate は破片の質感）
+ * @param {(x: number, z: number, y?: number) => number} o.groundAt 床・地面の高さ
+ */
+export function createWoodFx(app, { materials = null, groundAt }) {
+  const device = app.graphicsDevice;
+  // ---- 壊れた家具の箱 ----
+  const A = new Float32Array(MAX_BOX * 4), B = new Float32Array(MAX_BOX * 4);
+  let nBox = 0;
+  const clipMats = materials ? ['cloth', 'steel'].map((k) => materials[k]).filter(Boolean) : [];
+  function hideBox(b) {
+    const k = nBox % MAX_BOX, a = (b.yaw * Math.PI) / 180;
+    const y0 = b.y + 0.025, h = b.h + 0.03;   // 床（と敷物）は残す
+    A.set([b.x, y0 + h / 2, b.z, Math.cos(a)], k * 4);
+    B.set([b.w / 2, h / 2, b.d / 2, Math.sin(a)], k * 4);
+    nBox++;
+    for (const m of clipMats) {
+      m.setParameter('uBreakN', Math.min(nBox, MAX_BOX));
+      m.setParameter('uBreakA[0]', A);
+      m.setParameter('uBreakB[0]', B);
+    }
+  }
+
+  // ---- 破片（板と木くず） ----
+  const mat = materials?.gate || null;
+  let set = null;
+  if (mat) {
+    const Bk = builder();
+    box(Bk, 'gate', 0, -0.5, 0, 1, 1, 1, 0, { shade: 0.9, bottom: true });
+    const mesh = createMesh(device, Bk.parts.gate);
+    const data = new Float32Array(MAX_PIECES * 16);
+    const vb = new pc.VertexBuffer(device, pc.VertexFormat.getDefaultInstancingFormat(device), MAX_PIECES, { data, usage: pc.BUFFER_DYNAMIC });
+    const mi = new pc.MeshInstance(mesh, mat);
+    mi.setInstancing(vb);
+    mi.instancingCount = 0;
+    mi.cull = false;   // 位置は毎回変わるので、画面外の判定はしない
+    const e = new pc.Entity('wood-debris');
+    e.addComponent('render', { meshInstances: [mi], castShadows: false, receiveShadows: true });
+    app.root.addChild(e);
+    set = { mi, vb, data };
+  }
+  const pieces = [];   // { x, y, z, vx, vy, vz, sx, sy, sz, q（向き）, ax, spin, floor, rest, life, chip }
+  let next = 0, dirty = false;
+  const q = new pc.Quat(), dq = new pc.Quat(), pos = new pc.Vec3(), scl = new pc.Vec3(), m4 = new pc.Mat4(), axis = new pc.Vec3();
+  const rand = (a, b) => a + Math.random() * (b - a);
+
+  function spawn(p) {
+    if (!set) return;
+    if (pieces.length < MAX_PIECES) pieces.push(p);
+    else { pieces[next] = p; next = (next + 1) % MAX_PIECES; }
+    dirty = true;
+  }
+  /**
+   * 飛び散らせる：中心 (x, y, z)・広がり（横 w・高さ h）・飛ぶ向き (dx, dz)・板 planks 枚・木くず chips 個・板の長さ len
+   */
+  function scatter({ x, y, z, w = 0.6, h = 1.2, dx = 0, dz = 1, planks = 6, chips = 10, len = [0.5, 1.1], floor = null }) {
+    const fl = floor ?? groundAt(x, z, y + 0.5);
+    for (let i = 0; i < planks + chips; i++) {
+      const chip = i >= planks;
+      const sp = chip ? rand(2.5, 5.5) : rand(1.4, 3.6);
+      const a = Math.atan2(dx, dz) + rand(-1.1, 1.1);
+      const L = chip ? rand(0.05, 0.14) : rand(len[0], len[1]);
+      const p = {
+        x: x + rand(-w / 2, w / 2), y: y + rand(0.15, h), z: z + rand(-w / 2, w / 2),
+        vx: Math.sin(a) * sp, vy: rand(1.2, chip ? 4.5 : 3.2), vz: Math.cos(a) * sp,
+        sx: chip ? L * 0.5 : rand(0.08, 0.16), sy: chip ? L * 0.35 : rand(0.025, 0.04), sz: L,
+        q: new pc.Quat().setFromEulerAngles(rand(0, 360), rand(0, 360), rand(0, 360)),
+        ax: new pc.Vec3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(), spin: rand(180, chip ? 900 : 520),
+        floor: fl, rest: false, life: chip ? rand(5, 8) : 90, chip, bounced: false,
+      };
+      spawn(p);
+    }
+  }
+
+  function write() {
+    if (!set) return;
+    let n = 0;
+    for (const p of pieces) {
+      pos.set(p.x, p.y, p.z);
+      const k = p.life < 1 ? Math.max(0, p.life) : 1;   // 消える前に縮む
+      scl.set(p.sx * k, p.sy * k, p.sz * k);
+      m4.setTRS(pos, p.q, scl);
+      set.data.set(m4.data, (n++) * 16);
+    }
+    set.mi.instancingCount = n;
+    if (n) set.vb.setData(set.data);
+  }
+
+  return {
+    applyClip: (m) => applyBreakClip(m),
+    /**
+     * 壊れた：kind 'door' | 'spot' | 'tree'。item：game/wood.js の記録（x・z・y・hw・hd・yaw・r・ref）。e：出来事（dx・dz＝打った向き）
+     */
+    burst(item, e = {}) {
+      const dx = e.dx ?? 0, dz = e.dz ?? 1;
+      if (item.kind === 'spot') {
+        if (item.ref.box) hideBox(item.ref.box);
+        const b = item.ref.box || { h: 1 };
+        const bed = item.type === 'bed';
+        scatter({ x: item.x, y: item.y, z: item.z, w: Math.min(1, item.hw * 2), h: bed ? 0.5 : b.h * 0.8, dx, dz, planks: bed ? 7 : 9, chips: 12, len: bed ? [0.5, 1.0] : [0.6, 1.3], floor: item.y });
+      } else if (item.kind === 'door') {
+        scatter({ x: item.x, y: item.y, z: item.z, w: item.hw * 1.6, h: 1.8, dx, dz, planks: 7, chips: 12, len: [0.6, 1.4] });
+      } else {
+        scatter({ x: item.x - dx * item.r, y: item.y + 0.5, z: item.z - dz * item.r, w: 0.3, h: 0.6, dx: -dx, dz: -dz, planks: 0, chips: 16 });
+      }
+    },
+    /** 削れた（壊れていない）：打った所に木くずを少し */
+    chip(item, e = {}) {
+      const dx = e.dx ?? 0, dz = e.dz ?? 1;
+      const r = item.r ?? Math.min(item.hw ?? 0.3, item.hd ?? 0.3);
+      scatter({ x: item.x - dx * r, y: item.y + (item.kind === 'tree' ? 0.7 : 0.4), z: item.z - dz * r, w: 0.2, h: 0.5, dx: -dx, dz: -dz, planks: 0, chips: e.saw ? 3 : 5 });
+    },
+    update(dt) {
+      if (!pieces.length) return;
+      let moved = dirty;
+      for (let i = pieces.length - 1; i >= 0; i--) {
+        const p = pieces[i];
+        p.life -= dt;
+        if (p.life <= 0) { pieces.splice(i, 1); if (next > i) next--; moved = true; continue; }
+        if (p.chip && p.life < 1) { p.y -= dt * 0.05; moved = true; }
+        if (p.rest) continue;
+        moved = true;
+        p.vy -= G * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        dq.setFromAxisAngle(p.ax, p.spin * dt);
+        p.q.mul2(dq, p.q);
+        const fl = groundAt(p.x, p.z, p.y + 0.4);
+        if (Number.isFinite(fl) && fl > p.floor - 1.5) p.floor = fl;   // 段差を落ちる（家の外の地面など）。上の段へは上がらない
+        if (p.y - p.sy / 2 <= p.floor) {
+          if (!p.bounced && p.vy < -2.2) {   // 一度だけ跳ねる
+            p.bounced = true;
+            p.vy *= -0.3; p.vx *= 0.45; p.vz *= 0.45; p.spin *= 0.4;
+            p.y = p.floor + p.sy / 2;
+          } else {
+            // 寝かせる：平らに（向きは横だけ残す）
+            p.rest = true;
+            const yaw = Math.atan2(2 * (p.q.w * p.q.y + p.q.x * p.q.z), 1 - 2 * (p.q.y * p.q.y + p.q.x * p.q.x)) * (180 / Math.PI);
+            p.q.setFromEulerAngles(0, yaw, 0);
+            p.y = p.floor + p.sy / 2;
+          }
+        }
+      }
+      if (moved) { write(); dirty = false; }
+    },
+    get count() { return pieces.length; },
+  };
+}
