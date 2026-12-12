@@ -321,6 +321,11 @@
   画面いっぱいの書架 → 本（`js/ui/codex.js`）。本の並び（英雄は時代の卷・魔物は強さの卷と特別な個体の本）と文は `js/game/codex.js` の `HERO_VOLUMES`・`BEAST_VOLUMES`・`HERO_RECORDS`・`BEAST_RECORDS`、
   本の見た目は `css/style.css` の `.cx-theme-*`（卷ごと）。挿絵は `assets/codex/<名前>.jpg`（大廳に立たせて白地で撮り、切り抜いた物）。
   **英雄・クリーチャーを足すときは**、`HERO_RECORDS`／`BEAST_RECORDS` に足し（英雄の卷は `CHARACTERS` の `era` で決まる。魔物は卷の `beasts` に足す）、挿絵を撮る（作業用の場所の `portrait.js` → `crop_portraits.py`。見た目だけを素早く見るのは `codexlab.js`、本物のページは `codextest.js`）
+- **訓練場**（2026-12-12。利用者の指示「チェインカウンターや、難しい条件もすぐに可能とする」。利用者が選んだ：連続で当てた数を数える・自分の溜まりを満タン・好きな相手を出す・
+  相手を崩れた状態に・**普通のマップではなく、ただの訓練場**）：大廳の「訓練場」→ 人物 →「入場」で、`core/resume.js` の `enterArena` が印を付けて読み込み直し、
+  `main.js` が森の代わりに `js/world/arena.js` の場を作る（森の部品は空の代わりの物。`land.cave` の `NO_CAVE` など。森の部品を新しく使う所を足したら、訓練場で止まらないか見る）。
+  相手は 1 人（英雄の記録を入れ替える `setHero`・魔物の入れ物 slot 'train'）、道具の板・連鎖・状態は `match-session.js` の「訓練場」・`js/game/training.js`・`js/ui/training-panel.js`・`combat.js` の `trainState`。
+  訓練場では魔物の自分と相手の魔物も当たる（`combat.js` の `kin`・`creature-ai.js` の `prey`）。確かめは作業用の場所の `arenatest.js`（本物のページ。CHAR・BEAST）
 - **一人称は手から肘まで**（2026-12-11。利用者の指示）：自分の体は、前腕・手・指の骨の重みが半分より多い所だけ描く（`character-view.js` の `FP_DECL_VS`・`showFpArms`。影は体全部）。
   攻撃中に腕を肩から先まで潰すのはやめた（刃を隠す `guardEye`・`bladeBlocks` は残した）
 - **攻撃中の向き**（2026-12-06。利用者の指示「全キャラ共通：攻撃中、画面スクロールしても体の向きは変わらず入力した時の体の向きで攻撃」）：攻撃の行動は `movement.js` の `ATTACK_KINDS`、
