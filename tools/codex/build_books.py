@@ -530,14 +530,20 @@ def page_block(name, side, W, H, S, z0, mats, deckle=0.0, seed=0, curl=1.0, fan=
     zW = ztop(W)
     fanc = [(W + fan * (k / nf) ** 0.8, zW - (zW - z0) * 0.85 * (k / nf) ** 1.5) for k in range(1, nf + 1)]
     grid = {}
+    # ちぎった紙の縁：なめらかなうねり（いくつかの波を重ねる）に小さなささくれ。1 点ずつ乱数だと、のこぎりの歯のように揃って見えた（2026-12-12）
+    dph = [rnd.uniform(0, 6.28) for _ in range(9)]
+    def tear(t, k):
+        if not deckle: return 0.0
+        w = (0.55 * math.sin(t * 23 + dph[k]) + 0.3 * math.sin(t * 61 + dph[k + 1]) + 0.2 * math.sin(t * 149 + dph[k + 2]))
+        return deckle * (w + rnd.uniform(-0.18, 0.18))
     for j in range(ny + 1):
         v = -H / 2 + H * j / ny
-        dv = rnd.uniform(-deckle, deckle) if deckle else 0.0
+        dv = tear(v, 0)
         for i in range(nx + 1 + nf):
             if i <= nx: u, z = cols[i], ztop(cols[i]) + cockle(cols[i], v)
             else: u, z = fanc[i - nx - 1]
             ex = dv if (deckle and i >= nx) else 0.0
-            ey = rnd.uniform(-deckle, deckle) if (deckle and j in (0, ny)) else 0.0
+            ey = tear(min(u, W) * (1 if j == 0 else -1.3), 3 if j == 0 else 6) * (1.0 if u > 0.012 else u / 0.012) if (deckle and j in (0, ny)) else 0.0
             grid[(i, j)] = len(verts)
             verts.append((side * (u + ex), v + ey, z)); uvs.append((min(1.0, u / W), j / ny))
     for j in range(ny):
