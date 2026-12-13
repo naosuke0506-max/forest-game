@@ -388,10 +388,10 @@ def mat_blood(name, mask_path, fresh=False, gain=1.0):
     M.l(mx.outputs[0], M.out.inputs[0])
     return M.m
 
-def foil(color=(0.95, 0.70, 0.30), rough=0.22):
+def foil(color=(0.95, 0.70, 0.30), rough=0.22, vary=(0.6, 1.8)):
     def f(M):
         n = M.noise(M.coord('Object'), 300, 6)
-        return M.maprange(n.outputs['Fac'], 0.3, 0.7, rough * 0.6, rough * 1.8)
+        return M.maprange(n.outputs['Fac'], 0.3, 0.7, rough * vary[0], rough * vary[1])
     return {'Base Color': color, 'Metallic': 1.0, 'Roughness': f}
 
 # ---------------------------------------------------------------- 形
@@ -692,7 +692,8 @@ def cover_dress(theme, C, W, H, ztop, x0=0.0, flip=1):
             a, _ = xs(W - 0.012, W)
             cylinder('thr2', (a, y0, ztop + 0.0006), (a, y1, ztop + 0.0006), 0.0008, C['thread'])
     elif theme == 'gendai':
-        full('title', D('title_gendai'), foil((0.80, 0.82, 0.84), 0.2), bump=0.3)
+        # 銀の箔は、ざらつきの揺れを小さく（揺れが大きいと、字が石のまだら模様に見えた。2026-12-12）
+        full('title', D('title_gendai'), foil((0.80, 0.82, 0.84), 0.3, (0.85, 1.15)), bump=0.15)
     elif theme == 'mirai':
         a, b = xs(0.008, W - 0.008)
         plane('glass', a, b, -H / 2 + 0.008, H / 2 - 0.008, ztop + 0.0003, mat_screen('front', D('title_mirai')))
