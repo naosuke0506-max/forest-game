@@ -1377,7 +1377,7 @@ body.pad #hud .act-btn, body.pad #hud .icon-btn, body.pad #stick { display: none
 .rc-tale { margin: 0 0 .6cqh; text-align: justify; text-indent: 1em; }
 .rc-tale.cont { text-indent: 0; }
 /* 物語の中のふりがな（codex.js の《》。2026-12-13）：行の間が広がらないよう小さく、字の上にぴったり */
-:is(.rc-tale, .rc-list, .bd-txt, .sc-cap, .sc-title) rt { font-size: .46em; line-height: 1; letter-spacing: 0; font-weight: 400; text-indent: 0; }
+:is(.rc-tale, .rc-list, .bd-txt, .sc-cap, .sc-title, .sc-no) rt { font-size: .46em; line-height: 1; letter-spacing: 0; font-weight: 400; text-indent: 0; }
 .rc-tale.lead { text-indent: 0; }
 .rc-tale.lead:not(.cont)::first-letter { float: left; font-size: 5.6cqh; line-height: 1; margin: .5cqh 1cqh 0 0; color: var(--accent); font-weight: 700; }
 .rc-line { margin: 0; }
@@ -1437,6 +1437,14 @@ section + section { margin-top: .4cqh; }
 .cx-scene figcaption { margin-top: 1.6cqh; text-align: center; }
 .sc-title { display: block; font-size: 3cqh; letter-spacing: .25em; color: var(--accent); }
 .sc-cap { display: block; margin-top: .8cqh; font-size: 2.1cqh; line-height: 1.75; text-align: justify; }
+/* 英雄の名場面（1 人 3 枚）：字の間に入る挿絵。2026-12-13 */
+.cx-scene.inline { flex: none; display: block; margin: 1.6cqh 0 2.4cqh; }
+.cx-scene.inline:first-child { margin-top: 0; }
+.sc-no { margin: 0 0 .9cqh; display: flex; align-items: baseline; justify-content: center; gap: 1em; font-size: 1.9cqh; letter-spacing: .3em; color: var(--accent); }
+.sc-no span { letter-spacing: .1em; opacity: .7; }
+.cx-scene.inline figcaption { margin-top: 1.2cqh; }
+.cx-scene.inline .sc-title { font-size: 2.6cqh; }
+.cx-scene.inline .sc-cap { font-size: 1.95cqh; line-height: 1.7; }
 /* 扉・目次・白紙 */
 .pg-title { align-items: center; justify-content: center; text-align: center; gap: 1.4cqh; }
 .tp-book { margin: 0; font-size: 2.6cqh; letter-spacing: .5em; opacity: .8; }

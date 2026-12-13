@@ -80,10 +80,32 @@ const nameOf = (book, id) => (book === 'hero' ? CHARACTERS[id].name : CREATURES[
 // ---- 頁の中身（html の断片）----
 const head = (name, sub) => `<h4 class="cx-h">${ruby(name)}${sub ? `<small class="sub">${esc(sub)}</small>` : ''}</h4>`;
 const plate = (id, alt) => `<figure class="cx-plate"><img src="./assets/codex/${id}.jpg" alt="${esc(alt)}" draggable="false" onerror="this.closest('figure').classList.add('none')"></figure>`;
-function sceneFig(id, sc) {
+/** 名場面の頁 1 枚（魔物の 1 枚）。傳聞の後に、頁ごと置く */
+const scenePage = (file, sc) => ({ page: `<div class="pg-scene">${head('名場面')}${sceneFig(file, sc)}</div>` });
+/**
+ * 傳記を段落ごとに流し込み、名場面の繪を、その場面の段落の後に挟む（2026-12-13。利用者の指示「名場面の画像は 3 つに」）。
+ * 英雄の 3 枚は頁ごとではなく、字の間に入る挿絵（fig）にする：残りの所に入らなければ次の頁の頭へ送り、字はその間も流し続ける
+ * （頁ごとにすると、短い段落の後に大きな空きができ、繪の頁が 2 枚続いた）。
+ * scenes の after は段落の番号（0 から）。head は傳記・傳聞の見出し（最初の段落と同じ頁に置く）
+ */
+function taleParts(file, tale, scenes, headHtml) {
+  const flowOf = (a, b) => ({ flow: tale.slice(a, b).map((t, i) => `<p class="rc-tale${a + i ? '' : ' lead'}">${tx(t)}</p>`), head: a ? '' : headHtml, split: true });
+  if (scenes.length < 2) return [flowOf(0, tale.length), ...scenes.map((sc) => scenePage(file, sc))];
+  const out = [];
+  let from = 0;
+  scenes.forEach((sc, k) => {
+    const to = Math.min(sc.after ?? tale.length - 1, tale.length - 1) + 1;
+    if (to > from) { out.push(flowOf(from, to)); from = to; }
+    out.push({ fig: sceneFig(`${file}-${k + 1}`, sc, `${k + 1} / ${scenes.length}`) });
+  });
+  if (from < tale.length) out.push(flowOf(from, tale.length));
+  return out;
+}
+/** 名場面の繪と題・説明。no（「1 / 3」など）を渡すと、字の間に入る挿絵の形（inline）になる */
+function sceneFig(id, sc, no = '') {
   const img = SCENES_READY.has(id)
     ? `<img src="./assets/codex/scenes/${id}.jpg" alt="${esc(plain(sc.title))}" draggable="false" onerror="this.closest('figure').classList.add('none')">` : '';
-  return `<figure class="cx-scene${img ? '' : ' none'}"><div class="sc-frame">${img}<p class="sc-none">名場面の繪は、まだ貼られていない</p></div>
+  return `<figure class="cx-scene${no ? ' inline' : ''}${img ? '' : ' none'}">${no ? `<p class="sc-no">${ruby('名場面')}<span>${esc(no)}</span></p>` : ''}<div class="sc-frame">${img}<p class="sc-none">名場面の繪は、まだ貼られていない</p></div>
     <figcaption><b class="sc-title">${tx(sc.title)}</b><span class="sc-cap">${tx(sc.caption)}</span></figcaption></figure>`;
 }
 const crestOf = (id) => {
@@ -118,8 +140,7 @@ function heroParts(id, n) {
     { page: `<div class="pg-plate"><p class="pl-top"><span>其の ${n}</span>${crestOf(id)}</p>${plate(id, c.name)}
       <h3 class="pl-name">${ruby(c.name)}</h3><p class="pl-epi">${esc(R.epithet || '')}</p>
       ${R.quote ? `<blockquote class="pl-quote">「${esc(R.quote)}」</blockquote>` : ''}</div>` },
-    { flow: (R.tale || [c.desc]).map((t, i) => `<p class="rc-tale${i ? '' : ' lead'}">${tx(t)}</p>`), head: head('傳記'), split: true },
-    ...(R.scene ? [{ page: `<div class="pg-scene">${head('名場面')}${sceneFig(id, R.scene)}</div>` }] : []),
+    ...taleParts(id, R.tale || [c.desc], R.scenes || (R.scene ? [R.scene] : []), head('傳記')),
     { flow: [
       `<section>${head('武具')}<p class="rc-line">${armsText(id)}<small>（${esc(c.armorName)}）</small></p></section>`,
       E ? `<section>${head('屬性')}<p class="rc-line rc-el">${crestOf(id)}<b style="color:${E.deep}">${esc(E.name)}</b>の英雄</p></section>` : '',
@@ -148,8 +169,7 @@ function beastParts(id, n, vol) {
     { page: `<div class="pg-plate"><p class="pl-top"><span>其の ${n}</span><span class="pl-seal">${esc(vol.tier)}</span></p>${plate(id, T.name)}
       <h3 class="pl-name">${ruby(T.name)}</h3><p class="pl-epi">${esc(R.epithet || '')}</p>
       ${R.quote ? `<blockquote class="pl-quote">「${esc(R.quote[0])}」<cite>――${esc(R.quote[1])}</cite></blockquote>` : ''}</div>` },
-    { flow: (R.tale || [T.play?.desc || '']).map((t, i) => `<p class="rc-tale${i ? '' : ' lead'}">${tx(t)}</p>`), head: head('傳聞', '出会った者の話'), split: true },
-    ...(R.scene ? [{ page: `<div class="pg-scene">${head('名場面')}${sceneFig(id, R.scene)}</div>` }] : []),
+    ...taleParts(id, R.tale || [T.play?.desc || ''], R.scene ? [R.scene] : [], head('傳聞', '出会った者の話')),
     { flow: [
       `<section>${head('兆', '見分け方')}<p class="rc-line">${esc(R.sign || '')}</p></section>`,
       `<section><dl class="rc-facts">${facts.map(([k, v]) => `<div><dt>${ruby(k)}</dt><dd>${v}</dd></div>`).join('')}</dl></section>`,
@@ -331,7 +351,18 @@ export function createCodex({ hall, onClose }) {
     // 次に埋める頁が左か右かで、測る頁も左右を替える（左右で頁の大きさや、字を避ける所＝血の跡などが違う。2026-12-12）
     const setSide = () => { const s = pages.length % 2 ? 'r' : 'l'; m.className = `cx-page ${s} measure`; place(m, cur.art.pages[s.toUpperCase()]); };
     const push = (html) => { pages.push(html); entryOf.push(n); setSide(); };
-    const flush = () => { if (mp.childNodes.length) { const html = mp.innerHTML; mp.innerHTML = ''; push(html); } };
+    const floats = [];   // 今の頁に入りきらず、次の頁の頭に置くのを待っている挿絵（名場面）
+    // 今の頁を閉じる。待っている挿絵があれば、1 枚だけ次の頁の頭に置く（続きの字はその下へ）
+    const flush = () => {
+      if (mp.childNodes.length) { const html = mp.innerHTML; mp.innerHTML = ''; push(html); }
+      if (floats.length) mp.append(node(floats.shift()));
+    };
+    const drain = () => { while (mp.childNodes.length || floats.length) flush(); };   // 待っている挿絵も全部頁にする
+    // 挿絵：前に待っている物が無く、今の頁の残りに入るならそこへ。入らなければ待たせる（字は流し続ける）
+    const placeFig = (html) => {
+      if (!floats.length) { const el = node(html); mp.append(el); if (!over()) return; el.remove(); }
+      floats.push(html);
+    };
     const node = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
     function addFlow(part) {
       part.flow.forEach((html, idx) => {
@@ -346,6 +377,12 @@ export function createCodex({ hall, onClose }) {
           flush();
           if (hd) mp.append(hd);
           mp.append(el);
+          if (over() && mp.firstElementChild?.matches('.cx-scene')) {   // 頭に置いた挿絵の下に入らない：挿絵だけの頁にして、次の頁へ
+            el.remove(); if (hd) hd.remove();
+            flush();
+            if (hd) mp.append(hd);
+            mp.append(el);
+          }
           return;
         }
         // 段落：文の切れ目「。」で、入るところまで入れ、残りを次の頁へ。
@@ -376,9 +413,10 @@ export function createCodex({ hall, onClose }) {
       n = i + 1;
       starts.push(pages.length + 1);
       for (const part of (book === 'hero' ? heroParts(id, n) : beastParts(id, n, vol))) {
-        if (part.page != null) { flush(); push(part.page); } else addFlow(part);
+        if (part.fig) placeFig(part.fig);
+        else if (part.page != null) { drain(); push(part.page); } else addFlow(part);
       }
-      flush();
+      drain();
       if (pages.length % 2) push(blankPage());   // 次の者は、見開きの左の頁から
     });
     if (ids.length) pages[1] = indexPage(book, ids, starts);
