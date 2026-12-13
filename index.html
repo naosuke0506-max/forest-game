@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1b211c">
 <title>時輪戰記</title>
 <!-- 版の番号（js/version.js と同じ値。古いファイルが混ざったら main.js が取り直す） -->
-<script>window.__BUILD = '2026-12-13.3';</script>
+<script>window.__BUILD = '2026-12-13.4';</script>
 <link rel="stylesheet" href="./css/style.css">
 <!-- 読み込みを速くする：ページを開いた瞬間に、エンジンと質感画像を並行して取りに行く -->
 <link rel="modulepreload" href="./vendor/playcanvas/2.23.3/playcanvas.min.mjs">
@@ -33,6 +33,7 @@
 <link rel="modulepreload" href="./js/render/furniture-motion.js">
 <link rel="modulepreload" href="./js/render/wood-fx.js">
 <link rel="modulepreload" href="./js/ui/lobby.js">
+<link rel="modulepreload" href="./js/ui/net-pick.js">
 <link rel="modulepreload" href="./js/ui/codex.js">
 <link rel="modulepreload" href="./js/ui/codex-layout.js">
 <link rel="modulepreload" href="./js/game/codex.js">
@@ -526,6 +527,21 @@
     <div class="pane" data-pane="codex" hidden></div>
     <div class="pane" data-pane="mode" hidden>
       <div id="mode-list" class="cards"></div>
+      <!-- 相手（2026-12-13。マルチ：別々の iPad は Cloudflare の中継でつながる。js/ui/net-pick.js・js/net/transport.js） -->
+      <h3 class="pick-head" data-ruby>相手<small class="sub">誰と戦うか</small></h3>
+      <div id="net-pick" class="tside net-pick" role="group" aria-label="相手">
+        <button type="button" class="tside-btn sel" data-net="solo" aria-pressed="true" data-ruby>獨戰<small class="sub">ひとりで（相手は bot）</small></button>
+        <button type="button" class="tside-btn" data-net="host" aria-pressed="false" data-ruby>開座<small class="sub">部屋を開いて、友達を待つ</small></button>
+        <button type="button" class="tside-btn" data-net="join" aria-pressed="false" data-ruby>赴座<small class="sub">友達の部屋に入る</small></button>
+      </div>
+      <div id="net-room" class="net-room" hidden>
+        <label for="room-code" class="net-label" data-ruby>合言葉<small class="sub" id="net-how"></small></label>
+        <div class="net-row">
+          <input id="room-code" type="text" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="24" enterkeyhint="done">
+          <button id="room-new" type="button" class="net-new" data-ruby>替<small class="sub">別の数に</small></button>
+        </div>
+        <p id="net-note" class="lo-note net-note"></p>
+      </div>
       <button type="button" class="start" data-go="map">次</button>
     </div>
     <div class="pane" data-pane="map" hidden>

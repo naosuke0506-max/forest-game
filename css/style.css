@@ -1584,3 +1584,22 @@ section + section { margin-top: .4cqh; }
 .chain.pop .ch-n { animation: chainPop .22s ease-out; }
 .chain.done { opacity: .55; transition: opacity .4s; }
 @keyframes chainPop { 0% { transform: scale(1.35); color: #fff; } 100% { transform: scale(1); } }
+/* 大廳の戰鬥の「相手」（2026-12-13。ui/net-pick.js）：獨戰・開座・赴座の札 3 つと、合言葉の欄。開座の合言葉は大きく見せて、友達に教えやすく */
+.net-pick { margin: 0; }
+.net-pick .tside-btn { padding: 10px 8px; font-size: clamp(16px, 2.4vmin, 19px); }
+.net-pick .tside-btn .sub { font-size: 11px; margin-top: 3px; }
+.net-room { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 12px; border: 1px solid var(--edge-soft); border-radius: 4px; background: rgba(0, 0, 0, .35); }
+.net-room[hidden] { display: none; }
+.net-label { font: 600 clamp(15px, 2.2vmin, 18px)/1.2 var(--serif); color: var(--gold); letter-spacing: .3em; }
+.net-label small.sub { letter-spacing: .02em; margin-top: 3px; }
+.net-row { display: flex; gap: 8px; align-items: stretch; }
+#room-code { flex: 1; min-width: 0; box-sizing: border-box; min-height: 52px; padding: 6px 14px; font: 700 26px var(--sans); letter-spacing: .3em; text-align: center;
+  color: var(--gold-hi); background: rgba(0, 0, 0, .5); border: 1px solid var(--edge, rgba(217, 180, 95, .45)); border-radius: 4px; outline: none; }
+#room-code:focus { border-color: var(--gold-hi); box-shadow: 0 0 0 3px rgba(217, 180, 95, .25); }
+#room-code::placeholder { color: rgba(179, 168, 140, .55); font-weight: 400; font-size: 15px; letter-spacing: .04em; }
+.net-new { flex: 0 0 auto; min-width: 78px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 4px 10px;
+  font: 700 17px/1.1 var(--serif); color: var(--gold-hi); background: linear-gradient(180deg, rgba(40, 34, 25, .9), rgba(14, 11, 8, .9)); border: 1px solid var(--edge-soft); border-radius: 4px; }
+.net-new small.sub { font-size: 10px; margin-top: 2px; }
+.net-new[hidden] { display: none; }
+.net-room.bad #room-code { border-color: #e0806c; box-shadow: 0 0 0 3px rgba(224, 128, 108, .25); }
+.net-room.bad .net-note { color: #f3a594; }

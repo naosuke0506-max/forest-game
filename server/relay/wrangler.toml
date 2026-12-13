@@ -1,0 +1,22 @@
+# 時輪戰記のマルチの中継（Cloudflare Workers ＋ Durable Objects）。置き方は README.md の「マルチの中継」
+name = "jirin-relay"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# 合言葉（部屋）ごとに 1 つの Room
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+# 無料の枠は SQLite の Durable Object だけ使える（中身は何も保存しない）
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+[vars]
+# つないでよいページ（GitHub Pages）。手元の試験（localhost）は src/index.js が通す
+ALLOWED_ORIGINS = "https://naosuke0506-max.github.io"
+
+[observability]
+enabled = false

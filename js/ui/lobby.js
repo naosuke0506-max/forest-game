@@ -3,6 +3,7 @@
 //   教練は、人物・武器 → 教練の札（その人物でできる教練だけ）。選ぶとすぐ始まる（2026-11-28。利用者の指示）
 //   訓練場（2026-12-12）は、教練と同じ人物の画面で英雄か魔物を選び、「入場」で訓練場を作るように読み込み直す（core/resume.js の enterArena）
 //   人物・武器を替えると、大廳に立つ人物も替わる（onShow）
+//   戰鬥の画面の「相手」（2026-12-13）：獨戰・開座（親）・赴座（子）と合言葉（ui/net-pick.js）。開戰の loadout.net に入れる
 import { hasName } from '../core/profile.js';
 import { askName } from './namer.js';
 import { L } from './labels.js';
@@ -13,6 +14,7 @@ import { createCodex } from './codex.js';
 import { LESSONS, LESSON_ORDER } from '../game/tutorial.js';
 import { ICONS } from './icons.js';
 import { takeResume, arenaMark, enterArena, lastArenaSelf } from '../core/resume.js';
+import { createNetPick } from './net-pick.js';
 
 // 武器の枠：右手（主の武器）・左手（楯）・持替（天翔弓聖の近接武器）・護符（天啓聖者）。2026-12-01 から英雄ごとに専用の 1 つ（選ばない）
 const SLOTS = [['main', L.main], ['shield', L.shield], ['side', L.side]];
@@ -90,6 +92,7 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
   }
   function go(to) {
     if (to === 'arena') { goArena(); return; }
+    if (step === 'mode' && to === 'map' && !netPick.check()) return;   // 赴座で合言葉が空なら進まない
     // 圖鑑を閉じたら、動きと武器を片付けて、選んでいる人物を立たせ直す
     if (step === 'codex' && to !== 'codex') { codex.close(); show(); }
     const was = beastNow();
@@ -160,6 +163,7 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
     };
   }
   cards(document.getElementById('mode-list'), MODES, 'mode');
+  const netPick = createNetPick();   // 相手：獨戰・開座・赴座と合言葉（2026-12-13）
   cards(document.getElementById('map-list'), MAPS, 'map');
 
   // ---- 人物・武器（試合の途中では替えられない。模型と動きがまだ無い物は「未完」で選べない） ----
@@ -338,7 +342,7 @@ export function createLobby({ onGate = () => {}, onEnter = () => {}, onHall = ()
         fightBtn.disabled = true;
         let started = false;
         try {
-          started = (await onStart(pick.char, { ...loadouts[pick.char], arms: pick.arms, mutation: pick.mutation, mode: pick.mode, map: pick.map })) !== false;
+          started = (await onStart(pick.char, { ...loadouts[pick.char], arms: pick.arms, mutation: pick.mutation, mode: pick.mode, map: pick.map, net: netPick.value() })) !== false;
         } finally {
           if (started) lobby.hidden = true;
           else { fightBtn.disabled = false; fightBtn.innerHTML = fightLabel; }

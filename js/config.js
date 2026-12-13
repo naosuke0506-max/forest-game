@@ -43,10 +43,12 @@ export const CONFIG = {
   phaseDuration: Number(params.get('phase')) || null,           // フェーズの長さ（秒）を短くして確かめる
   // 開戰の後の流れ（相手を探す画面 → マップの紹介 → 棺桶から出る）。?intro=0 で全部飛ばしてすぐ始める、?intro=quick で相手を探す待ち時間だけ短く（確かめ用）
   intro: params.get('intro') === '0' ? 'off' : params.get('intro') === 'quick' ? 'quick' : 'on',
-  // マルチ（2026-12-03。土台。net/）：?net=host で親（開戰で、同じ合言葉の子を待つ）、?net=join で子（開戰で、同じ合言葉の親を探して加わる）。
-  // ?room= が合言葉（無ければ 1）。今は同じ機械の、同じブラウザーのタブどうしだけでつながる（net/transport.js）
+  // マルチ（2026-12-03。net/）：ふだんは大廳の戰鬥の「相手」で選ぶ（2026-12-13。ui/lobby.js）。URL で決めるのは試験用：
+  // ?net=host で親（開戰で、同じ合言葉の子を待つ）、?net=join で子（開戰で、同じ合言葉の親を探して加わる）。?room= が合言葉（無ければ 1）
   net: params.get('net') === 'host' ? 'host' : params.get('net') === 'join' ? 'guest' : null,
   room: (params.get('room') || '1').slice(0, 24),
+  // 中継（2026-12-13。net/transport.js の RELAY_URL）：?relay=local で同じブラウザーのタブどうしだけ、?relay=ws://127.0.0.1:8787 で手元の中継（試験用）
+  relay: params.get('relay') || undefined,
   // クリーチャー（2026-12-04。game/creatures.js）：?creatures=0 で出さない（確かめ用。重さを比べる・英雄だけで試す）
   creatures: params.get('creatures') !== '0',
 

@@ -360,13 +360,15 @@ async function boot() {
     const training = !!(arena && loadout?.training);   // 訓練場（2026-12-12）：相手は訓練場の中で選ぶ（match-session.js の training）
     const staged = !lesson && !training && CONFIG.intro !== 'off';
     let roster = lesson || training ? null : planRoster(myChar);
-    // マルチ（2026-12-03。?net=host・?net=join）：親は同じ合言葉の子を待ち、空いた枠を bot で埋める。子は親を探して加わり、親の顔ぶれで始める
+    // マルチ（2026-12-03）：親は同じ合言葉の子を待ち、空いた枠を bot で埋める。子は親を探して加わり、親の顔ぶれで始める。
+    //   親か子かと合言葉は、大廳の戰鬥の「相手」で選ぶ（2026-12-13。loadout.net）。URL の ?net=・?room= があればそちら（試験用）
     let net = null;
-    if (CONFIG.net && !lesson && !training) {
-      const transport = createTransport({ room: CONFIG.room });
+    const netPick = CONFIG.net ? { role: CONFIG.net, room: CONFIG.room } : loadout?.net || null;
+    if (netPick && !lesson && !training) {
+      const transport = createTransport({ room: netPick.room, relay: CONFIG.relay });   // 別々の iPad は Cloudflare の中継を通す（net/transport.js）
       const lo = { main: loadout?.main, side: loadout?.side, shield: loadout?.shield };
-      const where = { room: CONFIG.room, mode: loadout?.mode, map: loadout?.map };
-      if (CONFIG.net === 'host') {
+      const where = { room: netPick.room, mode: loadout?.mode, map: loadout?.map, link: transport };
+      if (netPick.role === 'host') {
         const lobby = createHostLobby(transport, { char: myChar, loadout: lo, name: getName() });
         const got = await matching.runHost(lobby, { ...where, quick: CONFIG.intro !== 'on',
           fill: (people) => planRoster(myChar, 3 - people.length, people.map((p) => p.char)) });
