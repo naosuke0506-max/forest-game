@@ -9,7 +9,7 @@
 import { ruby } from './ruby.js';
 import { CHARACTERS, LOADOUTS, WEAPONS, CREATURES, ULTIMATES, ELEMENT_KINDS, HERO_ARMS, heroArm } from '../game/data.js';
 import { crestSvg } from './crests.js';
-import { HERO_VOLUMES, BEAST_VOLUMES, HERO_RECORDS, BEAST_RECORDS, CREATURE_KINDS, VOLUME_PREFACE, SCENES_READY } from '../game/codex.js';
+import { HERO_VOLUMES, BEAST_VOLUMES, HERO_RECORDS, BEAST_RECORDS, CREATURE_KINDS, VOLUME_PREFACE, SCENES_READY, PORTRAITS_READY } from '../game/codex.js';
 import { BOOK_ART } from './codex-layout.js';
 import { audio, noiseHit, toneHit, outlet } from '../audio/engine.js';
 
@@ -151,7 +151,11 @@ const nameOf = (book, id) => (book === 'hero' ? CHARACTERS[id].name : CREATURES[
 
 // ---- 頁の中身（html の断片）----
 const head = (name, sub) => `<h4 class="cx-h">${ruby(name)}${sub ? `<small class="sub">${esc(sub)}</small>` : ''}</h4>`;
-const plate = (id, alt) => `<figure class="cx-plate"><img src="./assets/codex/${id}.jpg" alt="${esc(alt)}" draggable="false" onerror="this.closest('figure').classList.add('none')"></figure>`;
+/** 1 人ずつの最初の頁の挿絵：立ち姿の繪（PORTRAITS_READY）があればそれ、無ければ模型の切り抜き */
+const plate = (id, alt) => {
+  const painted = PORTRAITS_READY.has(id);
+  return `<figure class="cx-plate${painted ? ' painted' : ''}"><img src="./assets/codex/${painted ? 'portraits/' : ''}${id}.jpg" alt="${esc(alt)}" draggable="false" onerror="this.closest('figure').classList.add('none')"></figure>`;
+};
 /** 名場面の頁 1 枚（魔物の 1 枚）。傳聞の後に、頁ごと置く */
 const scenePage = (file, sc) => ({ page: `<div class="pg-scene">${head('名場面')}${sceneFig(file, sc)}</div>` });
 /**

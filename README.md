@@ -137,7 +137,7 @@ iPad の設定の Bluetooth で DualSense をつなぐと、Safari のゲーム�
   子が「開戰」を押すと親の部屋に加わる（4 人まで。名前は名乘で決めた名前。同じ名前なら後ろに番号）。親が「出陣」を押すと、空いた枠を bot で埋めて、全員で戦場へ移る。
   子は、隠れる・探す・壁裏隠れ・梯子がまだできない（下の「マルチプレイ（土台）」は `docs/DESIGN.md`）
 - 試合・教練から大廳へ戻るとき（設定の「退出」・教練の達成・試合の後の「再戰」）は、ページを読み込み直して大廳から始まる（森の読み込みを待つ）
-- 大廳の「設定」で設定を開ける。「圖鑑」は画面いっぱいの書架（写真の本棚）で、英雄之書（時代ごとの本）と魔物之書（強さごとの本・特別な個体の本）を手に取って机の上で開き、頁を捲る（左右の矢印・指で払う・コントローラーの L1/R1）。1 人（1 体）ごとに、絵・二つ名・傳記（傳聞）・名場面の繪（英雄は傳記の間に 3 枚）・得手と不得手・縁（ほかの英雄との間柄）・魔縁（中世の魔物との因縁）・代表の技 1 つなどを載せる。「歸」「閉」で本から書架へ、書架から大廳へ戻る
+- 大廳の「設定」で設定を開ける。「圖鑑」は画面いっぱいの書架（写真の本棚）で、英雄之書（時代ごとの本）と魔物之書（強さごとの本・特別な個体の本）を手に取って机の上で開き、頁を捲る（左右の矢印・指で払う・コントローラーの L1/R1。紙はしなって捲れ、頁ごとにしみや焼けがある）。1 人（1 体）ごとに、絵・二つ名・傳記（傳聞）・名場面の繪（英雄は傳記の間に 3 枚）・得手と不得手・縁（ほかの英雄との間柄）・魔縁（中世の魔物との因縁）・代表の技 1 つなどを載せる。「歸」「閉」で本から書架へ、書架から大廳へ戻る
 - 兵器（馬・鎧馬・弩砲・投石機）と變異（1號藥〜4號藥）は、それぞれ 1 つだけ選ぶ。強いものほど遅く届く（その刻を越えたときに届く）。今は届いたと知らせるだけ（乗る・使う・飲む仕組みはこれから）
 
 ### 英雄専用の武器（2026-12-01 から選ばない）
@@ -376,8 +376,12 @@ assets/ui/gate/          刻の門の絵（左の扉・右の扉・かんぬき�
 assets/codex/            圖鑑の挿絵（英雄 6 人・魔物 7 体。ゲームの模型を白地で撮った JPEG。出典は CREDITS.md）
 assets/codex/books/      圖鑑の本の写真（書架・卷ごとの表紙と開いた本。Blender で描いた WebP。出典は CREDITS.md）
 assets/codex/scenes/     圖鑑の名場面の繪（利用者が ChatGPT で作る。英雄は <名前>-<1〜3>.jpg・魔物は <名前>.jpg。置いたら game/codex.js の SCENES_READY に足す）
+assets/codex/portraits/  圖鑑の立ち姿の繪（利用者が ChatGPT で作る。<名前>.jpg。置いたら game/codex.js の PORTRAITS_READY に足す。無い人物は assets/codex/ の切り抜きのまま）
+assets/codex/paper/      圖鑑の頁の汚れ（むら・縁の焼け・繊維・汚れの部品。tools/codex/make_paper.py が乱数で描いた WebP）
 tools/codex/make_decals.py, tools/codex/build_books.py, tools/codex/pack_books.py  圖鑑の本の写真を描く道具（字と血の型 → Blender で描く → WebP と置き場所の表。開発用。手順は build_books.py の頭の注釈）
-docs/codex-scenes.md     圖鑑の名場面の繪を ChatGPT で作るときの指示文（英雄 1 人 3 枚の 18 枚・魔物 7 枚）
+tools/codex/make_paper.py  圖鑑の頁の汚れの絵を乱数で描く道具（開発用。python3 tools/codex/make_paper.py）
+docs/codex-scenes.md     圖鑑の名場面の繪を ChatGPT で作るときの指示文（英雄 1 人 3 枚の 18 枚・魔物 7 枚。25 枚とも貼った）
+docs/codex-portraits.md  圖鑑の立ち姿の繪（いちばんかっこいい姿）を ChatGPT で作るときの指示文（英雄 6 人・魔物 7 体）
 tools/fetch_polyhaven_hall.py, tools/process_hall_props.mjs  大廳の質感と小物を取り込んで軽くする道具（開発用）
 tools/fetch_polyhaven_models.py  Poly Haven の模型を取り込む道具（開発用）
 tools/fetch_polyhaven_modern.py 現代の村の質感（アスファルト・コンクリート）と小物の模型を取り込む道具（開発用）
@@ -413,7 +417,7 @@ js/
   net/wire.js            マルチ：送る形（戦う人は番号・ほかの物は番号つき・小数は 1/1000・変わった所だけ）。PlayCanvas に依存しない
   net/net-host.js        マルチの親：子の位置とボタンを受けて試合の計算に通し、1 秒に 20 回、試合の様子と出来事を送る
   net/net-guest.js       マルチの子：親の様子を写し、出来事を流し直す。自分の位置とボタンを 1 秒に 30 回送る
-  game/codex.js          圖鑑に載せる文（本の並び HERO_VOLUMES・BEAST_VOLUMES、英雄と魔物の記録 HERO_RECORDS・BEAST_RECORDS＝傳記・名場面（英雄は scenes に 3 枚）・縁・魔縁・得手・不得手など。文の「名前《よみ》」はふりがなになる、卷の扉の言葉 VOLUME_PREFACE、名場面の繪がある者 SCENES_READY。前の圖鑑の動きの名前の一覧も残っている）
+  game/codex.js          圖鑑に載せる文（本の並び HERO_VOLUMES・BEAST_VOLUMES、英雄と魔物の記録 HERO_RECORDS・BEAST_RECORDS＝傳記・名場面（英雄は scenes に 3 枚）・縁・魔縁・得手・不得手など。文の「名前《よみ》」はふりがなになる、卷の扉の言葉 VOLUME_PREFACE、名場面の繪がある者 SCENES_READY、立ち姿の繪がある者 PORTRAITS_READY。前の圖鑑の動きの名前の一覧も残っている）
   game/data.js           キャラ・武器・試合の前に選ぶ武器（LOADOUTS）・戰鬥と戰場（MODES・MAPS）・兵器と變異（ARMS・MUTATIONS）・フェーズ・ポイント・フェーズ報酬の数値
   game/match.js          試合の流れ（フェーズ・範囲・ポイント・脱落・終了）と、戦う人の記録・試合の前に選んだ武器を決める所。PlayCanvas に依存しない
   game/movement.js       戦う人の移動の計算（bot が使う）
@@ -524,7 +528,7 @@ js/
   ui/lobby.js            題の画面・大廳と、試合の前に選ぶ画面の流れ（戰鬥・戰場・人物・武器・兵器・變異）
   ui/matching.js         索敵（開戰の前の、相手を探す画面。枠が埋まる・bot の札・秒読み・「歸」で戻る。マルチの親は「出陣」で始める・子は親の出陣を待つ）
   ui/time-gate.js        刻の門（時間が止まっている間に画面をふさぐ鉄の両開きの門。閉まる・かんぬき・引っかかりながら開く動きと音）
-  ui/codex.js            圖鑑（画面いっぱいの書架の写真 → 机の上で本を開く。写真の頁の上に字を流し込み、頁を 3D で捲る。閉じると書架へ戻る）
+  ui/codex.js            圖鑑（画面いっぱいの書架の写真 → 机の上で本を開く。写真の頁の上に頁ごとの汚れと字を重ね、頁を縦の帯に分けてしならせながら 3D で捲る。閉じると書架へ戻る）
   ui/codex-layout.js     圖鑑の本の写真の中の、本・表紙・頁の場所（tools/codex/pack_books.py が書く。手で直さない）
   ui/blink.js            自分のまばたき（上下のまぶたが一瞬で閉じて画面が真っ暗。画面の部品は見えたまま。決まりは game/blink.js）
   ui/ruby.js             読みにくい漢字にふりがなを付ける（READINGS に読みを足す。index.html の部品は data-ruby）

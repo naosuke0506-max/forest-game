@@ -328,6 +328,10 @@
     魔物なら `scene`（1 枚）を書き、`docs/codex-scenes.md` に名場面の繪の指示文を足す。利用者が繪を送ってきたら `assets/codex/scenes/` に置き（3:2・1536×1024 ほどの JPEG。
     英雄は `<名前>-<1〜3>.jpg`、魔物は `<名前>.jpg`）、`SCENES_READY` にその名前（例 `shield-1`）を足す。英雄の 3 枚は傳記の字の間の挿絵（`js/ui/codex.js` の `taleParts`・`placeFig`）。
     卷・本を足すときは `build_books.py` の `THEMES` に形を足して描き、`.cx-theme-*` の字の色を足す。蒼溟聖騎と水龍の話は利用者が決めた（変えない）。陣（蒼・紅）と縁は Claude の案
+    名場面の繪は 2026-12-13 に 25 枚とも届いて貼った。立ち姿（1 人ずつの最初の頁の挿絵）は利用者が ChatGPT で作り直す（指示文は `docs/codex-portraits.md`。
+    届いたら `assets/codex/portraits/<名前>.jpg` に置き、`PORTRAITS_READY` に足す。今の切り抜き `assets/codex/<名前>.jpg` は消さない）。
+    頁の汚れ（2026-12-13）は `tools/codex/make_paper.py` → `assets/codex/paper/`、並べ方は `codex.js` の `ageHtml`（頁の番号で決まる乱数）、濃さは卷ごとの `--age`。
+    捲る紙は縦の帯 10 本（`LEAF_STRIPS`・`leafShape`）。帯ごとに頁の中身を写すので、頁の中身に id を付けない。確かめは作業用の場所の `leaflab.js`（捲る途中で止めて撮る。BACK=1 で戻る向き）
   - **中世の魔物を物語に入れた**（2026-12-13。利用者の指示「クリーチャーが全く絡んでこないので、クリーチャーも登場させてください」）：小鬼族（小鬼・鬼獒・鬼犀・鬼象・鬼后・鬼王）と
     僞林（全長 20 m・全高 13 m の大蜘蛛）は利用者が決めた。ほか（吞舟・蔽天・火龍・雷獸・巖巨人・疫鼠と鼠王・骸聖ほか）と名前は Claude の案（`docs/DESIGN.md` の「中世の魔物（案）」）。
     英雄の記録の `foes` が圖鑑の「魔縁」の欄。物語の文の読みにくい名前は「僞林《ぎりん》」と書く（`js/ui/codex.js` の `tx` がふりがなにする。1 人の話の中で初めて出る所だけ）
