@@ -21,7 +21,79 @@ const tx = (s) => esc(s)
 /** 《》の読みを外した文（画像の alt など、ふりがなを付けられない所） */
 const plain = (s) => String(s).replace(/《[^》]*》/g, '').replace(/｜/g, '');
 const RES = BOOK_ART.res || [2400, 1600];
-const TURN_MS = 760;   // 頁を捲る長さ（ミリ秒）
+
+// ---- 頁の汚れ（2026-12-13。利用者の指示「紙・ページにシミとかがないのでもっとリアルに」）----
+// 絵は tools/codex/make_paper.py が描く（assets/codex/paper/）。頁ごとに決まった乱数で並べるので、同じ頁はいつも同じ汚れ。
+// 頁の下に敷く（字・挿絵の下。挿絵は汚さない）。濃さは卷ごとに css の --age。未來卷（硝子）には付けない
+const STAINS = [   // 汚れの部品：ます（stains.webp の 4×4 の番号）・頁に出る割合・大きさ（頁の幅に対する割合）・置く所
+  { cells: [0, 1, 2, 3], p: 0.55, size: [0.16, 0.32], at: 'margin', n: 2 },   // 狐斑の群れ（1 頁に 2 つまで）
+  { cells: [14], p: 0.28, size: [0.45, 0.75], at: 'any' },                    // 細かい狐斑
+  { cells: [9, 10], p: 0.2, size: [0.2, 0.28], at: 'thumb' },                 // 指の跡（外の下の隅＝捲る指の所）
+  { cells: [15], p: 0.22, size: [0.34, 0.5], at: 'outer' },                   // 指でこすった跡
+  { cells: [13], p: 0.16, size: [0.55, 0.9], at: 'any' },                     // 湿りの雲
+  { cells: [7, 8], p: 0.05, size: [0.3, 0.42], at: 'low' },                   // 茶碗の輪
+  { cells: [11], p: 0.07, size: [0.3, 0.45], at: 'any' },                     // 水の滴の跡
+  { cells: [12], p: 0.025, size: [0.1, 0.16], at: 'margin' },                 // 墨の飛び
+];
+function rng(seed) {   // 決まった乱数（mulberry32）
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const hashStr = (s) => [...s].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
+/** 本ごとの水の染み：本を濡らした跡は、続いた何枚もの頁の同じ隅に出る（だんだん薄く） */
+function bookFloods(key) {
+  const r = rng(hashStr(key + ':flood'));
+  return Array.from({ length: 1 + Math.floor(r() * 2) }, () => ({
+    from: 3 + Math.floor(r() * 40), len: 5 + Math.floor(r() * 10), cell: 4 + Math.floor(r() * 3),
+    ox: 0.82 + r() * 0.3, y: r() < 0.5 ? 0.02 + r() * 0.14 : 0.86 + r() * 0.14, size: 0.5 + r() * 0.3, rot: r() * 360,
+  }));
+}
+/**
+ * 1 頁の汚れの html。key は本（卷）、no は頁の番号（奇数は左の頁）。位置は「のどからの近さ」ox（0＝のど・1＝外の縁）で決め、左の頁は映す
+ */
+function ageHtml(key, no) {
+  const r = rng(hashStr(`${key}:${no}`)), left = no % 2 === 1;
+  const it = [];
+  const put = (cell, ox, y, size, rot, op) => {
+    const x = left ? 1 - ox : ox;
+    it.push(`<i class="ag" style="left:${(x * 100).toFixed(1)}%;top:${(y * 100).toFixed(1)}%;width:${(size * 100).toFixed(1)}%;`
+      + `background-position:${(cell % 4) * 100 / 3}% ${Math.floor(cell / 4) * 100 / 3}%;`
+      + `transform:translate(-50%,-50%) rotate(${rot.toFixed(0)}deg)${r() < 0.5 ? ' scaleX(-1)' : ''};opacity:${op.toFixed(2)}"></i>`);
+  };
+  for (const s of STAINS) {
+    for (let k = 0; k < (s.n || 1); k++) {
+      if (r() > s.p * (k ? 0.45 : 1)) continue;
+      const size = s.size[0] + r() * (s.size[1] - s.size[0]), cell = s.cells[Math.floor(r() * s.cells.length)];
+      let ox, y;
+      if (s.at === 'thumb') { ox = 0.86 + r() * 0.12; y = 0.8 + r() * 0.16; }
+      else if (s.at === 'outer') { ox = 0.84 + r() * 0.16; y = 0.35 + r() * 0.6; }
+      else if (s.at === 'low') { ox = 0.25 + r() * 0.6; y = 0.6 + r() * 0.35; }
+      else if (s.at === 'margin') {   // 縁の近く（字の少ない所）に多く
+        const e = r();
+        if (e < 0.45) { ox = 0.82 + r() * 0.16; y = 0.05 + r() * 0.9; } else if (e < 0.8) { ox = 0.1 + r() * 0.85; y = r() < 0.5 ? 0.03 + r() * 0.07 : 0.9 + r() * 0.08; } else { ox = 0.1 + r() * 0.8; y = 0.1 + r() * 0.8; }
+      } else { ox = 0.1 + r() * 0.85; y = 0.08 + r() * 0.84; }
+      put(cell, ox, y, size, r() * 360, 0.6 + r() * 0.4);
+    }
+  }
+  for (const f of bookFloods(key)) {
+    const d = no - f.from;
+    if (d >= 0 && d < f.len) put(f.cell, f.ox, f.y, f.size * (1 - d / f.len * 0.35), f.rot + d * 3, 0.95 * (1 - d / f.len) ** 0.8);
+  }
+  return `<div class="pg-age" aria-hidden="true" style="background-position:0 0,${(r() * 100).toFixed(1)}% ${(r() * 100).toFixed(1)}%"><i class="ag-edge"></i>${it.join('')}</div>`;
+}
+const TURN_MS = 860;   // 頁を捲る長さ（ミリ秒）。紙がしなる分、前（760）より少し長く
+const LEAF_STRIPS = 10;   // 捲る紙を分ける帯の数（多いほどなめらかだが、帯ごとに頁の中身を 2 つ写すので重くなる）
+/**
+ * 捲る紙の形：進み p（0〜1）の時の、帯ごとの角度（度。0＝寝ている・180＝向こうへ寝た）と、外の縁の高さ lift（0〜1）。
+ * 外の縁ほど角度を p より先へ（持ち上げる間。指で縁を持ち上げる）・後へ（下ろす間。空気に押されて縁が遅れる）ずらす。
+ * ずらす量 bend は sin(πp)·(0.5cos(πp)＋0.1)：始めと終わりは 0、真ん中でも少し先へ（立った紙もしなっている）。のどからの近さの 1.3 乗で強める
+ */
+function leafShape(p, n) {
+  const bend = Math.sin(Math.PI * p) * (0.5 * Math.cos(Math.PI * p) + 0.1);
+  const ang = Array.from({ length: n }, (_, i) => 180 * Math.min(1, Math.max(0, p + bend * ((i + 0.5) / n) ** 1.3)));
+  const lift = Math.sin(ang[n - 1] * Math.PI / 180) * 0.6 + Math.sin(Math.PI * p) * 0.4;
+  return { ang, lift };
+}
 const OPEN_MS = 1100;  // 表紙を開く長さ
 const ERA_OF = { medieval: 'medieval' };   // CHARACTERS の era → HERO_VOLUMES の era（era の無い英雄は中世）
 const ERA_NAME = { modern: '現代', earlymodern: '近世', ancient: '古代', medieval: '中世' };
@@ -424,7 +496,7 @@ export function createCodex({ hall, onClose }) {
     cur.spreads = [];
     for (let i = 0; i < pages.length; i += 2) cur.spreads.push([wrap(pages[i], i + 1), wrap(pages[i + 1] ?? blankPage(), i + 2)]);
   }
-  const wrap = (html, no) => `<div class="pg">${html}</div>${no > 2 ? `<span class="pg-folio">${no}</span>` : ''}`;
+  const wrap = (html, no) => `${cur.theme === 'mirai' ? '' : ageHtml(cur.theme, no)}<div class="pg">${html}</div>${no > 2 ? `<span class="pg-folio">${no}</span>` : ''}`;
 
   const pageL = () => bookEl.querySelector('.cx-page.l'), pageR = () => bookEl.querySelector('.cx-page.r');
   function showSpread(i, fade = true) {
@@ -451,25 +523,72 @@ export function createCodex({ hall, onClose }) {
     }
     const L = pageL(), R = pageR();
     const from = fwd ? art.pages.R : art.pages.L, toBox = fwd ? art.pages.L : art.pages.R;
+    // 捲る紙（2026-12-13。利用者の指示「捲る時も紙が硬そうに捲れる」）：紙を縦の細い帯 LEAF_STRIPS 本に分け、のどの帯から順に
+    // 前の帯の端につないで、帯ごとに少しずつ違う角度で回す＝紙がしなって曲がる。持ち上げる時は外の縁が先に上がり、下ろす時は外の縁が遅れて落ちる。
+    // 表は今の頁（前へなら右、後ろへなら左）、裏は捲った先の頁。紙は開いた本の写真の、その所を切り抜いた物（字と汚れも同じ物を重ねる）
     const leaf = place(div(`cx-leaf ${fwd ? 'fwd' : 'bwd'}`), from);
-    // 捲る紙：表は今の頁（前へなら右、後ろへなら左）、裏は捲った先の頁。紙は開いた本の写真の、その頁の所を切り抜いた物
-    const front = crop(div(`cx-page ${fwd ? 'r' : 'l'} face`, (fwd ? R : L).innerHTML), art.open, from);
-    const back = crop(div(`cx-page ${fwd ? 'l' : 'r'} face backface`, fwd ? L2 : R2), art.open, toBox);
-    const shadeF = div('cx-shade'), shadeB = div('cx-shade');
-    front.append(shadeF); back.append(shadeB);
-    leaf.append(front, back);
+    bookEl.append(leaf);
+    const N = LEAF_STRIPS, Wp = leaf.offsetWidth, Hp = leaf.offsetHeight, w = Wp / N;
+    const imgW = Wp / (from[2] - from[0]), imgH = Hp / (from[3] - from[1]);   // 写真全体の大きさ（px）
+    const face = (html, side, k, box, back) => {   // k：その頁の左から何番目の帯か
+      const bw = (box[2] - box[0]) * imgW / N, x0 = box[0] * imgW + k * bw, top = (box[1] - from[1]) * imgH;
+      const f = div(`lf-face${back ? ' back' : ''}`);
+      // 帯の境に髪の毛ほどの隙間が出ないよう、左右に 1px ずつ重ねる（3D の面の縁はぼかして描かれるので、隣と重ねて隠す）
+      Object.assign(f.style, { left: '-1px', width: `${w + 2}px`, backgroundImage: `url(${art.open})`, backgroundSize: `${imgW}px ${imgH}px`,
+        backgroundPosition: `${-x0 + 1}px ${-box[1] * imgH + top}px` });
+      const pg = div(`cx-page ${side} lf-in`, html);
+      Object.assign(pg.style, { left: `${-k * bw + 1}px`, top: `${top}px`, width: `${(box[2] - box[0]) * imgW}px`, height: `${(box[3] - box[1]) * imgH}px` });
+      const sa = div('lf-shade a'), sb = div('lf-shade b');
+      f.append(pg, sa, sb);
+      return [f, sa, sb];
+    };
+    const frontHtml = (fwd ? R : L).innerHTML, backHtml = fwd ? L2 : R2;
+    const strips = [], shades = [];
+    let parent = leaf;
+    for (let i = 0; i < N; i++) {   // i：のどから i 番目の帯
+      const st = div('lf-strip');
+      st.style.width = i ? '100%' : `${w}px`;
+      st.style[fwd ? 'left' : 'right'] = i ? '100%' : '0';
+      const [ff, fa, fb] = face(frontHtml, fwd ? 'r' : 'l', fwd ? i : N - 1 - i, from, false);
+      const [bf, ba, bb] = face(backHtml, fwd ? 'l' : 'r', fwd ? N - 1 - i : i, toBox, true);
+      st.append(ff, bf);
+      parent.append(st); parent = st;
+      strips.push(st);
+      // 影の板：a は帯の左の端、b は右の端の暗さ。のどの側が左に来るのは、前へ捲る表と、後ろへ捲る裏
+      shades.push({ front: fwd ? [fa, fb] : [fb, fa], back: fwd ? [bb, ba] : [ba, bb] });
+    }
+    // 紙の影が下の頁に落ちる（捲っている頁の側と、捲った先の側）
+    const dropOf = (box, out) => { const d = place(div(`lf-drop ${out ? 'out' : 'in'} ${fwd ? 'fwd' : 'bwd'}`), box); const g = div('lf-drop-g'); d.append(g); bookEl.insertBefore(d, leaf); return [d, g]; };
+    const [dropF, dropFg] = dropOf(from, true), [dropT, dropTg] = dropOf(toBox, false);
     // 下の頁は、捲った先の物にしておく
     if (fwd) R.innerHTML = R2; else L.innerHTML = L2;
-    bookEl.append(leaf);
     busy = true;
     sfx('page');
-    const deg = fwd ? -180 : 180, ease = 'cubic-bezier(.42,.06,.32,1)';
-    const a = leaf.animate([{ transform: 'rotateY(0deg)' }, { transform: `rotateY(${deg * 0.5}deg) translateZ(2px)` }, { transform: `rotateY(${deg}deg)` }], { duration: TURN_MS, easing: ease });
-    shadeF.animate([{ opacity: 0 }, { opacity: 0.5 }], { duration: TURN_MS / 2, fill: 'forwards' });
-    shadeB.animate([{ opacity: 0.5 }, { opacity: 0 }], { duration: TURN_MS / 2, delay: TURN_MS / 2, fill: 'both' });
-    a.onfinish = () => {
+    // 形の流れ：帯ごとの角度を時間で刻み（K 枚）、その間はまっすぐつなぐ
+    const K = 19, sign = fwd ? -1 : 1;
+    const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2) * 0.8 + t * 0.2;
+    const frames = Array.from({ length: K }, (_, k) => leafShape(ease(k / (K - 1)), N));
+    const shadeAt = (deg) => 0.7 * (1 - Math.abs(Math.cos(deg * Math.PI / 180))) ** 0.85;   // 上からの灯り：寝た所は明るく、立つほど暗い
+    const opt = { duration: TURN_MS, fill: 'forwards' };
+    let last = null;
+    strips.forEach((st, i) => {
+      last = st.animate(frames.map((f) => ({ transform: `rotateY(${(sign * (f.ang[i] - (i ? f.ang[i - 1] : 0))).toFixed(2)}deg)` })), opt);
+      // 帯の両端の傾き（隣の帯との間）で暗さを決める
+      const edge = (f, j) => (j <= 0 ? f.ang[0] : j >= N ? f.ang[N - 1] : (f.ang[j - 1] + f.ang[j]) / 2);
+      const [fa, fb] = shades[i].front, [ba, bb] = shades[i].back;
+      fa.animate(frames.map((f) => ({ opacity: shadeAt(edge(f, i)) })), opt);
+      fb.animate(frames.map((f) => ({ opacity: shadeAt(edge(f, i + 1)) })), opt);
+      ba.animate(frames.map((f) => ({ opacity: shadeAt(edge(f, i)) })), opt);
+      bb.animate(frames.map((f) => ({ opacity: shadeAt(edge(f, i + 1)) })), opt);
+    });
+    // 影：紙の外の縁の真下あたりから、外へ向かって薄くなる。紙が高く上がるほど広く・濃く
+    const tipAt = (f) => f.ang.reduce((s, a) => s + Math.cos(a * Math.PI / 180), 0) / N;   // 外の縁が、のどからどれだけ離れた所の上か（-1〜1）
+    const dir = fwd ? 1 : -1;
+    dropFg.animate(frames.map((f) => { const u = tipAt(f); return { transform: `translateX(${(dir * Math.max(u, 0) * 100).toFixed(2)}%) scaleX(${(0.4 + 1.4 * f.lift).toFixed(3)})`, opacity: u > 0 ? Math.min(1, f.lift * 1.6) * Math.min(1, u * 6) : 0 }; }), opt);
+    dropTg.animate(frames.map((f) => { const u = tipAt(f); return { transform: `translateX(${(-dir * Math.max(-u, 0) * 100).toFixed(2)}%) scaleX(${(0.4 + 1.4 * f.lift).toFixed(3)})`, opacity: u < 0 ? Math.min(1, f.lift * 1.6) * Math.min(1, -u * 6) : 0 }; }), opt);
+    last.onfinish = () => {
       if (fwd) L.innerHTML = L2; else R.innerHTML = R2;
-      leaf.remove();
+      leaf.remove(); dropF.remove(); dropT.remove();
       cur.at = to; busy = false;
       updateNav();
     };

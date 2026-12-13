@@ -1354,15 +1354,31 @@ body.pad #hud .act-btn, body.pad #hud .icon-btn, body.pad #stick { display: none
 .fl-face { position: absolute; inset: 0; background-repeat: no-repeat; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
 .fl-face.rear { transform: rotateY(180deg); }
 .fl-shade { position: absolute; inset: 0; background: #000; opacity: 0; }
-.cx-leaf { position: absolute; z-index: 5; transform-style: preserve-3d; -webkit-transform-style: preserve-3d; }
-.cx-leaf.fwd { transform-origin: left center; }
-.cx-leaf.bwd { transform-origin: right center; }
-.cx-leaf .face { position: absolute; inset: 0; mix-blend-mode: normal; background-repeat: no-repeat; backface-visibility: hidden; -webkit-backface-visibility: hidden;
-  box-shadow: 0 0 1.5cqh rgba(0,0,0,.25); }
-.cx-leaf .face .pg { mix-blend-mode: var(--blend, multiply); }
-.cx-leaf .backface { transform: rotateY(180deg); }
-.cx-shade { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: linear-gradient(90deg, rgba(0,0,0,.65), rgba(0,0,0,.15)); }
-.cx-leaf.bwd .cx-shade { background: linear-gradient(270deg, rgba(0,0,0,.65), rgba(0,0,0,.15)); }
+/* 捲る紙（2026-12-13。codex.js の turn）：縦の帯をのどから順に入れ子にして、帯ごとに回す＝紙がしなる。
+   帯の面（lf-face）は写真のその所を切り抜き、頁の中身（lf-in。頁と同じ大きさ）をずらして重ねる。lf-shade は帯の左右の端の暗さ */
+.cx-leaf { position: absolute; z-index: 5; transform-style: preserve-3d; -webkit-transform-style: preserve-3d; pointer-events: none; }
+.lf-strip { position: absolute; top: 0; height: 100%; transform-style: preserve-3d; -webkit-transform-style: preserve-3d; }
+.cx-leaf.fwd .lf-strip { transform-origin: left center; }
+.cx-leaf.bwd .lf-strip { transform-origin: right center; }
+.lf-face { position: absolute; top: 0; height: 100%; overflow: hidden; isolation: isolate; background-repeat: no-repeat;
+  backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.lf-face.back { transform: rotateY(180deg); }
+.lf-shade { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+.lf-shade.a { background: linear-gradient(90deg, rgba(20,12,4,.9), rgba(20,12,4,0)); }
+.lf-shade.b { background: linear-gradient(270deg, rgba(20,12,4,.9), rgba(20,12,4,0)); }
+/* 紙の影が下の頁に落ちる（out＝捲っている頁の側・in＝捲った先の側）。のどの側が濃く、外へ薄くなる */
+.lf-drop { position: absolute; z-index: 4; overflow: hidden; pointer-events: none; }
+.lf-drop-g { position: absolute; inset: 0; opacity: 0; }
+.lf-drop.out.fwd .lf-drop-g, .lf-drop.in.bwd .lf-drop-g { transform-origin: left center; background: linear-gradient(90deg, rgba(0,0,0,.42), rgba(0,0,0,.16) 5%, rgba(0,0,0,0) 16%); }
+.lf-drop.out.bwd .lf-drop-g, .lf-drop.in.fwd .lf-drop-g { transform-origin: right center; background: linear-gradient(270deg, rgba(0,0,0,.42), rgba(0,0,0,.16) 5%, rgba(0,0,0,0) 16%); }
+
+/* 頁の汚れ（2026-12-13。codex.js の ageHtml・絵は tools/codex/make_paper.py）：字の下に敷く。むら（mottle）は頁ごとに違う所を、
+   繊維（grain）は繰り返して。縁の焼け（edge）は右の頁の形なので、左の頁は映す。濃さは卷ごとの --age */
+.pg-age { position: absolute; inset: 0; overflow: hidden; pointer-events: none; opacity: var(--age, .9);
+  background: url(../assets/codex/paper/grain.webp) 0 0 / 46cqh auto repeat, url(../assets/codex/paper/mottle.webp) 0 0 / 175% auto no-repeat; }
+.ag-edge { position: absolute; inset: 0; background: url(../assets/codex/paper/edge.webp) 0 0 / 100% 100% no-repeat; }
+.cx-page.l .ag-edge { transform: scaleX(-1); }
+.ag { position: absolute; aspect-ratio: 1; background: url(../assets/codex/paper/stains.webp) 0 0 / 400% 400% no-repeat; }
 
 /* 頁の中身（大きさは頁の高さ cqh で決める。のど＝背の側は広く空ける） */
 .pg { position: absolute; top: 7cqh; bottom: 8cqh; overflow: hidden; font-size: 2.3cqh; line-height: 1.66; }
@@ -1467,6 +1483,12 @@ section + section { margin-top: .4cqh; }
 /* ---- 卷ごとの字の色・飾り（紙・表紙そのものは写真） ---- */
 .cx-book { --ink: #2b1d12; --accent: #7a2414; --rule: rgba(60,36,18,.45); }
 /* 原始卷：炭と赤土 */
+/* 汚れの濃さ（--age）：古い卷ほど濃く。近世卷は和紙・現代卷と調書は新しめ・未來卷は硝子なので無し */
+.cx-theme-genshi, .cx-theme-chusei, .cx-theme-kyoteki { --age: 1; }
+.cx-theme-kinsei { --age: .7; }
+.cx-theme-zohyo { --age: .75; }
+.cx-theme-gendai { --age: .45; }
+.cx-theme-shokei { --age: .5; }
 .cx-theme-genshi { --ink: #2a1b0f; --accent: #8a3414; --rule: rgba(70,40,18,.5); }
 /* 中世卷：鉄の墨・朱の頭文字・金茶の罫 */
 .cx-theme-chusei { --ink: #26170c; --accent: #7d1d10; --rule: rgba(120,84,30,.55); --frame: .35cqh double rgba(120,84,30,.6);
