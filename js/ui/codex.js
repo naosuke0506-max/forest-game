@@ -18,6 +18,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const tx = (s) => esc(s)
   .replace(/｜([^《｜]+)《([^》]+)》/g, '<ruby>$1<rt>$2</rt></ruby>')
   .replace(/(\p{Script=Han}+)《([^》]+)》/gu, '<ruby>$1<rt>$2</rt></ruby>');
+/** 《》の読みを外した文（画像の alt など、ふりがなを付けられない所） */
+const plain = (s) => String(s).replace(/《[^》]*》/g, '').replace(/｜/g, '');
 const RES = BOOK_ART.res || [2400, 1600];
 const TURN_MS = 760;   // 頁を捲る長さ（ミリ秒）
 const OPEN_MS = 1100;  // 表紙を開く長さ
@@ -80,7 +82,7 @@ const head = (name, sub) => `<h4 class="cx-h">${ruby(name)}${sub ? `<small class
 const plate = (id, alt) => `<figure class="cx-plate"><img src="./assets/codex/${id}.jpg" alt="${esc(alt)}" draggable="false" onerror="this.closest('figure').classList.add('none')"></figure>`;
 function sceneFig(id, sc) {
   const img = SCENES_READY.has(id)
-    ? `<img src="./assets/codex/scenes/${id}.jpg" alt="${esc(sc.title)}" draggable="false" onerror="this.closest('figure').classList.add('none')">` : '';
+    ? `<img src="./assets/codex/scenes/${id}.jpg" alt="${esc(plain(sc.title))}" draggable="false" onerror="this.closest('figure').classList.add('none')">` : '';
   return `<figure class="cx-scene${img ? '' : ' none'}"><div class="sc-frame">${img}<p class="sc-none">名場面の繪は、まだ貼られていない</p></div>
     <figcaption><b class="sc-title">${tx(sc.title)}</b><span class="sc-cap">${tx(sc.caption)}</span></figcaption></figure>`;
 }
@@ -123,10 +125,11 @@ function heroParts(id, n) {
       E ? `<section>${head('屬性')}<p class="rc-line rc-el">${crestOf(id)}<b style="color:${E.deep}">${esc(E.name)}</b>の英雄</p></section>` : '',
       `<section>${head('性能')}${gauges(id)}</section>`,
       U ? `<section>${head('祕技', '代表の技')}<div class="rc-art"><b>${ruby(U.name)}</b><p>${esc(R.art || U.desc)}</p></div></section>` : '',
-      R.bonds ? `<section>${head('縁', 'ほかの英雄との間柄')}<ul class="rc-bonds">${R.bonds.map(bond).join('')}</ul></section>` : '',
-      R.foes ? `<section>${head('魔縁', '魔物との因縁')}<ul class="rc-bonds">${R.foes.map(foe).join('')}</ul></section>` : '',
+      // 得手・不得手（戦いの話）を性能・祕技の後に、縁・魔縁（間柄の話）を最後にまとめる（2026-12-13。魔縁を足して 1 人 2 頁に収まらなくなったため）
       R.good ? `<section>${head('得手', '得意な相手')}${pair(R.good)}</section>` : '',
       R.bad ? `<section>${head('不得手', '苦手な相手')}${pair(R.bad)}</section>` : '',
+      R.bonds ? `<section>${head('縁', 'ほかの英雄との間柄')}<ul class="rc-bonds">${R.bonds.map(bond).join('')}</ul></section>` : '',
+      R.foes ? `<section>${head('魔縁', '魔物との因縁')}<ul class="rc-bonds">${R.foes.map(foe).join('')}</ul></section>` : '',
     ].filter(Boolean) },
   ];
 }
