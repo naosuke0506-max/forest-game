@@ -1482,6 +1482,17 @@ section + section { margin-top: .4cqh; }
 .cx-theme-shokei .pg-title::after { content: '極祕'; position: absolute; right: 4cqh; top: 10cqh; padding: .4cqh 1.4cqh; border: .45cqh solid #a01818; color: #a01818;
   font-size: 4cqh; font-weight: 900; letter-spacing: .3em; transform: rotate(-12deg); opacity: .8; }
 .cx-theme-shokei .pg-title { position: relative; }
+/* 頁の写真の血の跡を、字が避ける（2026-12-12。跡の場所は tools/codex/build_books.py の open_book）：
+   處刑人之書は左右の頁の外の上の角、雜兵卷は左の頁の左上。流す頁は角に見えない箱を浮かべ、決まった形の頁（絵・扉・名場面）は上の行だけずらす。
+   頁を割り付ける時も、左右それぞれの頁で測る（js/ui/codex.js の paginate） */
+.cx-theme-shokei { --stain-w: 22.5cqw; --stain-h: 14.5cqh; }
+.cx-theme-zohyo { --stain-w: 28cqw; --stain-h: 19cqh; }
+.cx-theme-shokei .pg:not(:has(> .pg-plate, > .pg-title, > .pg-scene, > .pg-empty, > .pg-blank))::before,
+.cx-theme-zohyo .cx-page.l .pg:not(:has(> .pg-plate, > .pg-title, > .pg-scene, > .pg-empty, > .pg-blank))::before { content: ''; float: var(--stain-side, right); width: var(--stain-w); height: var(--stain-h); }
+.cx-page.l { --stain-side: left; }   /* 左の頁（捲る頁の面も .cx-page.l）は左の角 */
+:is(.cx-theme-shokei, .cx-theme-zohyo) :is(.cx-h, .rc-art) { display: flow-root; }
+:is(.cx-theme-shokei, .cx-theme-zohyo) .cx-page.l :is(.pg-scene > .cx-h, .pl-top) { padding-left: var(--stain-w); }
+.cx-theme-shokei .cx-page.r :is(.pg-scene > .cx-h, .pl-top) { padding-right: var(--stain-w); }
 @media (prefers-reduced-motion: reduce) { .cx-toast.show { animation: none; } }
 
 /* ---- 訓練場（2026-12-12。js/ui/training-panel.js）：右上の「具」・右の道具の板・連鎖の大きな数字 ---- */

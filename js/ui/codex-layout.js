@@ -1,21 +1,13 @@
 // 圖鑑の本の写真の配置（tools/codex/pack_books.py が書き出す。手で直さない）
 //   座標は写真の幅・高さを 1 とした割合 [左, 上, 右, 下]。写真は tools/codex/build_books.py（Blender）で撮った物
 export const BOOK_ART = {
-  "res": [1200, 800],
+  "res": [2400, 1600],
   "shelf": {
     "img": "./assets/codex/books/shelf.webp",
     "books": {"genshi": [0.1386, 0.2401, 0.2641, 0.4786], "chusei": [0.3066, 0.2613, 0.4192, 0.4815], "kinsei": [0.4659, 0.2763, 0.5662, 0.4883], "gendai": [0.6129, 0.2868, 0.7081, 0.486], "mirai": [0.7517, 0.2771, 0.8616, 0.4887], "zohyo": [0.1384, 0.7034, 0.2296, 0.8901], "kyoteki": [0.268, 0.6516, 0.3827, 0.8832], "shuryo": [0.4219, 0.6332, 0.5414, 0.882], "maou": [0.5817, 0.6206, 0.7117, 0.883], "shokei": [0.7487, 0.6621, 0.8616, 0.8857]},
     "plaques": {"hero": [0.5, 0.4919], "beast": [0.5, 0.9062]}
   },
   "themes": {
-    "chusei": {
-      "cover": "./assets/codex/books/chusei_cover.webp",
-      "coverBox": [0.5127, 0.0848, 0.9142, 0.9152],
-      "open": "./assets/codex/books/chusei_open.webp",
-      "pages": {"L": [0.1275, 0.1174, 0.4971, 0.8826], "R": [0.5029, 0.1174, 0.8726, 0.8826]},
-      "spine": 0.5,
-      "board": [0.1194, 0.1184, 0.8806, 0.8815]
-    },
     "genshi": {
       "cover": "./assets/codex/books/genshi_cover.webp",
       "coverBox": [0.512, 0.0712, 0.9233, 0.9288],
@@ -23,6 +15,14 @@ export const BOOK_ART = {
       "pages": {"L": [0.1258, 0.114, 0.4973, 0.886], "R": [0.5027, 0.114, 0.8742, 0.886]},
       "spine": 0.5,
       "board": [0.1181, 0.1131, 0.8819, 0.8869]
+    },
+    "chusei": {
+      "cover": "./assets/codex/books/chusei_cover.webp",
+      "coverBox": [0.5127, 0.0848, 0.9142, 0.9152],
+      "open": "./assets/codex/books/chusei_open.webp",
+      "pages": {"L": [0.1275, 0.1174, 0.4971, 0.8826], "R": [0.5029, 0.1174, 0.8726, 0.8826]},
+      "spine": 0.5,
+      "board": [0.1194, 0.1184, 0.8806, 0.8815]
     },
     "kinsei": {
       "cover": "./assets/codex/books/kinsei_cover.webp",

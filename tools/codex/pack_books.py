@@ -7,7 +7,7 @@ from PIL import Image
 SRC = sys.argv[1]
 OUT = sys.argv[2] if len(sys.argv) > 2 else 'assets/codex/books'
 JS = sys.argv[3] if len(sys.argv) > 3 else 'js/ui/codex-layout.js'
-Q = 82   # WebP の画質（2400×1600 で 1 枚 300〜600 KB ほど）
+Q = 88   # WebP の画質（2400×1600 で 1 枚 30〜250 KB ほど。82 だと紙のなめらかな所に少し升目が見えた）
 os.makedirs(OUT, exist_ok=True)
 L = json.load(open(os.path.join(SRC, 'layout.json')))
 

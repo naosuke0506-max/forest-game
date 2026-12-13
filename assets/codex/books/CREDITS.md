@@ -5,7 +5,7 @@
 - 描いた道具：`tools/codex/build_books.py`（形・革・紙・布・木・金物・血・錆の質感は、みな Blender の中の模様で作った。外から取ってきた画像・模型は使っていない）
 - 表紙・背・札の字と血の跡の形：`tools/codex/make_decals.py` が作った白黒の型。字の形は Noto Serif CJK JP・Noto Sans CJK JP
   （SIL Open Font License 1.1。絵に焼き込んだだけで、字の形そのものは配っていない）
-- `tools/codex/pack_books.py` が 2400×1600 の PNG を WebP（品質 82）にした
+- `tools/codex/pack_books.py` が 2400×1600 の PNG を WebP（品質 88）にした
 
 | 絵 | 中身 |
 |---|---|

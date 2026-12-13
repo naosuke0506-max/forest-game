@@ -930,9 +930,9 @@ def open_book(theme, layout):
         surf_decal('bl', -0.146, -0.094, 0.050, 0.102, surfs['L'], mat_blood('bl', D('blood3'), gain=0.85))
         box('band', -spine - W - 0.02, -spine - W - 0.014, -H / 2, H / 2, 0, 0.0014, C['elastic'], 0.0005)
     if theme == 'shokei':
-        # 血の跡は頁の外の角へ寄せる（真ん中だと字が読めなかった）
-        surf_decal('b1', 0.112, 0.180, 0.055, 0.123, surfs['R'], mat_blood('b1', D('blood4'), gain=0.8))
-        surf_decal('b2', -0.178, -0.118, -0.123, -0.063, surfs['L'], mat_blood('b2', D('blood5'), gain=0.7))
+        # 血の跡は左右の頁の外の上の角へ（真ん中だと字が読めなかった）。画面の側（css の .cx-theme-shokei）は、そこを避けて字を流す
+        surf_decal('b1', 0.128, 0.180, 0.073, 0.125, surfs['R'], mat_blood('b1', D('blood4'), gain=0.8))
+        surf_decal('b2', -0.180, -0.128, 0.073, 0.125, surfs['L'], mat_blood('b2', D('blood5'), gain=0.7))
         saw_chain('saw', -spine - W - 0.03, spine + W + 0.03, -H / 2 - 0.03, 0.003, C['steel'])
     if theme == 'kyoteki':
         for s in (-1, 1):

@@ -312,14 +312,17 @@ export function createCodex({ hall, onClose }) {
   function paginate() {
     const { book, vol, theme } = cur;
     const ids = volumeEntries(book, vol);
-    const m = place(div('cx-page r measure'), cur.art.pages.R);
+    const m = div('cx-page r measure');
     const mp = div('pg');
     m.append(mp); bookEl.append(m);
     const over = () => mp.scrollHeight > mp.clientHeight + 1;
     const pages = [];   // 頁の html
     const entryOf = [];   // その頁が載せている者の番号（目次の頁の番号を数えるため）
     let n = 0;
-    const flush = () => { if (mp.childNodes.length) { pages.push(mp.innerHTML); entryOf.push(n); mp.innerHTML = ''; } };
+    // 次に埋める頁が左か右かで、測る頁も左右を替える（左右で頁の大きさや、字を避ける所＝血の跡などが違う。2026-12-12）
+    const setSide = () => { const s = pages.length % 2 ? 'r' : 'l'; m.className = `cx-page ${s} measure`; place(m, cur.art.pages[s.toUpperCase()]); };
+    const push = (html) => { pages.push(html); entryOf.push(n); setSide(); };
+    const flush = () => { if (mp.childNodes.length) { const html = mp.innerHTML; mp.innerHTML = ''; push(html); } };
     const node = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
     function addFlow(part) {
       part.flow.forEach((html, idx) => {
@@ -354,18 +357,18 @@ export function createCodex({ hall, onClose }) {
       });
     }
     // 扉と目次（目次は後で番号を入れる）
-    pages.push(titlePage(book, vol, theme)); entryOf.push(0);
-    pages.push(''); entryOf.push(0);
+    push(titlePage(book, vol, theme));
+    push('');
     const starts = [];
     if (!ids.length) pages[1] = emptyPage(vol.note);
     ids.forEach((id, i) => {
       n = i + 1;
       starts.push(pages.length + 1);
       for (const part of (book === 'hero' ? heroParts(id, n) : beastParts(id, n, vol))) {
-        if (part.page != null) { flush(); pages.push(part.page); entryOf.push(n); } else addFlow(part);
+        if (part.page != null) { flush(); push(part.page); } else addFlow(part);
       }
       flush();
-      if (pages.length % 2) { pages.push(blankPage()); entryOf.push(n); }   // 次の者は、見開きの左の頁から
+      if (pages.length % 2) push(blankPage());   // 次の者は、見開きの左の頁から
     });
     if (ids.length) pages[1] = indexPage(book, ids, starts);
     m.remove();
