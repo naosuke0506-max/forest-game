@@ -4,11 +4,21 @@
 // 今は、本当の相手を探す仕組み（通信）がまだ無いので、相手は全員 bot。枠が 1 つずつ埋まり、揃ったら秒読みをして戦場へ移る。
 // 「歸」を押すと、やめて前の画面（開戰のボタンの画面）へ戻る。
 // マルチ（2026-12-03。net/lobby.js）：親は同じ合言葉の子が加わるのを待ち（runHost）、子は親の「出陣」を待つ（runGuest）
+// 中継（2026-12-13。net/transport.js）：中継につながるまで・切れている間は、そのことを下の行に出す（つながれば、いつもの文に戻る）
 import { CHARACTERS, MODES, MAPS } from '../game/data.js';
 import { L } from './labels.js';
 import { ruby } from './ruby.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/** 中継の道の状態 → 下の行の文（つながっていれば空） */
+function linkText(st, info = {}) {
+  if (st === 'connecting') return '中継につないでいます…';
+  if (st !== 'retry') return '';
+  if (info.gone) return '同じ部屋に、ほかの画面からつなぎ直しました（この画面は止まります）';
+  if (info.never) return `中継につながりません。通信を確かめています…（${info.tries ?? 1} 回目）`;
+  return '中継との通信が切れました。つなぎ直しています…';
+}
 
 export function createMatching() {
   const el = document.getElementById('matching');
@@ -83,7 +93,7 @@ export function createMatching() {
      *   fill：加わった人の一覧 → 空いた枠の bot（{ char, name, bot: true }）
      * @returns {Promise<{ people: object[], bots: object[] } | null>}
      */
-    runHost(lobby, { room, fill, mode = 'kodoku', map = 'forest', quick = false }) {
+    runHost(lobby, { room, fill, mode = 'kodoku', map = 'forest', quick = false, link = null }) {
       clear();
       el.hidden = false;
       el.classList.remove('moving', 'ready');
@@ -92,20 +102,24 @@ export function createMatching() {
       where.innerHTML = `${ruby(MODES[mode]?.name || '')}　／　${ruby(MAPS[map]?.name || '')}`;
       const N = 4;
       list.innerHTML = '';
+      let text = '', linkMsg = '';
+      const say = (t) => { if (t != null) text = t; state.textContent = linkMsg || text; };
       const draw = (people) => {
         drawList(people.map((p, i) => ({ ...p, me: i === 0, name: i === 0 ? L.you : p.name })), N);
-        state.textContent = `合言葉「${room}」で相手を待っています　${people.length} / ${N}`;
+        say(`合言葉「${room}」で相手を待っています　${people.length} / ${N}`);
       };
+      const offLink = link?.onState?.((st, info) => { linkMsg = linkText(st, info); say(); }) || (() => {});
       lobby.open();
       draw(lobby.people);
       const offChange = lobby.onChange(draw);
       return new Promise((resolve) => {
-        const finish = (v) => { clear(); offChange(); back.onclick = null; go.onclick = null; go.hidden = true; if (!v) el.hidden = true; resolve(v); };
+        const finish = (v) => { clear(); offChange(); offLink(); back.onclick = null; go.onclick = null; go.hidden = true; if (!v) el.hidden = true; resolve(v); };
         back.onclick = () => { lobby.cancel(); finish(null); };
         go.onclick = () => {
           go.hidden = true;
           const people = lobby.close();
           offChange();
+          offLink(); linkMsg = '';
           const shown = [{ me: true, name: L.you, char: lobby.people[0].char }, ...people];
           const bots = fill(people);
           draw(shown);
@@ -129,7 +143,7 @@ export function createMatching() {
      * @param {(onLobby: Function) => { wait: Promise<object|null>, cancel(): void }} join net/lobby.js の joinLobby を呼ぶ関数
      * @returns {Promise<object|null>} 親から届いた start（顔ぶれと出る場所）か null
      */
-    runGuest(join, { room, myChar, selfId, mode = 'kodoku', map = 'forest' }) {
+    runGuest(join, { room, myChar, selfId, mode = 'kodoku', map = 'forest', link = null }) {
       clear();
       el.hidden = false;
       el.classList.remove('moving', 'ready');
@@ -140,17 +154,21 @@ export function createMatching() {
       list.innerHTML = '';
       const draw = (people) => drawList(people, N);
       draw([{ me: true, name: L.you, char: myChar }]);
-      state.textContent = `合言葉「${room}」の親を探しています…`;
+      let text = '', linkMsg = '';
+      const say = (t) => { if (t != null) text = t; state.textContent = linkMsg || text; };
+      say(`合言葉「${room}」の親を探しています…`);
+      const offLink = link?.onState?.((st, info) => { linkMsg = linkText(st, info); say(); }) || (() => {});
       return new Promise((resolve) => {
         const j = join((people, msg) => {
-          if (people === null) { state.textContent = 'その部屋は満員です（4 人まで）'; return; }
-          if (!people.length) { state.textContent = msg?.closed ? '親が待つのをやめました。もう一度、親を探しています…' : `合言葉「${room}」の親を探しています…`; return; }
+          if (people === null) { say('その部屋は満員です（4 人まで）'); return; }
+          if (!people.length) { say(msg?.closed ? '親が待つのをやめました。もう一度、親を探しています…' : `合言葉「${room}」の親を探しています…`); return; }
           // 自分は「汝」に
           draw(people.map((p) => (p.peer === selfId ? { ...p, me: true, name: L.you } : p)));
-          state.textContent = `親の出陣を待っています　${people.length} / ${N}`;
+          say(`親の出陣を待っています　${people.length} / ${N}`);
         });
         back.onclick = () => { j.cancel(); };
         j.wait.then((start) => {
+          offLink(); linkMsg = '';
           if (!start) { clear(); back.onclick = null; el.hidden = true; resolve(null); return; }
           // 親はもう戦場へ向かっている（秒読みは親の画面で済んだ）：顔ぶれを見せて、すぐ後に続く
           back.hidden = true;
