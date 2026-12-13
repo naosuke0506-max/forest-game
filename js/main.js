@@ -365,7 +365,7 @@ async function boot() {
     let net = null;
     const netPick = CONFIG.net ? { role: CONFIG.net, room: CONFIG.room } : loadout?.net || null;
     if (netPick && !lesson && !training) {
-      const transport = createTransport({ room: netPick.room, relay: CONFIG.relay });   // 別々の iPad は Cloudflare の中継を通す（net/transport.js）
+      const transport = createTransport({ room: netPick.room, relay: CONFIG.relay });   // 別々の iPad は中継を通す（net/transport.js。今は無料の公開の中継）
       const lo = { main: loadout?.main, side: loadout?.side, shield: loadout?.shield };
       const where = { room: netPick.room, mode: loadout?.mode, map: loadout?.map, link: transport };
       if (netPick.role === 'host') {
