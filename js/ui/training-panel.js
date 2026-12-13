@@ -1,5 +1,5 @@
 // 訓練場の道具の板（2026-12-12。利用者の指示「チェインカウンターや、難しい条件もすぐに可能とする」）：
-//   右の引き出し。相手（英雄 6 人・魔物 7 体）・相手の動き・相手の状態（崩す）・自分の溜まり・連鎖の最高・退場。
+//   右の引き出し。自分の人物（己。替えると読み込み直す）・相手（英雄 6 人・魔物 7 体）・相手の動き・相手の状態（崩す）・自分の溜まり・連鎖の最高・退場。
 //   開く・閉じるのは右上の「具」ボタン・PC の P・コントローラーのクリエイトボタン（input/gamepad.js）。
 //   連鎖（続けて当てた数）の大きな数字（#chain）もここで描く。計算は game/training.js
 import { CHARACTERS, CREATURES } from '../game/data.js';
@@ -12,21 +12,25 @@ const opt = (attrs, name, sub = '') => `<button type="button" class="tr-opt" ${a
 /**
  * @param {object} o
  * @param {object} o.me 自分（魔物を操作している時は me.creature）
- * @param {(act: string, value?: string) => void} o.onAction 押した：foe（'hero:shield'・'beast:farmer'）・role・state・self（fill・full・enchant・control）・reset・leave
+ * @param {(act: string, value?: string) => void} o.onAction 押した：me（自分の人物。'hero:shield'・'beast:farmer'）・foe（同じ形）・role・state・self（fill・full・enchant・control）・reset・leave
  */
 export function createTrainingPanel({ me, onAction }) {
   const btn = document.getElementById('train-btn');
   const panel = document.getElementById('train');
   const chainEl = document.getElementById('chain');
-  if (!btn || !panel) return { update() {}, setFoe() {}, setChain() {}, get open() { return false; } };
+  if (!btn || !panel) return { update() {}, setFoe() {}, setChain() {}, setSwitching() {}, get open() { return false; } };
   const beastMe = !!me.creature;
   const el = elementName(me.char);
+  const meKey = beastMe ? `beast:${me.creature}` : `hero:${me.char}`;
   panel.innerHTML = `
     <header class="tr-head">
-      <h3>${ruby('訓練')}<small class="sub">相手と状態を選ぶ（P・クリエイトで開閉）</small></h3>
+      <h3>${ruby('訓練')}<small class="sub">自分・相手・状態を選ぶ（P・クリエイトで開閉）</small></h3>
       <button type="button" id="train-close" class="tr-close">${ruby('閉')}</button>
     </header>
     <div class="tr-body">
+      <section class="tr-sec tr-me"><h4>${ruby('己')}<small class="sub">自分の人物（替えると少し読み込む）</small></h4>
+        <div class="tr-grid g3">${TRAIN_HEROES.map((c) => opt(`data-me="hero:${c}" aria-pressed="${meKey === `hero:${c}`}"`, CHARACTERS[c].name)).join('')}</div>
+        <div class="tr-grid g4">${TRAIN_BEASTS.map((c) => opt(`data-me="beast:${c}" aria-pressed="${meKey === `beast:${c}`}"`, CREATURES[c].name)).join('')}</div></section>
       <section class="tr-sec"><h4>${ruby('英雄')}<small class="sub">相手にする</small></h4>
         <div class="tr-grid g3">${TRAIN_HEROES.map((c) => opt(`data-foe="hero:${c}"`, CHARACTERS[c].name)).join('')}</div></section>
       <section class="tr-sec"><h4>${ruby('魔物')}<small class="sub">相手にする</small></h4>
@@ -69,7 +73,8 @@ export function createTrainingPanel({ me, onAction }) {
   panel.addEventListener('click', (e) => {
     const b = e.target.closest('.tr-opt');
     if (!b || b.disabled) return;
-    if (b.dataset.foe) onAction('foe', b.dataset.foe);
+    if (b.dataset.me) onAction('me', b.dataset.me);
+    else if (b.dataset.foe) onAction('foe', b.dataset.foe);
     else if (b.dataset.role) onAction('role', b.dataset.role);
     else if (b.dataset.state) onAction('state', b.dataset.state);
     else if (b.dataset.self) onAction('self', b.dataset.self);
@@ -109,9 +114,19 @@ export function createTrainingPanel({ me, onAction }) {
     if (live) { chainEl.classList.remove('pop'); void chainEl.offsetWidth; chainEl.classList.add('pop'); }
   }
 
+  /** 自分の人物を替えている間（読み込み直すまで）：押した札を光らせ、ほかの札を押せなくする */
+  function setSwitching(key) {
+    for (const b of panel.querySelectorAll('[data-me]')) {
+      b.setAttribute('aria-pressed', String(b.dataset.me === key));
+      b.disabled = true;
+    }
+    panel.querySelector('.tr-me')?.classList.add('busy');
+  }
+
   return {
     setFoe,
     setChain,
+    setSwitching,
     get open() { return open; },
     setOpen,
     update() {},

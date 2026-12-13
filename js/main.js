@@ -399,7 +399,7 @@ async function boot() {
       creatures: CONFIG.creatures,
       debug: CONFIG.debug,
       tutorial: loadout?.tutorial || null,   // 教練（大廳の「教練」から。game/tutorial.js）
-      training,   // 訓練場（大廳の「訓練場」から。game/training.js）
+      training: training && { keep: loadout?.trainKeep || null },   // 訓練場（大廳の「訓練場」から。game/training.js）。keep：人物を替えて読み込み直す前に選んでいた物
       // フェーズの長さ：URL の ?phase= があればそれ、無ければ設定画面の「テスト用」。教練では時間で刻が進まない
       phaseDuration: loadout?.tutorial || training ? 1e6 : CONFIG.phaseDuration ?? null,   // 刻の長さ（短くして確かめる時は URL の ?phase=秒）
     });

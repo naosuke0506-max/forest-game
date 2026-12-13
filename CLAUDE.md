@@ -321,8 +321,15 @@
   画面いっぱいの書架 → 本（`js/ui/codex.js`）。本の並び（英雄は時代の卷・魔物は強さの卷と特別な個体の本）と文は `js/game/codex.js` の `HERO_VOLUMES`・`BEAST_VOLUMES`・`HERO_RECORDS`・`BEAST_RECORDS`、
   本の見た目は `css/style.css` の `.cx-theme-*`（卷ごと）。挿絵は `assets/codex/<名前>.jpg`（大廳に立たせて白地で撮り、切り抜いた物）。
   **英雄・クリーチャーを足すときは**、`HERO_RECORDS`／`BEAST_RECORDS` に足し（英雄の卷は `CHARACTERS` の `era` で決まる。魔物は卷の `beasts` に足す）、挿絵を撮る（作業用の場所の `portrait.js` → `crop_portraits.py`。見た目だけを素早く見るのは `codexlab.js`、本物のページは `codextest.js`）
+  - **圖鑑の底上げ**（2026-12-12 の 2 回目。利用者の指示「本の実写化レベルのリアルさ・ストーリーをドラマチックに・名場面の画像を貼る（画像はチャッピーで作る）」・閉じたら書架へ戻る）：
+    本は Blender で描いた写真（`tools/codex/make_decals.py` → `build_books.py` → `pack_books.py`。手順は `build_books.py` の頭。外の画像は使わない＝質感はみな Blender の中の模様）。
+    写真は `assets/codex/books/`、写真の中の本・表紙・頁の場所は `js/ui/codex-layout.js`（pack_books.py が書く。手で直さない）。頁の字は写真の頁の上に重ねる（`.cx-page` の mix-blend-mode）。
+    物語（傳記・名場面・縁・得手・不得手）は `js/game/codex.js`。**英雄・クリーチャーを足すときは**、記録に `scene`（名場面の題と説明）・英雄なら `bonds` も書き、
+    `docs/codex-scenes.md` に名場面の繪の指示文を足す。利用者が繪を送ってきたら `assets/codex/scenes/<名前>.jpg`（3:2・1536×1024 ほどの JPEG）に置き、`SCENES_READY` に名前を足す。
+    卷・本を足すときは `build_books.py` の `THEMES` に形を足して描き、`.cx-theme-*` の字の色を足す。蒼溟聖騎と水龍の話は利用者が決めた（変えない）。陣（蒼・紅）と縁は Claude の案
 - **訓練場**（2026-12-12。利用者の指示「チェインカウンターや、難しい条件もすぐに可能とする」。利用者が選んだ：連続で当てた数を数える・自分の溜まりを満タン・好きな相手を出す・
-  相手を崩れた状態に・**普通のマップではなく、ただの訓練場**）：大廳の「訓練場」→ 人物 →「入場」で、`core/resume.js` の `enterArena` が印を付けて読み込み直し、
+  相手を崩れた状態に・**普通のマップではなく、ただの訓練場**）：大廳の「訓練場」を押すと人物を選ばずにすぐ入る（2026-12-12 の 2 回目。利用者の指示。前に使った人物＝`lastArenaSelf`）。
+  自分の人物は中の道具の板の「己」で替える（読み込み直し、相手・動作などは戻す）。`core/resume.js` の `enterArena` が印を付けて読み込み直し、
   `main.js` が森の代わりに `js/world/arena.js` の場を作る（森の部品は空の代わりの物。`land.cave` の `NO_CAVE` など。森の部品を新しく使う所を足したら、訓練場で止まらないか見る）。
   相手は 1 人（英雄の記録を入れ替える `setHero`・魔物の入れ物 slot 'train'）、道具の板・連鎖・状態は `match-session.js` の「訓練場」・`js/game/training.js`・`js/ui/training-panel.js`・`combat.js` の `trainState`。
   訓練場では魔物の自分と相手の魔物も当たる（`combat.js` の `kin`・`creature-ai.js` の `prey`）。確かめは作業用の場所の `arenatest.js`（本物のページ。CHAR・BEAST）

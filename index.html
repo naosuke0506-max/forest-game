@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1b211c">
 <title>時輪戰記</title>
 <!-- 版の番号（js/version.js と同じ値。古いファイルが混ざったら main.js が取り直す） -->
-<script>window.__BUILD = '2026-12-12.3';</script>
+<script>window.__BUILD = '2026-12-12.4';</script>
 <link rel="stylesheet" href="./css/style.css">
 <!-- 読み込みを速くする：ページを開いた瞬間に、エンジンと質感画像を並行して取りに行く -->
 <link rel="modulepreload" href="./vendor/playcanvas/2.23.3/playcanvas.min.mjs">
@@ -34,6 +34,7 @@
 <link rel="modulepreload" href="./js/render/wood-fx.js">
 <link rel="modulepreload" href="./js/ui/lobby.js">
 <link rel="modulepreload" href="./js/ui/codex.js">
+<link rel="modulepreload" href="./js/ui/codex-layout.js">
 <link rel="modulepreload" href="./js/game/codex.js">
 <link rel="modulepreload" href="./js/render/sky-lights.js">
 <link rel="modulepreload" href="./js/render/air-particles.js">
@@ -497,7 +498,7 @@
       <p id="hall-who" class="hall-who"></p>
       <div class="menu">
         <button type="button" class="menu-btn" data-go="tchar" data-ruby>教練<small class="sub">人物を選んで、遊び方を覚える（基本・致命・背刺・必殺技・操・人物ごとの技）</small></button>
-        <button type="button" class="menu-btn" data-go="arena" data-ruby>訓練場<small class="sub">好きな相手と状態で、技と連鎖（続けて当てた数）を試す</small></button>
+        <button type="button" class="menu-btn" data-go="arena" data-ruby>訓練場<small class="sub">すぐ入って、好きな相手と状態で技と連鎖（続けて当てた数）を試す。人物は中で替える</small></button>
         <button type="button" class="menu-btn" data-go="mode" data-ruby>戰鬥<small class="sub">試合を選んで始める</small></button>
         <button type="button" class="menu-btn" data-go="codex" data-ruby>圖鑑<small class="sub">英雄と魔物（クリーチャー）の記録の本</small></button>
         <button type="button" class="menu-btn" data-act="settings">設定<small class="sub">音・題の曲・表示</small></button>
@@ -549,19 +550,22 @@
   </div>
 </section>
 
-<!-- 圖鑑の本（2026-12-12。利用者の指示：画面一面・英雄の書と魔物の書・本を捲る。js/ui/codex.js）：書架 → 本 -->
+<!-- 圖鑑の本（2026-12-12。利用者の指示：画面一面・英雄の書と魔物の書・本を捲る・本の実写化レベルのリアルさ。js/ui/codex.js）：書架の写真 → 本の写真（Blender で撮った物）に字を重ねる -->
 <section id="codex" class="cx-room" hidden>
+  <div id="codex-stage" class="cx-stage">
+    <div id="codex-shelf" class="cx-shelf"></div>
+    <div id="codex-desk" class="cx-desk" hidden>
+      <div id="codex-book" class="cx-book"></div>
+    </div>
+  </div>
   <header class="cx-bar">
     <button type="button" id="codex-back" class="back-btn" data-ruby>歸</button>
     <h2 id="codex-head" class="cx-head">書架</h2>
     <button type="button" id="codex-close" class="back-btn" data-ruby>閉</button>
   </header>
-  <div id="codex-shelf" class="cx-shelf"></div>
-  <div id="codex-desk" class="cx-desk" hidden>
-    <button type="button" class="cx-turn" data-pad="prev" aria-label="前の頁">‹</button>
-    <div id="codex-book" class="cx-book"></div>
-    <button type="button" class="cx-turn" data-pad="next" aria-label="次の頁">›</button>
-  </div>
+  <button type="button" class="cx-turn" data-pad="prev" aria-label="前の頁" hidden>‹</button>
+  <button type="button" class="cx-turn" data-pad="next" aria-label="次の頁" hidden>›</button>
+  <p id="codex-toast" class="cx-toast" role="status" hidden></p>
 </section>
 
 <pre id="error" class="error" hidden></pre>
