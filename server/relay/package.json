@@ -1,0 +1,13 @@
+{
+  "name": "jirin-relay",
+  "private": true,
+  "type": "module",
+  "description": "時輪戰記のマルチの中継（Cloudflare Workers + Durable Objects）",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.166.0"
+  }
+}
