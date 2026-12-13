@@ -14,6 +14,12 @@ import { BOOK_ART } from './codex-layout.js';
 import { audio, noiseHit, toneHit, outlet } from '../audio/engine.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+/** 物語の文：「僞林《ぎりん》」の形で書いた読みを、ふりがなにする（漢字の続きに付く。「｜」があれば、そこから）。ほかは esc と同じ */
+const tx = (s) => esc(s)
+  .replace(/｜([^《｜]+)《([^》]+)》/g, '<ruby>$1<rt>$2</rt></ruby>')
+  .replace(/(\p{Script=Han}+)《([^》]+)》/gu, '<ruby>$1<rt>$2</rt></ruby>');
+/** 《》の読みを外した文（画像の alt など、ふりがなを付けられない所） */
+const plain = (s) => String(s).replace(/《[^》]*》/g, '').replace(/｜/g, '');
 const RES = BOOK_ART.res || [2400, 1600];
 const TURN_MS = 760;   // 頁を捲る長さ（ミリ秒）
 const OPEN_MS = 1100;  // 表紙を開く長さ
@@ -76,9 +82,9 @@ const head = (name, sub) => `<h4 class="cx-h">${ruby(name)}${sub ? `<small class
 const plate = (id, alt) => `<figure class="cx-plate"><img src="./assets/codex/${id}.jpg" alt="${esc(alt)}" draggable="false" onerror="this.closest('figure').classList.add('none')"></figure>`;
 function sceneFig(id, sc) {
   const img = SCENES_READY.has(id)
-    ? `<img src="./assets/codex/scenes/${id}.jpg" alt="${esc(sc.title)}" draggable="false" onerror="this.closest('figure').classList.add('none')">` : '';
+    ? `<img src="./assets/codex/scenes/${id}.jpg" alt="${esc(plain(sc.title))}" draggable="false" onerror="this.closest('figure').classList.add('none')">` : '';
   return `<figure class="cx-scene${img ? '' : ' none'}"><div class="sc-frame">${img}<p class="sc-none">名場面の繪は、まだ貼られていない</p></div>
-    <figcaption><b class="sc-title">${esc(sc.title)}</b><span class="sc-cap">${esc(sc.caption)}</span></figcaption></figure>`;
+    <figcaption><b class="sc-title">${tx(sc.title)}</b><span class="sc-cap">${tx(sc.caption)}</span></figcaption></figure>`;
 }
 const crestOf = (id) => {
   const U = ULTIMATES[id], E = U ? ELEMENT_KINDS[U.element] : null;
@@ -105,22 +111,25 @@ const blankPage = () => `<div class="pg-blank"><div class="tp-orn" aria-hidden="
 /** 英雄 1 人の頁の材料：page＝その 1 頁だけ使う物、flow＝頁に流し込む物（split：文の切れ目で次の頁へ分けてよい） */
 function heroParts(id, n) {
   const c = CHARACTERS[id], R = HERO_RECORDS[id] || {}, U = ULTIMATES[id], E = U ? ELEMENT_KINDS[U.element] : null;
-  const bond = (b) => `<li><b>${ruby(CHARACTERS[b[0]]?.name || b[0])}</b><span class="bd-rel">${ruby(b[1])}</span><span class="bd-txt">${esc(b[2])}</span></li>`;
-  const pair = (list) => `<ul class="rc-list">${(list || []).map((g) => `<li><b>${esc(g[0])}</b>${esc(g[1])}</li>`).join('')}</ul>`;
+  const bond = (b) => `<li><b>${ruby(CHARACTERS[b[0]]?.name || b[0])}</b><span class="bd-rel">${ruby(b[1])}</span><span class="bd-txt">${tx(b[2])}</span></li>`;
+  const foe = (f) => `<li><b>${tx(f[0])}</b><span class="bd-rel">${ruby(f[1])}</span><span class="bd-txt">${tx(f[2])}</span></li>`;
+  const pair = (list) => `<ul class="rc-list">${(list || []).map((g) => `<li><b>${tx(g[0])}</b>${tx(g[1])}</li>`).join('')}</ul>`;
   return [
     { page: `<div class="pg-plate"><p class="pl-top"><span>其の ${n}</span>${crestOf(id)}</p>${plate(id, c.name)}
       <h3 class="pl-name">${ruby(c.name)}</h3><p class="pl-epi">${esc(R.epithet || '')}</p>
       ${R.quote ? `<blockquote class="pl-quote">「${esc(R.quote)}」</blockquote>` : ''}</div>` },
-    { flow: (R.tale || [c.desc]).map((t, i) => `<p class="rc-tale${i ? '' : ' lead'}">${esc(t)}</p>`), head: head('傳記'), split: true },
+    { flow: (R.tale || [c.desc]).map((t, i) => `<p class="rc-tale${i ? '' : ' lead'}">${tx(t)}</p>`), head: head('傳記'), split: true },
     ...(R.scene ? [{ page: `<div class="pg-scene">${head('名場面')}${sceneFig(id, R.scene)}</div>` }] : []),
     { flow: [
       `<section>${head('武具')}<p class="rc-line">${armsText(id)}<small>（${esc(c.armorName)}）</small></p></section>`,
       E ? `<section>${head('屬性')}<p class="rc-line rc-el">${crestOf(id)}<b style="color:${E.deep}">${esc(E.name)}</b>の英雄</p></section>` : '',
       `<section>${head('性能')}${gauges(id)}</section>`,
       U ? `<section>${head('祕技', '代表の技')}<div class="rc-art"><b>${ruby(U.name)}</b><p>${esc(R.art || U.desc)}</p></div></section>` : '',
-      R.bonds ? `<section>${head('縁', 'ほかの英雄との間柄')}<ul class="rc-bonds">${R.bonds.map(bond).join('')}</ul></section>` : '',
+      // 得手・不得手（戦いの話）を性能・祕技の後に、縁・魔縁（間柄の話）を最後にまとめる（2026-12-13。魔縁を足して 1 人 2 頁に収まらなくなったため）
       R.good ? `<section>${head('得手', '得意な相手')}${pair(R.good)}</section>` : '',
       R.bad ? `<section>${head('不得手', '苦手な相手')}${pair(R.bad)}</section>` : '',
+      R.bonds ? `<section>${head('縁', 'ほかの英雄との間柄')}<ul class="rc-bonds">${R.bonds.map(bond).join('')}</ul></section>` : '',
+      R.foes ? `<section>${head('魔縁', '魔物との因縁')}<ul class="rc-bonds">${R.foes.map(foe).join('')}</ul></section>` : '',
     ].filter(Boolean) },
   ];
 }
@@ -139,7 +148,7 @@ function beastParts(id, n, vol) {
     { page: `<div class="pg-plate"><p class="pl-top"><span>其の ${n}</span><span class="pl-seal">${esc(vol.tier)}</span></p>${plate(id, T.name)}
       <h3 class="pl-name">${ruby(T.name)}</h3><p class="pl-epi">${esc(R.epithet || '')}</p>
       ${R.quote ? `<blockquote class="pl-quote">「${esc(R.quote[0])}」<cite>――${esc(R.quote[1])}</cite></blockquote>` : ''}</div>` },
-    { flow: (R.tale || [T.play?.desc || '']).map((t, i) => `<p class="rc-tale${i ? '' : ' lead'}">${esc(t)}</p>`), head: head('傳聞', '出会った者の話'), split: true },
+    { flow: (R.tale || [T.play?.desc || '']).map((t, i) => `<p class="rc-tale${i ? '' : ' lead'}">${tx(t)}</p>`), head: head('傳聞', '出会った者の話'), split: true },
     ...(R.scene ? [{ page: `<div class="pg-scene">${head('名場面')}${sceneFig(id, R.scene)}</div>` }] : []),
     { flow: [
       `<section>${head('兆', '見分け方')}<p class="rc-line">${esc(R.sign || '')}</p></section>`,
@@ -339,19 +348,21 @@ export function createCodex({ hall, onClose }) {
           mp.append(el);
           return;
         }
-        // 段落：文の切れ目「。」で、入るところまで入れ、残りを次の頁へ
+        // 段落：文の切れ目「。」で、入るところまで入れ、残りを次の頁へ。
+        // 文字ではなく html のまま分ける（ふりがな <ruby> を壊さない。「。」はふりがなの中に無いので、html の途中で切れることはない。2026-12-13）
         let headDone = !hd, used = false;
         let p = el.cloneNode(false); mp.append(p);
-        for (const s of el.textContent.split(/(?<=。)/).filter(Boolean)) {
-          p.textContent += s;
-          if (!over()) continue;
-          p.textContent = p.textContent.slice(0, -s.length);
-          if (p.textContent) { used = true; headDone = true; } else { p.remove(); if (!headDone) hd.remove(); }
+        let acc = '';
+        for (const s of el.innerHTML.split(/(?<=。)/).filter(Boolean)) {
+          p.innerHTML = acc + s;
+          if (!over()) { acc += s; continue; }
+          p.innerHTML = acc;
+          if (acc) { used = true; headDone = true; } else { p.remove(); if (!headDone) hd.remove(); }
           flush();
           if (!headDone) { mp.append(hd); headDone = true; }
           p = el.cloneNode(false);
           if (used) p.classList.add('cont');
-          p.textContent = s; mp.append(p);
+          p.innerHTML = acc = s; mp.append(p);
           used = true;
         }
       });

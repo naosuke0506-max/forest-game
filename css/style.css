@@ -1376,6 +1376,8 @@ body.pad #hud .act-btn, body.pad #hud .icon-btn, body.pad #stick { display: none
 .cx-h rt { font-size: .5em; letter-spacing: .1em; font-weight: 400; }
 .rc-tale { margin: 0 0 .6cqh; text-align: justify; text-indent: 1em; }
 .rc-tale.cont { text-indent: 0; }
+/* 物語の中のふりがな（codex.js の《》。2026-12-13）：行の間が広がらないよう小さく、字の上にぴったり */
+:is(.rc-tale, .rc-list, .bd-txt, .sc-cap, .sc-title) rt { font-size: .46em; line-height: 1; letter-spacing: 0; font-weight: 400; text-indent: 0; }
 .rc-tale.lead { text-indent: 0; }
 .rc-tale.lead:not(.cont)::first-letter { float: left; font-size: 5.6cqh; line-height: 1; margin: .5cqh 1cqh 0 0; color: var(--accent); font-weight: 700; }
 .rc-line { margin: 0; }
