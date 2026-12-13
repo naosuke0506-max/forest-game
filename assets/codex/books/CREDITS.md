@@ -16,3 +16,11 @@
 ## 名場面の繪（`assets/codex/scenes/`）
 
 利用者が ChatGPT で作る繪（指示文は `docs/codex-scenes.md`）。置いたら、この下に名前と作った日を書き足す。
+
+| 繪 | 作った日 | 作り方 |
+|---|---|---|
+| shield-1〜3・sword-1〜3・polearm-1〜3・blunt-1〜3・archer-1〜3・cleric-1〜3（英雄 18 枚） | 2026-12-13 | 利用者が ChatGPT で作った |
+| farmer・preacher・hatchet・thrall・thicket・cage（魔物 6 枚） | 2026-12-13 | 利用者が ChatGPT で作った |
+| headsman | 2026-12-13 | 利用者が作った（送られてきた画像の名前から、Adobe Firefly で作った物） |
+
+どれも 1536×1024 のまま、JPEG（品質 82・漸進）に縮めた。25 枚で 7.6 MB（1 枚 230〜400 KB）。
