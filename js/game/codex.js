@@ -624,4 +624,9 @@ export const VOLUME_PREFACE = {
  * 魔物は 1 枚で <名前>（assets/codex/scenes/<その名前>.jpg）。
  * 繪を置いたら、ここに名前を足す（無い繪を読みに行かないため。足していない物は「まだ貼られていない」の枠になる）
  */
-export const SCENES_READY = new Set([]);
+export const SCENES_READY = new Set([
+  // 2026-12-13：利用者が作って送ってくれた 25 枚（英雄 18 枚・魔物 7 枚）
+  'shield-1', 'shield-2', 'shield-3', 'sword-1', 'sword-2', 'sword-3', 'polearm-1', 'polearm-2', 'polearm-3',
+  'blunt-1', 'blunt-2', 'blunt-3', 'archer-1', 'archer-2', 'archer-3', 'cleric-1', 'cleric-2', 'cleric-3',
+  'farmer', 'preacher', 'hatchet', 'thrall', 'thicket', 'cage', 'headsman',
+]);
