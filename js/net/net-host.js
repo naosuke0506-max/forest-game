@@ -34,6 +34,7 @@ export function createNetHost({ transport, fighters, match, combat, hiding = nul
   const lastF = new Map(fighters.map((f) => [f, new Map()]));
   const lastArr = {};
   let lastLamps = '', events = [], seq = 0, sendT = 0, fullT = 0, clock = 0, snapMs = 0, fullBytes = 0, snapBytes = 0;
+  let startTimer = null;
 
   // 出来事：起きた時の中身で送る形にしておき、次に様子を送る時にまとめて送る
   const tapOf = (ch) => (type, data) => { events.push([ch, type, enc.encode(data)]); };
@@ -47,6 +48,7 @@ export function createNetHost({ transport, fighters, match, combat, hiding = nul
     if (!r) return;
     r.lastSeen = performance.now();
     if (r.quiet) { r.quiet = false; onNote?.(`${r.f.name}がつながり直した`); }
+    if (m.type === 'in' || m.type === 'ready') r.started = true;   // 試合の始まりが届いた（送り直さなくてよい）
     if (m.type === 'in') {
       if (m.p) r.pose = m.p;
       if (m.fr) for (const fr of m.fr) r.frames.push(fr);
@@ -97,7 +99,7 @@ export function createNetHost({ transport, fighters, match, combat, hiding = nul
      * @param {{ phaseDuration: number|null, mode?: string, map?: string, me: object }} o
      */
     sendStart({ phaseDuration = null, mode = 'kodoku', map = 'forest', me }) {
-      transport.send({
+      const msg = {
         type: 'start', phaseDuration, mode, map,
         fighters: fighters.filter((f) => !f.creature).map((f) => ({   // クリーチャーの入れ物は子も同じ物を作る（game/creatures.js の addCreaturePool）ので送らない
           id: f.id, peer: f.remote ? f.peer : f === me ? transport.id : null,
@@ -106,7 +108,16 @@ export function createNetHost({ transport, fighters, match, combat, hiding = nul
           loadout: { main: f.primary, side: f.sidearm, shield: f.shield },
           x: f.x, z: f.z, yaw: f.yaw,
         })),
-      });
+      };
+      transport.send(msg);
+      // 公開の中継（2026-12-13）は、つなぎ直している間の物が届かない：子から操作か「出た」が届くまで、1 秒ごとにその子へ送り直す（30 秒まで。子は 2 回目からは聞かない）
+      let n = 0;
+      clearInterval(startTimer);
+      startTimer = setInterval(() => {
+        const left = remotes.filter((r) => !r.started);
+        if (!left.length || ++n > 30) { clearInterval(startTimer); return; }
+        for (const r of left) transport.send(msg, r.peer);
+      }, 1000);
     },
     /** その子の、このフレームに通す押した記録（届いていなければ、前の記録をそのまま＝押しっぱなしのボタンは押したまま） */
     take(r) {
@@ -152,7 +163,7 @@ export function createNetHost({ transport, fighters, match, combat, hiding = nul
       if (full) fullBytes = nb; else snapBytes += (nb - snapBytes) * 0.1;
       snapMs += (performance.now() - t0 - snapMs) * 0.1;   // 様子を作るのにかかる時間（ならした値。確認用）
     },
-    close() { off(); },
+    close() { off(); clearInterval(startTimer); },
     /** 確認用：送った量 */
     get stats() { return { ...transport.stats, seq, snapMs: Math.round(snapMs * 100) / 100, fullBytes, snapBytes: Math.round(snapBytes) }; },
   };

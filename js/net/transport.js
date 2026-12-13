@@ -100,7 +100,7 @@ function socketTransport(kind, id, proto, stats) {
   function connect() {
     if (closed) return;
     const url = proto.url(tries);
-    stats.at = url.replace(/^wss?:\/\//, '').replace(/[:/].*$/, '');   // 確認用：今つないでいる中継の名前
+    stats.at = url.replace(/^wss?:\/\//, '').replace(/\/.*$/, '');   // 確認用：今つないでいる中継の名前と番号
     let sock;
     try { sock = ws = new WebSocket(url, proto.protocols); } catch (err) { ws = null; retry(String(err?.message || err)); return; }
     sock.binaryType = 'arraybuffer';
@@ -117,7 +117,8 @@ function socketTransport(kind, id, proto, stats) {
         while (queue.length && sock.readyState === 1) sock.send(queue.shift());
       },
       deliver(text, from) { receive(id, text, handlers, stats, from); },
-      fail(why) { if (ws === sock) { stats.why = why; try { sock.close(); } catch { /* もう閉じている */ } } },
+      // つながっているのに話が通じない（「よし」が来ない・黙った）：閉じ終わりを待たずに切れたことにする（固まった相手は、閉じ終わりの知らせも返さない）
+      fail(why) { if (ws === sock) { stats.why = why; lost({ type: 'fail' }); } },
     };
     sock.onopen = () => {
       heard = performance.now();
@@ -131,15 +132,18 @@ function socketTransport(kind, id, proto, stats) {
       }, PING_EVERY);
     };
     sock.onmessage = (e) => { heard = performance.now(); proto.data(sock, e.data, ctl); };
-    sock.onclose = (e) => {
+    // 切れた（閉じた・つながらなかった）。ブラウザーは error の後に close も来るが、来ない所もあるので、どちらでも 1 回だけ
+    const lost = (e) => {
       if (ws !== sock) return;
       clearInterval(pingTimer); clearTimeout(helloTimer);
       ws = null; ready = false;
+      try { sock.close(); } catch { /* もう閉じている */ }
       if (closed) return;
-      if (proto.gone?.(e)) { setState(LINK.retry, { gone: true }); return; }
-      retry(e.code === 1006 ? '' : String(e.reason || e.code));
+      if (e.type === 'close' && proto.gone?.(e)) { setState(LINK.retry, { gone: true }); return; }
+      retry(e.type !== 'close' || e.code === 1006 ? '' : String(e.reason || e.code));
     };
-    sock.onerror = () => {};   // 閉じる時に onclose が来る
+    sock.onclose = lost;
+    sock.onerror = lost;
   }
   function retry(why) {
     clearTimeout(retryTimer);
