@@ -80,6 +80,24 @@ const nameOf = (book, id) => (book === 'hero' ? CHARACTERS[id].name : CREATURES[
 // ---- 頁の中身（html の断片）----
 const head = (name, sub) => `<h4 class="cx-h">${ruby(name)}${sub ? `<small class="sub">${esc(sub)}</small>` : ''}</h4>`;
 const plate = (id, alt) => `<figure class="cx-plate"><img src="./assets/codex/${id}.jpg" alt="${esc(alt)}" draggable="false" onerror="this.closest('figure').classList.add('none')"></figure>`;
+/** 名場面の頁 1 枚：file は繪の名前（英雄は <名前>-<1〜3>、魔物は <名前>）。k 番目／全部で n 枚（2 枚以上なら見出しに番号） */
+const scenePage = (file, sc, k = 0, n = 1) => ({ page: `<div class="pg-scene">${head('名場面', n > 1 ? `${k + 1} / ${n}` : '')}${sceneFig(file, sc)}</div>` });
+/**
+ * 傳記を段落ごとに流し込み、名場面の頁を、その場面の段落の後に挟む（2026-12-13。利用者の指示「名場面の画像は 3 つに」）。
+ * scenes の after は段落の番号（0 から）。head は傳記・傳聞の見出し（最初の段落と同じ頁に置く）
+ */
+function taleParts(file, tale, scenes, headHtml) {
+  const out = [];
+  let from = 0;
+  const flowOf = (a, b) => ({ flow: tale.slice(a, b).map((t, i) => `<p class="rc-tale${a + i ? '' : ' lead'}">${tx(t)}</p>`), head: a ? '' : headHtml, split: true });
+  scenes.forEach((sc, k) => {
+    const to = Math.min(sc.after ?? tale.length - 1, tale.length - 1) + 1;
+    if (to > from) { out.push(flowOf(from, to)); from = to; }
+    out.push(scenePage(scenes.length > 1 ? `${file}-${k + 1}` : file, sc, k, scenes.length));
+  });
+  if (from < tale.length) out.push(flowOf(from, tale.length));
+  return out;
+}
 function sceneFig(id, sc) {
   const img = SCENES_READY.has(id)
     ? `<img src="./assets/codex/scenes/${id}.jpg" alt="${esc(plain(sc.title))}" draggable="false" onerror="this.closest('figure').classList.add('none')">` : '';
@@ -118,8 +136,7 @@ function heroParts(id, n) {
     { page: `<div class="pg-plate"><p class="pl-top"><span>其の ${n}</span>${crestOf(id)}</p>${plate(id, c.name)}
       <h3 class="pl-name">${ruby(c.name)}</h3><p class="pl-epi">${esc(R.epithet || '')}</p>
       ${R.quote ? `<blockquote class="pl-quote">「${esc(R.quote)}」</blockquote>` : ''}</div>` },
-    { flow: (R.tale || [c.desc]).map((t, i) => `<p class="rc-tale${i ? '' : ' lead'}">${tx(t)}</p>`), head: head('傳記'), split: true },
-    ...(R.scene ? [{ page: `<div class="pg-scene">${head('名場面')}${sceneFig(id, R.scene)}</div>` }] : []),
+    ...taleParts(id, R.tale || [c.desc], R.scenes || (R.scene ? [R.scene] : []), head('傳記')),
     { flow: [
       `<section>${head('武具')}<p class="rc-line">${armsText(id)}<small>（${esc(c.armorName)}）</small></p></section>`,
       E ? `<section>${head('屬性')}<p class="rc-line rc-el">${crestOf(id)}<b style="color:${E.deep}">${esc(E.name)}</b>の英雄</p></section>` : '',
@@ -148,8 +165,7 @@ function beastParts(id, n, vol) {
     { page: `<div class="pg-plate"><p class="pl-top"><span>其の ${n}</span><span class="pl-seal">${esc(vol.tier)}</span></p>${plate(id, T.name)}
       <h3 class="pl-name">${ruby(T.name)}</h3><p class="pl-epi">${esc(R.epithet || '')}</p>
       ${R.quote ? `<blockquote class="pl-quote">「${esc(R.quote[0])}」<cite>――${esc(R.quote[1])}</cite></blockquote>` : ''}</div>` },
-    { flow: (R.tale || [T.play?.desc || '']).map((t, i) => `<p class="rc-tale${i ? '' : ' lead'}">${tx(t)}</p>`), head: head('傳聞', '出会った者の話'), split: true },
-    ...(R.scene ? [{ page: `<div class="pg-scene">${head('名場面')}${sceneFig(id, R.scene)}</div>` }] : []),
+    ...taleParts(id, R.tale || [T.play?.desc || ''], R.scene ? [R.scene] : [], head('傳聞', '出会った者の話')),
     { flow: [
       `<section>${head('兆', '見分け方')}<p class="rc-line">${esc(R.sign || '')}</p></section>`,
       `<section><dl class="rc-facts">${facts.map(([k, v]) => `<div><dt>${ruby(k)}</dt><dd>${v}</dd></div>`).join('')}</dl></section>`,
