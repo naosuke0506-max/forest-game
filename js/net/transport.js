@@ -9,8 +9,11 @@
 /** Cloudflare の中継の場所（server/relay/ を置いた所）。空なら、公開の中継（PUBLIC_BROKERS）を使う */
 export const RELAY_URL = '';
 
-/** 公開の中継（MQTT の WebSocket）。上から順に試す。どちらも試験用に誰でも使える公開サーバー */
-export const PUBLIC_BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+/** 公開の中継（MQTT の WebSocket）。上から順に試す。どれも試験用に誰でも使える公開サーバー */
+// 主は Eclipse 財団の公開サーバー（中身は mosquitto）。ふつうの https と同じ 443 番なので、学校・会社の Wi-Fi でも通りやすい（2026-12-13。利用者の話「学校で繋がらないのは困る」）。
+// 次の 2 つは 8084・8884 番（443 番を通す公開サーバーが無い時の予備。学校など、443 番だけを通す所では使えない）
+export const PUBLIC_BROKERS = ['wss://mqtt.eclipseprojects.io/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+const TRIES_EACH = 3;   // 1 つの中継を続けて何回試したら次へ移るか（すぐ移ると、一時の途切れで人によって違う中継へ分かれてしまう）
 
 /** 道の状態：connecting（つないでいる）・open（つながった）・retry（切れた。つなぎ直している） */
 export const LINK = { connecting: 'connecting', open: 'open', retry: 'retry' };
@@ -282,8 +285,8 @@ function mqttTransport(room, brokers) {
   }
 
   return socketTransport('mqtt', id, {
-    // 2 回続けて失敗したら次の中継へ（みんな同じ順に回るので、主が止まっていれば次で会える）
-    url: (n) => brokers[Math.floor(n / 2) % brokers.length],
+    // 3 回続けて失敗したら次の中継へ（みんな同じ順に回るので、主が止まっていれば次で会える。つながった後に切れたら、また主から）
+    url: (n) => brokers[Math.floor(n / TRIES_EACH) % brokers.length],
     protocols: ['mqtt'],
     hello(ws) {
       buf = null;
