@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1b211c">
 <title>時輪戰記</title>
 <!-- 版の番号（js/version.js と同じ値。古いファイルが混ざったら main.js が取り直す） -->
-<script>window.__BUILD = '2026-12-13.4';</script>
+<script>window.__BUILD = '2026-12-13.5';</script>
 <link rel="stylesheet" href="./css/style.css">
 <!-- 読み込みを速くする：ページを開いた瞬間に、エンジンと質感画像を並行して取りに行く -->
 <link rel="modulepreload" href="./vendor/playcanvas/2.23.3/playcanvas.min.mjs">
@@ -527,7 +527,7 @@
     <div class="pane" data-pane="codex" hidden></div>
     <div class="pane" data-pane="mode" hidden>
       <div id="mode-list" class="cards"></div>
-      <!-- 相手（2026-12-13。マルチ：別々の iPad は Cloudflare の中継でつながる。js/ui/net-pick.js・js/net/transport.js） -->
+      <!-- 相手（2026-12-13。マルチ：別々の iPad は中継でつながる（今は無料の公開の中継）。js/ui/net-pick.js・js/net/transport.js） -->
       <h3 class="pick-head" data-ruby>相手<small class="sub">誰と戦うか</small></h3>
       <div id="net-pick" class="tside net-pick" role="group" aria-label="相手">
         <button type="button" class="tside-btn sel" data-net="solo" aria-pressed="true" data-ruby>獨戰<small class="sub">ひとりで（相手は bot）</small></button>

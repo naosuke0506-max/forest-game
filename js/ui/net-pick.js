@@ -1,10 +1,8 @@
 // 大廳の戰鬥の「相手」（2026-12-13。利用者の話：同じ機器ではマルチができるが、別々の機器ではできない）：
 //   獨戰（ひとり。相手はみな bot）・開座（親：部屋を開いて友達を待つ）・赴座（子：友達の部屋に入る）と、合言葉。
 //   開座は合言葉（4 桁の数）を作って見せ、親が友達に教える。赴座は、教わった合言葉を入れる。
-//   別々の iPad は Cloudflare の中継（server/relay/）でつながる。中継の場所がまだ無い版では、同じブラウザーのタブどうしだけ（net/transport.js）
+//   別々の iPad は中継でつながる（net/transport.js。今は無料の公開の中継。Cloudflare の中継 server/relay/ を置けばそちら）。?relay=local の試験では同じブラウザーのタブどうしだけ
 //   選んだ物と合言葉は、この端末に覚えておく（次に開いた時も同じ）
-import { RELAY_URL } from '../net/transport.js';
-
 const KEY = 'jirin-net-pick';
 const MAX = 24;   // 合言葉の長さ（js/config.js・server/relay/ と同じ）
 const fourDigits = () => String(1000 + Math.floor(Math.random() * 9000));
@@ -19,10 +17,10 @@ function save(v) {
 }
 
 /**
- * @param {{ relay?: string }} [o] relay：中継の場所（無ければ net/transport.js の RELAY_URL）
+ * @param {{ relay?: string }} [o] relay：試験用に替えた道（無ければ URL の ?relay=。'local' ならタブどうしだけ）
  * @returns {{ value(): { role: 'host'|'guest', room: string } | null, check(): boolean, refresh(): void }}
  */
-export function createNetPick({ relay = RELAY_URL } = {}) {
+export function createNetPick({ relay = new URLSearchParams(location.search).get('relay') } = {}) {
   const box = document.getElementById('net-pick'), roomBox = document.getElementById('net-room');
   const input = document.getElementById('room-code'), renew = document.getElementById('room-new');
   const how = document.getElementById('net-how'), note = document.getElementById('net-note');
@@ -30,7 +28,7 @@ export function createNetPick({ relay = RELAY_URL } = {}) {
   const saved = load();
   const pick = { mode: ['solo', 'host', 'join'].includes(saved.mode) ? saved.mode : 'solo', host: cleanRoom(saved.host) || fourDigits(), join: cleanRoom(saved.join) };
   const store = () => save({ mode: pick.mode, host: pick.host, join: pick.join });
-  const local = !relay || relay === 'local';
+  const local = relay === 'local';
 
   function render() {
     for (const b of box.querySelectorAll('[data-net]')) {
@@ -49,7 +47,7 @@ export function createNetPick({ relay = RELAY_URL } = {}) {
     roomBox.classList.remove('bad');
     if (how) how.textContent = host ? 'この合言葉を友達に教える。同じ合言葉の人がこの部屋に入る' : '部屋を開いた友達（親）から聞いた合言葉を入れる';
     note.textContent = local
-      ? '中継がまだ置かれていないので、今は同じ iPad の別のタブどうしだけでつながる'
+      ? '試験用（?relay=local）なので、同じ iPad の別のタブどうしだけでつながる'
       : host ? '開戰を押すと、友達が入るのを待つ（4 人まで。空いた所は bot）。この iPad が試合を計算する' : '開戰を押すと、同じ合言葉の部屋を探して入る。親が「出陣」を押すと始まる';
   }
 

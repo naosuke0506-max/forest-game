@@ -47,7 +47,8 @@ export const CONFIG = {
   // ?net=host で親（開戰で、同じ合言葉の子を待つ）、?net=join で子（開戰で、同じ合言葉の親を探して加わる）。?room= が合言葉（無ければ 1）
   net: params.get('net') === 'host' ? 'host' : params.get('net') === 'join' ? 'guest' : null,
   room: (params.get('room') || '1').slice(0, 24),
-  // 中継（2026-12-13。net/transport.js の RELAY_URL）：?relay=local で同じブラウザーのタブどうしだけ、?relay=ws://127.0.0.1:8787 で手元の中継（試験用）
+  // 中継（2026-12-13。net/transport.js）：?relay=local で同じブラウザーのタブどうしだけ、?relay=ws://127.0.0.1:8787 で手元の Cloudflare の中継、
+  // ?relay=ws://127.0.0.1:9001/mqtt で手元の MQTT（カンマで 2 つ並べると、1 つ目が止まった時に 2 つ目へ）。どれも試験用
   relay: params.get('relay') || undefined,
   // クリーチャー（2026-12-04。game/creatures.js）：?creatures=0 で出さない（確かめ用。重さを比べる・英雄だけで試す）
   creatures: params.get('creatures') !== '0',

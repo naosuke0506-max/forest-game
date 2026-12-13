@@ -220,6 +220,11 @@
     置くのは利用者の Cloudflare のアカウント（鍵は request_credential で api.cloudflare.com に。会話に貼らせない）。手順は `README.md` の「マルチの中継を置く」。
     確かめは `server/relay/test.mjs`（`npm run dev` の手元の中継で 15 項目）と、作業用の場所の `nettest_relay.js`（別々の 2 つのブラウザーを手元の中継でつなぎ、相手の画面から試合まで）。
     中継の中身・送る形を変えたら、両方を回す
+  - **公開の中継に替えた**（2026-12-13。利用者が選んだ：Cloudflare の鍵が通らず「そちらで完結できませんか」。`docs/DESIGN.md` の「公開の中継（MQTT）に替えた」）：
+    ふだんは `transport.js` の mqtt（MQTT の公開サーバー `PUBLIC_BROKERS`＝EMQX → HiveMQ。アカウント・鍵は要らない）。`RELAY_URL` を書けば Cloudflare の中継に戻る（`server/relay/` は残している）。
+    つなぎ直し・溜める・間引く・合図は `socketTransport` で共通。試合の始まりは、子から返事が来るまで送り直す（`net-host.js` の `sendStart`）。
+    **この作業の機械からは公開の中継へつなげない**（WebSocket と 443 より外の番号が通らない）。確かめは手元の mosquitto（`apt-get install mosquitto`・`listener 9001`＋`protocol websockets`）で、
+    作業用の場所の `mqtt/transporttest.mjs`（計算だけ 26 項目）・`nettest_mqtt.js`（`?relay=ws://127.0.0.1:9001/mqtt` で別々の 2 つのブラウザー）。Cloudflare の道は `mqtt/relayclient.mjs`
 - **太陽・月のさえぎり**（2026-11-22。利用者の指示：全ての時間帯で、建物や障害物越しに太陽が見えないように）：まぶしさ（`sun-glare.js`）と太陽・月の円盤（`sky-lights.js`）は、
   `sun-glare.js` の `createSkyOcclusion`（地面の起伏・`game/sight.js` の視線をさえぎる物・木の葉）で隠す。新しい建物や大きな物を足すときは、`sight` にも登録する
   （bot の目・三人称のカメラ・太陽が同じ形を使う）。確かめは作業用の場所の `sunshot.js`（朝・昼・夕暮れ・夜に、家の中・家の陰・教会の塔の陰から太陽の方を撮る）

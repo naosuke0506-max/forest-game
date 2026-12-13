@@ -1,26 +1,38 @@
-// 通信の道（2026-12-03。マルチプレイの土台。2026-12-13 に中継の道を足した）。どちらも同じ形（send・on・close）にして、試合の側は道の違いを知らない。
-//   ・relay：Cloudflare の中継（server/relay/）を通す WebSocket。別々の iPad どうしがつながる（ふだんはこちら）
-//   ・local：同じブラウザーの別のタブとだけつながる（BroadcastChannel）。中継が無い時・?relay=local の試験
-//   送る中身は JSON の文字にする（どちらの道でも、同じ形・同じ大きさで確かめられるように）
+// 通信の道（2026-12-03。マルチプレイの土台。2026-12-13 に中継の道を足した）。どれも同じ形（send・on・close）にして、試合の側は道の違いを知らない。
+//   ・mqtt：無料の公開の中継（MQTT の試験用の公開サーバー）。別々の iPad どうしがつながる（ふだんはこちら。2026-12-13。利用者が選んだ：
+//     Cloudflare の鍵を作るのが難しかったので、手間の要らない公開の中継に替えた）。誰でも使える場所なので、止まることがあり、
+//     合言葉を知る人には中身（名乘・動き）が見える。主が止まっていれば、次の公開サーバーへ移る（みんな同じ順に試すので、同じ所で会える）
+//   ・relay：Cloudflare の中継（server/relay/）。RELAY_URL を書けばこちらになる（鍵ができたら置く。手順は README.md の「マルチの中継を置く」）
+//   ・local：同じブラウザーの別のタブとだけつながる（BroadcastChannel）。?relay=local の試験
+//   送る中身は JSON の文字にする（どの道でも、同じ形・同じ大きさで確かめられるように）
 
-/** 中継の場所（server/relay/ を Cloudflare に置いた所）。空なら、同じブラウザーのタブどうしだけ */
+/** Cloudflare の中継の場所（server/relay/ を置いた所）。空なら、公開の中継（PUBLIC_BROKERS）を使う */
 export const RELAY_URL = '';
+
+/** 公開の中継（MQTT の WebSocket）。上から順に試す。どちらも試験用に誰でも使える公開サーバー */
+export const PUBLIC_BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
 
 /** 道の状態：connecting（つないでいる）・open（つながった）・retry（切れた。つなぎ直している） */
 export const LINK = { connecting: 'connecting', open: 'open', retry: 'retry' };
 
 const newId = () => Math.random().toString(36).slice(2, 10);   // この iPad（タブ）の番号
 
+// URL で替えられるのは、手元の中継（試験用）だけ（知らない中継へつながせる URL を作られないように）
+const OWN = /^wss?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/[\w-]*)?$/;
+
 /**
- * @param {{ room: string, relay?: string }} o room：部屋の合言葉（同じ合言葉どうしだけがつながる）。relay：中継の場所（無ければ RELAY_URL。'local' でタブどうし）
+ * @param {{ room: string, relay?: string }} o room：部屋の合言葉（同じ合言葉どうしだけがつながる）。
+ *   relay：試験用に替える道（'local'＝タブどうし・ws://127.0.0.1:8787＝手元の Cloudflare の中継・ws://127.0.0.1:9001/mqtt＝手元の MQTT。MQTT はカンマで並べられる）
  * @returns {{ id: string, kind: string, send(msg: object, to?: string|null): void, on(fn: (msg: object) => void): () => void,
  *   onState(fn: (state: string, info?: object) => void): () => void, state: string, close(): void, stats: object }}
  */
 export function createTransport({ room, relay = RELAY_URL }) {
-  // URL で替えられるのは、手元の中継（試験用）だけ（知らない中継へつながせる URL を作られないように）
-  if (relay !== RELAY_URL && relay !== 'local' && !/^wss?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(relay || '')) relay = RELAY_URL;
-  const url = relay && relay !== 'local' ? relay : '';
-  return url ? relayTransport(room, url) : localTransport(room);
+  if (relay === 'local') return localTransport(room);
+  const list = String(relay || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (list.length && list.every((u) => OWN.test(u))) {
+    return /\/mqtt$/.test(list[0]) ? mqttTransport(room, list) : relayTransport(room, list[0]);
+  }
+  return RELAY_URL ? relayTransport(room, RELAY_URL) : mqttTransport(room, PUBLIC_BROKERS);
 }
 
 /** 届いた文字 → 中身（送り主が自分・宛先がほかの人なら捨てる） */
@@ -58,8 +70,10 @@ function localTransport(room) {
   };
 }
 
-// 中継の道の数
-const PING_EVERY = 20000;     // つながりを保つ ping（ミリ秒。中継は Durable Object を起こさずに pong を返す）
+// WebSocket の道の数（Cloudflare の中継と公開の中継で同じ）
+const PING_EVERY = 20000;     // つながりを保つ合図（ミリ秒）
+const SILENT_MAX = 45000;     // これだけ何も届かなければ、切れたと見てつなぎ直す（電波が消えても WebSocket は気づかないことがある）
+const HELLO_MAX = 8000;       // つないでから、中継が「よし」と言うまで待つ長さ
 const BACKOFF = [500, 1000, 2000, 4000, 6000];   // つなぎ直すまでの間（ミリ秒。だんだん延ばす）
 const QUEUE_MAX = 32;         // つながる前・切れている間に溜めておく数
 const BUSY_BYTES = 256 * 1024;   // 送り待ちがこれより多い（通信が遅い）間は、様子（snap）と操作（in）を間引く
@@ -67,15 +81,15 @@ const BUSY_BYTES = 256 * 1024;   // 送り待ちがこれより多い（通信�
 const FRESH = new Set(['snap', 'in']);
 
 /**
- * Cloudflare の中継（server/relay/）。送る形は「宛先\n中身」、届く形は「送り主\n中身」（中継が送り主を付ける）
+ * WebSocket の道の共通の形：つなぎ直し・溜める・間引く・合図・iPad が裏から戻った時。中継ごとの話し方は proto に書く：
+ *   url(n)：n 回続けて失敗した後につなぐ場所・protocols・hello(ws, ctl)：開いた時に言うこと・data(ws, d, ctl)：届いた物（ctl.ready()・ctl.deliver(文字, 送り主)・ctl.fail(訳)）・
+ *   frame(文字, to)：送る形・ping(ws)・bye(ws)：閉じる前に言うこと・gone(e)：もうつなぎ直さない閉じ方か
  * 切れたら（iPad が裏へ回った・電波が途切れた）同じ番号でつなぎ直す。親と子の仕組みは、そのまま続きから受け取れる
  */
-function relayTransport(room, base) {
-  const id = newId();
+function socketTransport(kind, id, proto, stats) {
   const handlers = new Set(), watchers = new Set();
-  const stats = { kind: 'relay', sent: 0, sentBytes: 0, got: 0, gotBytes: 0, dropped: 0, reconnects: 0 };   // dropped：間引いた数・reconnects：つなぎ直した回数
-  const href = `${base.replace(/^http/, 'ws').replace(/\/+$/, '')}/room/${encodeURIComponent(room)}?peer=${id}`;
-  let ws = null, state = LINK.connecting, closed = false, tries = 0, retryTimer = null, pingTimer = null, everOpen = false;
+  let ws = null, ready = false, state = LINK.connecting, closed = false, tries = 0, retryTimer = null, pingTimer = null, helloTimer = null;
+  let everOpen = false, heard = 0;
   const queue = [];
 
   const setState = (s, info) => {
@@ -85,32 +99,51 @@ function relayTransport(room, base) {
   };
   function connect() {
     if (closed) return;
-    try { ws = new WebSocket(href); } catch (err) { retry(String(err?.message || err)); return; }
-    ws.onopen = () => {
-      tries = 0;
-      if (everOpen) stats.reconnects++;
-      everOpen = true;
-      setState(LINK.open);
-      while (queue.length && ws.readyState === 1) ws.send(queue.shift());
-      clearInterval(pingTimer);
-      pingTimer = setInterval(() => { if (ws?.readyState === 1) ws.send('ping'); }, PING_EVERY);
+    const url = proto.url(tries);
+    stats.at = url.replace(/^wss?:\/\//, '').replace(/\/.*$/, '');   // 確認用：今つないでいる中継の名前と番号
+    let sock;
+    try { sock = ws = new WebSocket(url, proto.protocols); } catch (err) { ws = null; retry(String(err?.message || err)); return; }
+    sock.binaryType = 'arraybuffer';
+    ready = false;
+    const ctl = {
+      ready() {
+        if (ws !== sock || ready) return;
+        ready = true;
+        clearTimeout(helloTimer);
+        tries = 0;
+        if (everOpen) stats.reconnects++;
+        everOpen = true;
+        setState(LINK.open);
+        while (queue.length && sock.readyState === 1) sock.send(queue.shift());
+      },
+      deliver(text, from) { receive(id, text, handlers, stats, from); },
+      // つながっているのに話が通じない（「よし」が来ない・黙った）：閉じ終わりを待たずに切れたことにする（固まった相手は、閉じ終わりの知らせも返さない）
+      fail(why) { if (ws === sock) { stats.why = why; lost({ type: 'fail' }); } },
     };
-    ws.onmessage = (e) => {
-      const s = e.data;
-      if (typeof s !== 'string' || s === 'pong') return;
-      const nl = s.indexOf('\n');
-      if (nl <= 0) return;
-      receive(id, s.slice(nl + 1), handlers, stats, s.slice(0, nl));
-    };
-    ws.onclose = (e) => {
+    sock.onopen = () => {
+      heard = performance.now();
+      helloTimer = setTimeout(() => ctl.fail('hello'), HELLO_MAX);
+      proto.hello(sock, ctl);
       clearInterval(pingTimer);
-      ws = null;
+      pingTimer = setInterval(() => {
+        if (ws !== sock) return;
+        if (performance.now() - heard > SILENT_MAX) { ctl.fail('silent'); return; }
+        if (sock.readyState === 1) proto.ping(sock);
+      }, PING_EVERY);
+    };
+    sock.onmessage = (e) => { heard = performance.now(); proto.data(sock, e.data, ctl); };
+    // 切れた（閉じた・つながらなかった）。ブラウザーは error の後に close も来るが、来ない所もあるので、どちらでも 1 回だけ
+    const lost = (e) => {
+      if (ws !== sock) return;
+      clearInterval(pingTimer); clearTimeout(helloTimer);
+      ws = null; ready = false;
+      try { sock.close(); } catch { /* もう閉じている */ }
       if (closed) return;
-      // 4000：同じ番号でほかの所からつなぎ直した（同じ iPad の古いつながり）。つなぎ直さない
-      if (e.code === 4000) { setState(LINK.retry, { gone: true }); return; }
-      retry(e.code === 1006 ? '' : String(e.reason || e.code));
+      if (e.type === 'close' && proto.gone?.(e)) { setState(LINK.retry, { gone: true }); return; }
+      retry(e.type !== 'close' || e.code === 1006 ? '' : String(e.reason || e.code));
     };
-    ws.onerror = () => {};   // 閉じる時に onclose が来る
+    sock.onclose = lost;
+    sock.onerror = lost;
   }
   function retry(why) {
     clearTimeout(retryTimer);
@@ -118,22 +151,22 @@ function relayTransport(room, base) {
     retryTimer = setTimeout(connect, BACKOFF[Math.min(tries++, BACKOFF.length - 1)]);
   }
   // iPad が裏から戻った・電波が戻った：待たずにつなぎ直す
-  const wake = () => { if (!closed && !ws && document.visibilityState !== 'hidden') { clearTimeout(retryTimer); tries = 0; connect(); } };
+  const wake = () => { if (!closed && !ws && document.visibilityState !== 'hidden') { clearTimeout(retryTimer); connect(); } };
   document.addEventListener('visibilitychange', wake);
   window.addEventListener('online', wake);
   connect();
 
   return {
     id,
-    kind: 'relay',
+    kind,
     stats,
     get state() { return state; },
     /** 送る（to：その相手だけ。無ければ部屋の全員） */
     send(msg, to = null) {
       const s = JSON.stringify({ ...msg, from: id, to });
-      const frame = `${to || ''}\n${s}`;
+      const frame = proto.frame(s, to);
       const fresh = FRESH.has(msg.type);
-      if (ws?.readyState === 1) {
+      if (ready && ws?.readyState === 1) {
         if (fresh && ws.bufferedAmount > BUSY_BYTES) { stats.dropped++; return; }
         stats.sent++; stats.sentBytes += s.length;
         ws.send(frame);
@@ -149,9 +182,9 @@ function relayTransport(room, base) {
     close() {
       if (closed) return;
       // 溜めていた「やめた」などを送ってから閉じる
-      if (ws?.readyState === 1) while (queue.length) ws.send(queue.shift());
+      if (ready && ws?.readyState === 1) { while (queue.length) ws.send(queue.shift()); proto.bye(ws); }
       closed = true;
-      clearTimeout(retryTimer); clearInterval(pingTimer);
+      clearTimeout(retryTimer); clearInterval(pingTimer); clearTimeout(helloTimer);
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('online', wake);
       handlers.clear(); watchers.clear();
@@ -159,4 +192,125 @@ function relayTransport(room, base) {
       ws = null;
     },
   };
+}
+
+/** Cloudflare の中継（server/relay/）。送る形は「宛先\n中身」、届く形は「送り主\n中身」（中継が送り主を付ける） */
+function relayTransport(room, base) {
+  const id = newId();
+  const stats = { kind: 'relay', sent: 0, sentBytes: 0, got: 0, gotBytes: 0, dropped: 0, reconnects: 0 };   // dropped：間引いた数・reconnects：つなぎ直した回数
+  const href = `${base.replace(/^http/, 'ws').replace(/\/+$/, '')}/room/${encodeURIComponent(room)}?peer=${id}`;
+  return socketTransport('relay', id, {
+    url: () => href,
+    protocols: undefined,
+    hello: (ws, ctl) => ctl.ready(),   // 中継は、つながった時からすぐ配る
+    data(ws, s, ctl) {
+      if (typeof s !== 'string' || s === 'pong') return;
+      const nl = s.indexOf('\n');
+      if (nl <= 0) return;
+      ctl.deliver(s.slice(nl + 1), s.slice(0, nl));
+    },
+    frame: (s, to) => `${to || ''}\n${s}`,
+    ping: (ws) => ws.send('ping'),   // 中継は Durable Object を起こさずに pong を返す
+    bye: () => {},
+    // 4000：同じ番号でほかの所からつなぎ直した（同じ iPad の古いつながり）。つなぎ直さない
+    gone: (e) => e.code === 4000,
+  }, stats);
+}
+
+// ---- 公開の中継（MQTT 3.1.1。WebSocket の上で、送る物は QoS 0＝届かなくても送り直さない） ----
+// 部屋の話題（topic）：jirin-senki/v1/<合言葉の印>/all（部屋の全員）と …/to/<番号>（その人だけ）。合言葉はそのまま書かず、印（16 桁の数）にする
+const TOPIC_ROOT = 'jirin-senki/v1';
+const KEEP_ALIVE = 60;   // 秒。中継は、この 1.5 倍のあいだ何も来なければ切る（合図は 20 秒ごとに送る）
+const utf8 = new TextEncoder(), unutf8 = new TextDecoder();
+
+/** 合言葉の印（FNV-1a を 2 本。秘密にする物ではなく、話題に使えない文字を避けるため） */
+export function roomKey(room) {
+  let a = 0x811c9dc5, b = 0x050c5d1f;
+  for (const c of utf8.encode(String(room))) {
+    a = Math.imul(a ^ c, 0x01000193) >>> 0;
+    b = Math.imul(b ^ c, 0x01000193) >>> 0;
+    b = (b ^ (b >>> 13)) >>> 0;
+  }
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0');
+}
+
+/** MQTT の包み：頭の 1 字・残りの長さ・中身 */
+function mqttPacket(head, ...parts) {
+  let n = 0;
+  for (const p of parts) n += p.length;
+  const len = [];
+  let r = n;
+  do { let d = r % 128; r = Math.floor(r / 128); if (r > 0) d |= 128; len.push(d); } while (r > 0);
+  const out = new Uint8Array(1 + len.length + n);
+  out[0] = head; out.set(len, 1);
+  let at = 1 + len.length;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+}
+/** MQTT の文字（長さ 2 字＋UTF-8） */
+function mqttStr(s) {
+  const b = utf8.encode(s);
+  const out = new Uint8Array(2 + b.length);
+  out[0] = b.length >> 8; out[1] = b.length & 255; out.set(b, 2);
+  return out;
+}
+const PINGREQ = new Uint8Array([0xc0, 0]), DISCONNECT = new Uint8Array([0xe0, 0]);
+
+function mqttTransport(room, brokers) {
+  const id = newId();
+  const stats = { kind: 'mqtt', sent: 0, sentBytes: 0, got: 0, gotBytes: 0, dropped: 0, reconnects: 0, at: '' };   // at：今つないでいる中継
+  const base = `${TOPIC_ROOT}/${roomKey(room)}`;
+  const all = `${base}/all`, mine = `${base}/to/${id}`;
+  const clientId = `jirin-${id}`;   // 同じ番号でつなぎ直すと、中継は古いつながりを切る
+  let buf = null;   // 届いた途中の包み（WebSocket の 1 回に包みが割れて・重なって届くことがある）
+
+  function handle(type, flags, body, ws, ctl) {
+    if (type === 2) {   // CONNACK：つないでよい → 部屋の話題を聞く
+      if (body[1] !== 0) { ctl.fail(`connack ${body[1]}`); return; }
+      const sub = mqttPacket(0x82, new Uint8Array([0, 1]), mqttStr(all), new Uint8Array([0]), mqttStr(mine), new Uint8Array([0]));
+      ws.send(sub);
+    } else if (type === 9) {   // SUBACK：聞き始めた → 送ってよい
+      if (body[2] === 0x80 || body[3] === 0x80) { ctl.fail('suback'); return; }
+      ctl.ready();
+    } else if (type === 3) {   // PUBLISH：届いた
+      const tl = (body[0] << 8) | body[1];
+      let at = 2 + tl;
+      if ((flags >> 1) & 3) at += 2;   // QoS 1・2 なら番号が付く（聞くのは QoS 0 なので、ふつうは無い）
+      ctl.deliver(unutf8.decode(body.subarray(at)));
+    }
+    // PINGRESP（13）など：届いたことだけで十分（socketTransport が「何か届いた」と数える）
+  }
+
+  return socketTransport('mqtt', id, {
+    // 2 回続けて失敗したら次の中継へ（みんな同じ順に回るので、主が止まっていれば次で会える）
+    url: (n) => brokers[Math.floor(n / 2) % brokers.length],
+    protocols: ['mqtt'],
+    hello(ws) {
+      buf = null;
+      const head = new Uint8Array([4, 0x02, KEEP_ALIVE >> 8, KEEP_ALIVE & 255]);   // 版 4（3.1.1）・前の続きは要らない
+      ws.send(mqttPacket(0x10, mqttStr('MQTT'), head, mqttStr(clientId)));
+    },
+    data(ws, d, ctl) {
+      if (!(d instanceof ArrayBuffer)) return;
+      let b = new Uint8Array(d);
+      if (buf?.length) { const j = new Uint8Array(buf.length + b.length); j.set(buf); j.set(b, buf.length); b = j; }
+      let p = 0;
+      for (;;) {
+        if (b.length - p < 2) break;
+        let len = 0, mul = 1, i = p + 1, c;
+        do {
+          if (i >= b.length) { c = -1; break; }
+          c = b[i++]; len += (c & 127) * mul; mul *= 128;
+          if (i - p > 5) { ctl.fail('bad length'); return; }
+        } while (c & 128);
+        if (c === -1 || b.length < i + len) break;
+        handle(b[p] >> 4, b[p] & 15, b.subarray(i, i + len), ws, ctl);
+        p = i + len;
+      }
+      buf = p < b.length ? b.slice(p) : null;
+    },
+    frame: (s, to) => mqttPacket(0x30, mqttStr(to ? `${base}/to/${to}` : all), utf8.encode(s)),
+    ping: (ws) => ws.send(PINGREQ),
+    bye: (ws) => ws.send(DISCONNECT),
+  }, stats);
 }
