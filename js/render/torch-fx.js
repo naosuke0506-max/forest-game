@@ -17,6 +17,7 @@ const FADE = 3;           // 倒れてから火が消えるまで（秒）
 const DEG = Math.PI / 180;
 // 炎の色（芯・炎・にじみ）
 const CORE = [1.0, 0.86, 0.55], BODY = [1.0, 0.46, 0.1], HALO = [0.6, 0.16, 0.03];
+const PUFF_GAIN = 0.3;    // 吹く炎の粒 1 枚の明るさ（叩きつけの炎の輪は重ならないので 0.75）
 
 /**
  * @param {pc.AppBase} app
@@ -43,13 +44,13 @@ export function createTorchFx(app, { combat, bodies, viewOf, camera, fx = null }
   lightE.enabled = false;
   app.root.addChild(lightE);
 
-  const puffs = Array.from({ length: PUFFS }, () => ({ life: 0, max: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s0: 0.1, s1: 0.5, seed: 0 }));
+  const puffs = Array.from({ length: PUFFS }, () => ({ life: 0, max: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s0: 0.1, s1: 0.5, seed: 0, gain: 1 }));
   let cursor = 0;
-  function puff(x, y, z, vx, vy, vz, life, s0, s1) {
+  function puff(x, y, z, vx, vy, vz, life, s0, s1, gain = PUFF_GAIN) {
     let p = null;
     for (let k = 0; k < PUFFS; k++) { const c = puffs[(cursor + k) % PUFFS]; if (c.life <= 0) { p = c; cursor = (cursor + k + 1) % PUFFS; break; } }
     if (!p) { p = puffs[cursor]; cursor = (cursor + 1) % PUFFS; }
-    Object.assign(p, { x, y, z, vx, vy, vz, life, max: life, s0, s1, seed: Math.random() * 6.28 });
+    Object.assign(p, { x, y, z, vx, vy, vz, life, max: life, s0, s1, seed: Math.random() * 6.28, gain });
   }
 
   const tipLocal = new pc.Vec3(), tipW = new pc.Vec3(), cam = new pc.Vec3(), right = new pc.Vec3(), up = new pc.Vec3();
@@ -86,7 +87,7 @@ export function createTorchFx(app, { combat, bodies, viewOf, camera, fx = null }
     // 炎の輪：地面を外へ広がる
     for (let i = 0; i < 28; i++) {
       const a = (i / 28) * 6.28 + Math.random() * 0.2, s = r * (1.6 + Math.random() * 0.8);
-      puff(x + Math.cos(a) * 0.3, y + 0.2, z + Math.sin(a) * 0.3, Math.cos(a) * s, 0.6 + Math.random() * 0.8, Math.sin(a) * s, 0.45 + Math.random() * 0.25, 0.15, 0.6);
+      puff(x + Math.cos(a) * 0.3, y + 0.2, z + Math.sin(a) * 0.3, Math.cos(a) * s, 0.6 + Math.random() * 0.8, Math.sin(a) * s, 0.45 + Math.random() * 0.25, 0.15, 0.6, 0.75);
     }
   });
 
@@ -153,8 +154,10 @@ export function createTorchFx(app, { combat, bodies, viewOf, camera, fx = null }
         p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
         const u = 1 - Math.max(0, p.life / p.max);   // 0 → 1
         const s = p.s0 + (p.s1 - p.s0) * Math.sqrt(u);
-        const a = Math.min(1, u * 8) * (1 - u) * (0.75 + 0.25 * Math.sin(time * 31 + p.seed));
-        const r = 1.0 * (1 - u * 0.45), g = 0.78 - u * 0.62, b = 0.38 - u * 0.36;
+        // 粒は何十枚も重なる（後ろから見ると吹く向きに重なる）ので、1 枚は暗くして、重なった所だけ黄色く明るくなるようにする
+        // （2026-12-14：1 枚 1 倍だと、昼でも白い光の玉になった）
+        const a = Math.min(1, u * 8) * (1 - u) * (0.75 + 0.25 * Math.sin(time * 31 + p.seed)) * p.gain;
+        const r = 1.0 * (1 - u * 0.4), g = 0.55 - u * 0.47, b = 0.16 - u * 0.15;
         billboard(q, base + i, p.x, p.y, p.z, s, s, right, up, r * a, Math.max(0.05, g) * a, Math.max(0.01, b) * a, 1);
         alive++;
       }
