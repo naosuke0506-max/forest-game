@@ -17,6 +17,7 @@ const MODEL_FILES = {
   // クリーチャーの道具（2026-12-04。利用者が Tripo で作った模型。data.js の CREATURES の look.tools）：耕屍の鍬・誦屍の本
   hoe: 'hoe', book: 'book', hand_axe: 'hand_axe',
   chainsaw: 'chainsaw',   // 處刑人のチェーンソー（2026-12-11。利用者が Tripo で作った模型）
+  pitchfork: 'pitchfork',   // 黑叉の四又鋤（2026-12-14。利用者が Tripo で作った模型）
 };
 // 天穹の弓の先（弦を掛ける所。tools/process_weapons.mjs が assets/weapons/weapons.json の tips に書いた物。弓の模型の座標）
 const BOW_TIPS = { longbow: [[-0.004, 0.161, -0.65], [-0.003, 0.161, 0.65]] };
