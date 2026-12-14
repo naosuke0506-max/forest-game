@@ -1347,6 +1347,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     curseFx,
     /** 狂信の目と闇の気（確かめ用。render/zeal-fx.js） */
     zealFx,
+    torchFx,
     vineFx,
     /** 木の物を壊す（確かめ用。game/wood.js・render/wood-fx.js） */
     wood,

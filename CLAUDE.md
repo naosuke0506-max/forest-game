@@ -324,7 +324,11 @@
     動きは `tools/characters/fork_moves.py`（体を運ぶのはゲーム＝`steps`・`lunge`。致命だけ技の動きの中で腰を進め、終わりに `crit.end` の分だけゲームの体を動かす）。
     **群れ**は `CREATURES` の `pack`（数・歩き回る広さ・攻める番の数・囲む半径・背中を突く角度）。出すのは `creatures.js`（全員そろって出す・`c.pack`＝群れの番号・`c.packRank`＝0 が先頭）、
     考えは `creature-ai.js` の `packWander`（先頭の後ろに V の字。遅れた者は先頭の足跡をたどる＝`trailStep`）・`packCall`（気づいたら群れで追う）・`referee`（攻める番を配る）・`packTurn`／`packWait`（番が無ければ囲んで待つ）。
-    群れで動く魔物を足すときは `pack` を書けば同じ仕組みに乗る。確かめは作業用の場所の `forktest.mjs`（計算だけ 49 項目）と `forktut.js`（本物のページで教練「黑叉」を最後まで）
+    群れで動く魔物を足すときは `pack` を書けば同じ仕組みに乗る。確かめは作業用の場所の `forktest.mjs`（計算だけ 50 項目）と `forktut.js`（本物のページで教練「黑叉」を最後まで）
+  - **紅炬**（2026-12-14。黑叉の ②。利用者の指示「鉈と松明型」・特殊攻撃「松明を口元に構え、火を吹く」。残りの技・名前は Claude の案。`docs/DESIGN.md` の「紅炬」）：
+    体は黑叉と同じ模型で、待機・歩き・走りを `look.clips` で `kt_*` に差し替える（`character-view.js`。同じ模型を使う別の魔物はこれで足せる）。動きは `tools/characters/torch_moves.py`（左手の松明は `socket_L2`＝`build_creature.py` の `mirror_socket`）。
+    ひとりでは出ず、黑叉の群れに混ざる（`pack.mix`・`packWith`。`creatures.js` の出す所）。火吹・燎原は `combat.js` の `breathStep`（扇・壁で止まる・最初の一回だけひるむ・草に火）、叩きつけは `torchFlare`、松明の打撃は技の `burn`。
+    紅炬が点けた火は仲間の魔物を燃やさない（`updateFires` の `kin`）。見た目は `js/render/torch-fx.js`（松明の位置は `look.torch`）。確かめは作業用の場所の `torchtest.mjs`（計算だけ 39 項目）と `torchtut.js`（本物のページで教練「紅炬」を最後まで）
   - **木の物を壊す**（2026-12-12。利用者の指示：扉・タンス・ベッドは壊せるクリーチャーだけ・木は英雄でも頑張れば。利用者が選んだ：大きい魔物も壊せる）：丈夫さは `data.js` の `WOOD`、
     壊せる技は技の `breaks`（斧屍の叩斬 999・耕屍の強擊と籠屍の体当たり 100）とエンジンのかかったチェーンソー（`saw`。傷 × `WOOD.saw`）。木だけは英雄のふつうの攻撃の傷でも削れる。
     当たり・壊れた時の後始末は `js/game/wood.js`（`strike`・`mark`＝親と子の両方で呼ぶ。何度呼んでも 1 回だけ）、`combat.js` の `woodStrike`・`ejectFrom`（隠れていた人を放り出す）、
