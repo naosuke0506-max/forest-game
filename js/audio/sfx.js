@@ -31,7 +31,8 @@ const CREATURE_VOICE = { farmer: { pitch: 0.74, death: 'v_death_3' }, preacher: 
   hatchet: { pitch: 0.8, death: 'v_death_1' },   // 斧屍（2026-12-05）
   thicket: { pitch: 0.6, death: 'v_death_3' },   // 叢鬼（2026-12-06）：低い、こもった声
   cage: { pitch: 0.55, death: 'v_death_4' },    // 籠屍（2026-12-07）：籠の中の亡者たちの、とても低いうめき
-  headsman: { pitch: 0.6, death: 'v_death_4' } };   // 處刑人（2026-12-11）：頭巾の中の、低い声
+  headsman: { pitch: 0.6, death: 'v_death_4' },   // 處刑人（2026-12-11）：頭巾の中の、低い声
+  forkman: { pitch: 0.86, death: 'v_death_3' } };   // 黑叉（2026-12-14）：覆面の中の、くぐもった声
 const voiceOf = (f) => (f?.creature ? CREATURE_VOICE[f.creature] : VOICE[f?.char]) || VOICE.shield;
 
 // 武器の種類：斬る（剣・ダガー）・突く（槍・矢）・打つ（メイス）
@@ -324,7 +325,7 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
         }
         return;
       }
-      const how = kind === 'arrow' ? 'pierce' : attacker?.creature ? (attacker.creature === 'farmer' || attacker.creature === 'hatchet' ? 'slash' : 'blunt') : KIND[attacker?.weapon] || 'slash';   // 鍬と手斧は刃・本と重りは打つ
+      const how = kind === 'arrow' ? 'pierce' : attacker?.creature ? (attacker.creature === 'farmer' || attacker.creature === 'hatchet' ? 'slash' : attacker.creature === 'forkman' ? 'pierce' : 'blunt') : KIND[attacker?.weapon] || 'slash';   // 鍬と手斧は刃・叉は刺す（黑叉）・本と重りは打つ
       if (guarded) {   // 盾で受けた
         playSample(d, 'hit_shield', { rate: jitter(0.06) * (how === 'blunt' ? 0.85 : 1), gain: how === 'blunt' ? 1 : 0.85 });
         return;

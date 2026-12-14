@@ -382,6 +382,30 @@ export const LESSONS = {
       { text: '無防備な間に、正面から攻擊ボタン（「致命」に変わる）で、頭上へ振りかぶって叩き込む', done: (S) => S.fatals >= 1 },
     ],
   },
+  forkman: {
+    // 黑叉（2026-12-14。利用者の指示「5体ほどで徘徊する洗練された農家たち」と叉の型の技。残りの技は Claude の案）。
+    //   教練では氣力が 5 倍の速さで溜まり、右の楯の案山子は疲れている（スタミナが少なく、すぐ崩れる）
+    name: '黑叉', creature: 'forkman', desc: '黑叉を操作する。三段の連擊・三歩踏み込む強擊と二段目・柄で押し出す押出・走り込む突貫・致命攻撃を覚える（黑叉は走れる）',
+    bots: [{ char: 'sword', role: 'dummy' }, { char: 'blunt', role: 'dummy' }, { char: 'polearm', role: 'dummy' }, { char: 'shield', role: 'guard' }],
+    setup({ me, bots }) {
+      me.energyFast = 0.2;
+      place(bots[0], me, 2.4, 0);      // すぐ前（連擊）
+      place(bots[1], me, 4.4, -35);    // 左の先（強擊：三歩踏み込んで叩きつける）
+      place(bots[2], me, 6.4, 40);     // 右の遠く（突貫）
+      place(bots[3], me, 2.0, 100);    // 右（疲れた楯の案山子。押出・崩す）
+      bots[3].stats.maxStamina = bots[3].stamina = 30;
+    },
+    steps: [
+      { text: '移動スティック（PC は W A S D）で 3 m 歩く（黑叉は走れる）', done: (S) => S.moved >= 3 },
+      { text: '前の案山子に、攻擊ボタンを続けて 3 回押す（PC は J）。一歩踏み込んですくい突き → 胸への突き → 右から左へ薙ぎ払う（三撃目は吹き飛ばす）', done: (S) => S.forkCombos >= 1 },
+      { text: '左の先の案山子を向いて、攻擊ボタンを長押し（PC は J を長押し）。叉を振りかぶって溜めながら三歩進み、地面へ叩きつける', done: (S) => S.slammed >= 1 },
+      { text: 'もう一度強擊を出し、叩きつけた後に攻擊ボタンをもう一度押す。叉を引き抜きざまにすくい上げて跳ね飛ばす', done: (S) => S.forkHeaves >= 1 },
+      { text: '右の楯を構えた案山子のそばで押出ボタン（PC は B。氣力 1 つ）。柄の中ほどで押し出す（楯の上からも押す）', done: (S) => S.shoves >= 1 },
+      { text: '氣力が 2 つ満ちたら、右の遠くの案山子を向いて突貫ボタン（PC は G）。叉を腰で構えて走り込み、突き上げる', done: (S) => S.charges >= 1 },
+      { text: '右の楯を構えた案山子に攻擊ボタンで攻め続け、楯を崩す（この案山子は疲れていて、すぐ崩れる）', done: (S) => S.guardBreaks >= 1 },
+      { text: '無防備な間に、正面から攻擊ボタン（「致命」に変わる）で、胸へ突き立てて押し倒し、突き下ろす', done: (S) => S.fatals >= 1 },
+    ],
+  },
   headsman: {
     // 處刑人（2026-12-11。利用者の指示「チェーンソー男も実装してください」。技は Claude の案）。チェーンソーは当てている間ずっと削る。
     //   2026-12-12（利用者の指示）：點火（エンジンをかける）・蹴擊（尻もち）・轟回（振り回しながら突進）に替えた。咆哮・突進は無くした。
@@ -408,7 +432,7 @@ export const LESSONS = {
   },
 };
 /** 大廳に並べる順（creature の教練は、大廳で「魔物」を選んだ時だけ出る） */
-export const LESSON_ORDER = ['basic', 'fatal', 'backstab', 'search', 'searchBed', 'ambush', 'cover', 'ult', 'control', 'shield', 'miracle', 'miracleStrike', 'farmer', 'preacher', 'thrall', 'thicket', 'cage', 'hatchet', 'headsman'];
+export const LESSON_ORDER = ['basic', 'fatal', 'backstab', 'search', 'searchBed', 'ambush', 'cover', 'ult', 'control', 'shield', 'miracle', 'miracleStrike', 'farmer', 'preacher', 'thrall', 'thicket', 'cage', 'hatchet', 'headsman', 'forkman'];
 
 /** 相手を、自分の向きから右へ ang 度の向きに d m、さらに右へ side m ずらして置き、こちらを向かせる */
 function place(f, me, d, ang = 0, side = 0) {
@@ -496,7 +520,8 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
     burrows: 0, crawled: 0, emerges: 0, vines: 0, lashes: 0, hugs: 0,   // 叢鬼の教練：潜った・地中で這った m・飛び出した・ツルの二撃目・強擊・抱擁が当たった
     stomps: 0, tackles: 0, rolls: 0, crushes: 0, leapHits: 0,   // 籠屍の教練：踏みつけ・体当たり（倒れる籠）・轢いた・押し潰した・跳躍の着地が当たった
     axeCombos: 0, axeHits: 0, axePicks: 0, cleaves: 0,   // 斧屍の教練：二撃目が当たった・投げた手斧が当たった・拾った・叩斬が当たった
-    sawCombos: 0, kicks: 0, ignites: 0, spins: 0 };      // 處刑人の教練：二撃目・蹴擊（尻もち）・點火・轟回
+    sawCombos: 0, kicks: 0, ignites: 0, spins: 0,        // 處刑人の教練：二撃目・蹴擊（尻もち）・點火・轟回
+    forkCombos: 0, forkHeaves: 0, shoves: 0, charges: 0 };   // 黑叉の教練：三撃目・強擊の二段目・押出・突貫が当たった
   const ultHit = new Set();
   let lastX = me.x, lastZ = me.z, lastYaw = me.yaw;
   combat.on('hit', ({ attacker, target, amount, guarded, kind }) => {
@@ -553,6 +578,14 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
     const k = me.action.key;
     if (k === 'c2' && (me.engine > 0)) S.sawCombos++;   // 二撃目はエンジンをかけて削った時だけ
     else if (k === 'spin') S.spins++;
+  });
+  combat.on('hit', ({ attacker, target }) => {   // 黑叉（2026-12-14）：当たった技で数える
+    if (attacker !== me || target === me || me.creature !== 'forkman' || me.action?.kind !== 'claw') return;
+    const k = me.action.key;
+    if (k === 'c3') S.forkCombos++;
+    else if (k === 'heavy2') S.forkHeaves++;
+    else if (k === 'push') S.shoves++;
+    else if (k === 'charge') S.charges++;
   });
   combat.on('engineOn', ({ fighter }) => { if (fighter === me) S.ignites++; });   // 處刑人の點火（2026-12-12）
   combat.on('sitDown', ({ by }) => { if (by === me) S.kicks++; });               // 蹴擊で尻もちをつかせた

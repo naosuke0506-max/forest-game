@@ -349,7 +349,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     hug: ['#5f9a3a', '#2f5a1a', '#0e1e06', '#a8e070'], burrow: ['#7a6a48', '#3e3220', '#140f08', '#b8d08a'],
     crush: ['#8a6a4a', '#4a3420', '#1a0f06', '#e0b080'], leap: ['#a0582a', '#5a2a10', '#200a02', '#ff9a50'],   // 籠屍（2026-12-07）：押潰＝錆びた鉄・跳躍＝熱い錆
     cleave: ['#9a3a2a', '#561a10', '#1e0604', '#ff7a5a'],    // 斧屍（2026-12-11）：叩斬（2026-12-12 に跳斬から替えた）＝血の色の錆
-    spin: ['#b08a2a', '#6a4a10', '#241604', '#ffd060'], engine: ['#c06a2a', '#6a3410', '#221004', '#ffb070'] };   // 處刑人（2026-12-11）：轟回＝黄色い機械・點火＝燃える燃料（2026-12-12）
+    spin: ['#b08a2a', '#6a4a10', '#241604', '#ffd060'], engine: ['#c06a2a', '#6a3410', '#221004', '#ffb070'],   // 處刑人（2026-12-11）：轟回＝黄色い機械・點火＝燃える燃料（2026-12-12）
+    charge: ['#a8823a', '#5e4418', '#1e1406', '#f4cc78'], push: ['#6e7c58', '#3a4428', '#12160c', '#cadca0'] };   // 黑叉（2026-12-14）：突貫＝麦わらの金・押出＝畑の緑
   const paintBeast = (btn, key) => {
     const c = BEAST_COLORS[key] || BEAST_COLORS.hook;
     btn.classList.add('beast');
