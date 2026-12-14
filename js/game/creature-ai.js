@@ -69,11 +69,24 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
   //   先頭（群れの中で packRank がいちばん小さい、生きている者）が歩き回り、ほかは先頭の後ろに V の字に並んで付いて歩く。
   //   1 体が英雄を見つける・斬られると、call m の内の仲間も同じ相手を追う（packCall）。攻めるのは相手 1 人につき attackers 体まで（攻める番。referee）。
   //   番を待つ者は相手のまわり ring m に散って囲み、相手の方を向いて待つ（packWait）。背を向けた相手には、背中側の者が番を待たずに割り込む（flank）
-  /** 群れの覚え：turns＝攻める番の終わる時刻（体 → 秒）・rest＝攻め終えた者が、また番をもらえる時刻・slots＝待つ者の囲む向き（度） */
+  /**
+   * 群れの覚え：turns＝攻める番の終わる時刻（体 → 秒）・rest＝攻め終えた者が、また番をもらえる時刻・slots＝待つ者の囲む向き（度）・
+   * trail＝先頭の足跡（歩き回る先頭が 1.5 m 進むごとに 1 つ。新しい 40 個まで。遅れた仲間がたどる＝trailStep）
+   */
   function packState(c) {
     let P = packs.get(c.pack);
-    if (!P) packs.set(c.pack, P = { turns: new Map(), rest: new Map(), slots: new Map(), seen: now });
+    if (!P) packs.set(c.pack, P = { turns: new Map(), rest: new Map(), slots: new Map(), trail: [], seen: now });
     return P;
+  }
+  /**
+   * 遅れた仲間の行き先：先頭の足跡のうち、自分にいちばん近い足跡（離れていればそこへ・そばならその 1 つ先）。
+   * 先頭が通れた道なので、家や柵の向こうで詰まった者も回り込める。いちばん新しい足跡のそばなら null（隊列の所へまっすぐ）
+   */
+  function trailStep(c, trail) {
+    let bi = -1, bd = Infinity;
+    for (let i = 0; i < trail.length; i++) { const d = Math.hypot(trail[i].x - c.x, trail[i].z - c.z); if (d < bd) { bd = d; bi = i; } }
+    if (bi < 0 || (bi === trail.length - 1 && bd < 3)) return null;
+    return bd > 3 ? trail[bi] : trail[bi + 1];
   }
   /** 生きている群れの仲間（自分も入れる。順 packRank の小さい順） */
   const matesOf = (c) => match.creatures.filter((x) => x.alive && x.pack === c.pack).sort((a, b) => a.packRank - b.packRank);
@@ -176,6 +189,8 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       return { x: lead.x + Math.sin(a) * back + Math.cos(a) * right, z: lead.z + Math.cos(a) * back - Math.sin(a) * right };
     };
     if (c === lead) {
+      const P = packState(c), tail = P.trail[P.trail.length - 1];   // 足跡を残す
+      if (!tail || Math.hypot(tail.x - c.x, tail.z - c.z) > 1.5) { P.trail.push({ x: c.x, z: c.z }); if (P.trail.length > 40) P.trail.shift(); }
       const lag = mates.some((x, i) => { const g = slotOf(x, i); return g && Math.hypot(g.x - x.x, g.z - x.z) > 5; });
       if (m.pause > 0) { m.pause -= dt; return 0; }
       if (!m.goal) {
@@ -196,7 +211,8 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
     const g = slotOf(c, mates.indexOf(c));
     const dg = Math.hypot(g.x - c.x, g.z - c.z);
     if (dg < 0.6) { m.input.yaw = lead.yaw; return 0; }   // 着いた：先頭と同じ向きで
-    steer(c, m, g.x, g.z);
+    const way = dg > 6 ? trailStep(c, packState(c).trail) : null;   // ずっと遅れた（家などの向こうで詰まった）：先頭の足跡をたどる
+    steer(c, m, way ? way.x : g.x, way ? way.z : g.z);
     return dg > 8 ? T.run : Math.min(1, Math.max(0.45, dg / 3));   // 遅れるほど速く（ずっと遅れたら走る）
   }
 
