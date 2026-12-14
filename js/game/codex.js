@@ -633,6 +633,10 @@ export const SCENES_READY = new Set([
 /**
  * 立ち姿の繪（2026-12-13。利用者の指示「そのキャラの 1 番かっこいいポーズで」。指示文は docs/codex-portraits.md）。
  * 利用者が ChatGPT で作った繪を assets/codex/portraits/<名前>.jpg に置いたら、ここに名前を足す。
- * 入っていない人物は、前からの模型の切り抜き（assets/codex/<名前>.jpg）のまま出る
+ * 入っていない人物は、前からの模型の切り抜き（assets/codex/<名前>.jpg）のまま出る。
+ * 2026-12-14：13 枚とも届いた（黒地・金の縁・1024×1024）
  */
-export const PORTRAITS_READY = new Set([]);
+export const PORTRAITS_READY = new Set([
+  'shield', 'sword', 'polearm', 'blunt', 'archer', 'cleric',
+  'farmer', 'preacher', 'hatchet', 'thrall', 'thicket', 'cage', 'headsman',
+]);

@@ -11,3 +11,13 @@
 | shield・sword・polearm・blunt・archer・cleric | 英雄 6 人の体・マント・専用の武器（`assets/characters/`・`assets/capes/`・`assets/weapons/`） | 利用者が Tripo AI で作った模型（`assets/characters/CREDITS.md`・`assets/weapons/CREDITS.md`） |
 | farmer・preacher・thrall・hatchet・thicket・headsman | クリーチャーの体と道具（`assets/creatures/`・`assets/weapons/`） | 利用者が作った模型（`assets/creatures/CREDITS.md`） |
 | cage | 籠屍（`assets/creatures/cage.glb`） | `assets/creatures/CREDITS.md` |
+
+## 立ち姿の繪（`portraits/`。2026-12-14）
+
+1 人ずつの最初の頁の挿絵（`js/game/codex.js` の `PORTRAITS_READY` に入っている人物は、上の切り抜きの代わりにこちらを出す。切り抜きは消さずに残している）。
+
+| 絵 | 出典 |
+|---|---|
+| shield・sword・polearm・blunt・archer・cleric・farmer・preacher・hatchet・thrall・thicket・cage・headsman（13 枚） | 利用者が ChatGPT で作った繪（2026-12-14。指示文は `docs/codex-portraits.md`。添付に上の切り抜きを使った） |
+
+- 届いた繪は 1254×1254 の PNG。黒に近い所（0〜3）を真っ黒にそろえ、1024×1024・JPEG 品質 82 に縮めた（13 枚で 2.4 MB）
