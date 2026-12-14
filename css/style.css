@@ -1436,6 +1436,10 @@ section + section { margin-top: .4cqh; }
 .cx-plate { flex: 1; min-height: 0; width: 100%; margin: 0; display: flex; align-items: center; justify-content: center; padding: 1.4cqh; box-sizing: border-box; border: var(--frame, .3cqh double var(--rule)); }
 .cx-plate img { max-width: 100%; max-height: 100%; object-fit: contain; filter: var(--plate-filter, sepia(.3) contrast(1.06)); }
 .cx-plate.none img { display: none; }
+/* 立ち姿の繪（PORTRAITS_READY。2026-12-14。利用者の指示「背景は統一して真っ黒・キャラやエフェクトの周りは黄金色」）：
+   枠いっぱいの黒い板にして、繪を色のまま載せる（卷の色の掛け方 --plate-filter を掛けると金の縁が灰色になる。名場面の繪と同じ枠） */
+.cx-plate.painted { padding: 0; background: #000; border: var(--scene-frame, .45cqh solid rgba(40,26,14,.85)); box-shadow: 0 .5cqh 1.2cqh rgba(0,0,0,.3); }
+.cx-plate.painted img { width: 100%; height: 100%; object-fit: contain; filter: none; }
 .pl-name { margin: 1.5cqh 0 0; font-size: 5cqh; letter-spacing: .3em; font-weight: 700; color: var(--name, var(--ink)); }
 .pl-name rt { font-size: 1.5cqh; letter-spacing: .2em; font-weight: 400; }
 .pl-epi { margin: .3cqh 0 0; font-size: 2.3cqh; letter-spacing: .15em; color: var(--accent); }

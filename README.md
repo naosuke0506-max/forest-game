@@ -393,7 +393,7 @@ server/relay/            マルチの中継（Cloudflare Workers と Durable Obj
 server/relay/src/index.js  中継の中身（つないでよいページ・1 部屋 8 つまで・1 秒に 120 まで・ping は起こさずに pong）
 server/relay/test.mjs    中継の試験（手元の中継に 3 つつないで、全員へ・1 人へ・断る・つなぎ直し・満員・送りすぎ の 15 項目）
 docs/codex-scenes.md     圖鑑の名場面の繪を ChatGPT で作るときの指示文（英雄 1 人 3 枚の 18 枚・魔物 7 枚。25 枚とも貼った）
-docs/codex-portraits.md  圖鑑の立ち姿の繪（いちばんかっこいい姿）を ChatGPT で作るときの指示文（英雄 6 人・魔物 7 体）
+docs/codex-portraits.md  圖鑑の立ち姿の繪を ChatGPT で作るときの指示文（英雄 6 人・魔物 7 体。背景は真っ黒・輪郭は黄金色。2026-12-14）
 tools/fetch_polyhaven_hall.py, tools/process_hall_props.mjs  大廳の質感と小物を取り込んで軽くする道具（開発用）
 tools/fetch_polyhaven_models.py  Poly Haven の模型を取り込む道具（開発用）
 tools/fetch_polyhaven_modern.py 現代の村の質感（アスファルト・コンクリート）と小物の模型を取り込む道具（開発用）
