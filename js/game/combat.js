@@ -510,7 +510,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     // 火に触れている人：重なった火に触れていても、1 つ分だけ燃える
     for (const t of fighters) {
       if (!t.alive || t.hidden || t.blaze) continue;
-      const fi = fires.find((q) => q.owner !== t && Math.hypot(t.x - q.x, t.z - q.z) <= q.r + hitRadius(t) && Math.abs(yOf(t) - q.y) <= 2.5);
+      // 紅炬（2026-12-14）が点けた火は、仲間のクリーチャーを燃やさない（kin）
+      const fi = fires.find((q) => q.owner !== t && !kin(q.owner, t) && Math.hypot(t.x - q.x, t.z - q.z) <= q.r + hitRadius(t) && Math.abs(yOf(t) - q.y) <= 2.5);
       if (!fi) continue;
       burnHurt(t, EF.ground.dps * dt, fi.owner);
       if (!t.alive) continue;
@@ -1043,6 +1044,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   function clawEffects(f, t, M, r) {
     if (!r || r.broke) return;
     if (M.bleed && r.amount > 0 && t.alive) afflict(t, 'bleed', M.bleed * (r.guarded ? 0.5 : 1), f);
+    // 紅炬の松明（2026-12-14）：当たると少し燃え、火炎が溜まる（楯で受けたら溜まりも半分）
+    if (M.burn && r.amount > 0 && t.alive) { slip(t, f); afflict(t, 'fire', M.burn * (r.guarded ? ELEMENTS.guardPass : 1), f); }
     if (!t.alive || r.guarded || r.steady || t.lying > 0) return;
     if (M.ride) rideOn(f, t);   // 鎖童の騎頸：肩に乗る
     else if (M.hug) hugOn(f, t);   // 叢鬼の抱擁：抱きしめて刺す
@@ -1743,7 +1746,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       // impact：ひるませる強さ（耕屍の強攻撃はヘビーアーマーでもひるむ）・grab：楯では受けられない（耕屍の拘束攻撃）
       damage(t, w.damage, f, { pierce: w.guardPierce, fromX: f.x, fromZ: f.z, power: w.power || 'l', impact: w.impact, grab: !!w.grab, breaks: w.breaks || 0 });
       const res = lastHit;
-      if (f.creature && w.windup !== undefined && (w.bleed || w.chain || w.blow || w.slam || w.grab || w.sit)) clawEffects(f, t, w, res);   // 耕屍の技の効き目（sit：處刑人の蹴擊）
+      if (f.creature && w.windup !== undefined && (w.bleed || w.chain || w.blow || w.slam || w.grab || w.sit || w.burn)) clawEffects(f, t, w, res);   // 耕屍の技の効き目（sit：處刑人の蹴擊・burn：紅炬の松明）
       // 誦屍の本・黑叉の押出（2026-12-14）：push m 押し返す（よろめく。pushStun 秒動けない・pushTime 秒で押されきる。楯の上からも押す）
       if (w.push && t.alive) knock(t, f.x, f.z, w.push, w.pushStun ?? 0.35, w.pushTime ?? 0.5);
       enchantHit(t, f, w.damage, f.x, f.z);   // 纏（属性強化）：武器に纏った属性の傷と溜まり
@@ -1818,6 +1821,87 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       a.ground++;
       if (f.action !== a || !f.alive) return;
     }
+  }
+
+  // ---- 紅炬の火（2026-12-14。利用者の指示「松明を口元に構え、火を吹く」。燎原・叩きつけの火の粉は Claude の案） ----
+  /** f の口から t までの間に、壁・家・木の幹が無いか（炎は物を抜けない。地下では地上の物を見ない） */
+  function fireClear(f, t) {
+    const n = Math.max(1, Math.ceil(Math.hypot(t.x - f.x, t.z - f.z) / 0.6));
+    for (let i = 1; i < n; i++) {
+      const u = i / n, x = f.x + (t.x - f.x) * u, z = f.z + (t.z - f.z) * u;
+      if ((f.y === undefined || f.y > heightAt(x, z) - 2.5) && obstacles.isFree(x, z, 0.05, true) === false) return false;
+    }
+    return !wallBetween(f.x, f.z, t.x, t.z, yOf(t) + 1.1, f);   // 光壁・岩壁も止める
+  }
+  /**
+   * 火吹き・燎原：fire＝[吹き始め, 吹き終わり, 間の秒]。間の秒ごとに、口の前の扇（range m・左右 half 度）を炎が通る。
+   * 燎原は turn＝[始め, 終わり] 度だけ、吹きながら体ごと左から右へ振る（動きの胸の向きと同じ。ゲームの向きは f.yaw − 振った角度）。
+   * 炎に入った相手は、その技の中で初めての一回だけ elementHit（ひるむ・楯で半分）。後は燃える傷だけ（ひるまないので、逃げられる）。
+   * 回避の当たらない時間・無敵の間は燃えない。間の 2 回に 1 回、扇の中の草・木に火が移る
+   */
+  function breathStep(f, a, M) {
+    const [b0, b1, gap] = M.fire;
+    if (a.t < b0) return;
+    const n = Math.floor((Math.min(a.t, b1) - b0) / gap + 1e-6) + 1;   // 今までに吹いた数
+    a.puffs = a.puffs || 0;
+    while (a.puffs < n) {
+      const u = (a.puffs * gap) / Math.max(1e-6, b1 - b0);
+      const turn = M.turn ? M.turn[0] + (M.turn[1] - M.turn[0]) * Math.min(1, u) : 0;
+      breathPuff(f, a, M, f.yaw - turn, a.puffs);
+      a.puffs++;
+      if (f.action !== a || !f.alive) return;
+    }
+  }
+  function breathPuff(f, a, M, yaw, i) {
+    const fy = yOf(f), seen = a.burned || (a.burned = new Set());
+    for (const t of fighters) {
+      if (t === f || !t.alive || t.hidden || kin(f, t)) continue;
+      const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
+      if (d > M.range + hitRadius(t) || Math.abs(yOf(t) - fy) > 2) continue;
+      if (d > 0.5 && angleTo(yaw, dx, dz) > M.half) continue;
+      if (!fireClear(f, t)) continue;
+      if (!seen.has(t)) {   // 初めて炎に入った：ひるむ一撃
+        seen.add(t);
+        elementHit(t, f, 'fire', M.damage, M.burn, { fromX: f.x, fromZ: f.z, kind: 'flame' });
+        continue;
+      }
+      // 続けて炎の中：燃える傷だけ（ひるまない）。回避で抜けている間・無敵の間は燃えない。楯で前から受けると半分
+      const ta = t.action;
+      if (t.invuln > 0 || t.aura?.kind === 'thunder') continue;
+      if (ta?.kind === 'dodge') { const dd = DODGE[t.weight]; if (ta.t >= dd.invuln[0] && ta.t <= dd.invuln[1]) continue; }
+      const k = guardsFront(t, f.x, f.z) ? ELEMENTS.guardPass : 1;
+      burnHurt(t, (M.damage * (f.stats?.attack || 1) * t.armor * k) / t.stats.defense, f);
+      if (!t.alive) continue;
+      t.hitFlash = 0.15;
+      slip(t, f);
+      afflict(t, 'fire', M.burn * k, f);
+    }
+    // 草・木に火が移る（扇の真ん中の線の上、口から 1.5 m 先から先まで）
+    if (flammable && i % 2 === 0) {
+      const r = 1.5 + ((i >> 1) % 3) * ((M.range - 1.5) / 2), rad = yaw * DEG;
+      const spot = flammable(f.x - Math.sin(rad) * r, f.z - Math.cos(rad) * r);
+      if (spot) kindle(spot, fy, f);
+    }
+  }
+  /**
+   * 強擊の二段目（紅炬）：松明を前の地面へ叩きつける。落ちた所（前 fwd m）のまわり r m に火の粉が散って、炎の傷（楯で半分）・
+   * 少し燃える・火炎が溜まる・push m よろめいて下がる。まわりの草・木に火が移る
+   */
+  function torchFlare(f, F) {
+    const rad = f.yaw * DEG, fy = yOf(f);
+    const cx = f.x - Math.sin(rad) * F.fwd, cz = f.z - Math.cos(rad) * F.fwd;
+    for (const t of fighters) {
+      if (t === f || !t.alive || t.hidden || kin(f, t)) continue;
+      if (Math.hypot(t.x - cx, t.z - cz) > F.r + hitRadius(t) || Math.abs(yOf(t) - fy) > 1.6) continue;
+      if (elementHit(t, f, 'fire', F.damage, F.burn, { fromX: cx, fromZ: cz, kind: 'flame', power: 'h' }) && t.alive && F.push) knock(t, cx, cz, F.push, 0.5, 0.45);
+    }
+    if (flammable) {
+      for (let k = 0; k < 6; k++) {
+        const ang = (k / 6) * Math.PI * 2, spot = flammable(cx + Math.cos(ang) * F.r * 0.7, cz + Math.sin(ang) * F.r * 0.7);
+        if (spot) kindle(spot, fy, f);
+      }
+    }
+    emit('torchSlam', { fighter: f, x: cx, y: fy, z: cz, r: F.r });
   }
 
   // ---- 處刑人のエンジン（2026-12-12。利用者の指示「エンジンをかけるボタンを用意してください。エンジンをかけるのにエネルギーを1必要とします。
@@ -2323,12 +2407,15 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
               else if (M.quake) cageQuake(f, M);                    // 籠屍の跳躍：落ちた所のまわり
               else if (M.throw) throwAxe(f);                        // 斧屍の投斧：手斧を投げる（2026-12-11）
               else if (M.ignite) igniteSaw(f);                      // 處刑人の點火：エンジンをかける（2026-12-12）
+              else if (M.flare) torchFlare(f, M.flare);             // 紅炬の強擊の二段目：松明を地面へ叩きつけて火の粉を散らす（2026-12-14）
+              else if (M.fire) emit('torchBreath', { fighter: f, time: M.fire[1] - M.fire[0], wide: !!M.turn });   // 紅炬の火吹き・燎原：吹き続けるのは下の breathStep
               else if (M.grind) {   // 處刑人のチェーンソー：回っていれば下の grindStep が削り続ける。エンジンが切れていれば、弱い一撃だけ（2026-12-12）
                 if (!sawRuns(f, M)) { a.dull = true; meleeHit(f, dullCut(f, M)); }
               }
               else if (M.reach) meleeHit(f, f.axeOut ? fistOf(f, M) : M);   // 籠屍の踏みつけ・轢く・立ち上がりは、下の strikes・roll（reach が無い）。斧屍は手斧を投げた後なら素手
             }
             if (M.grind && !a.dull) grindStep(f, a, M);
+            if (M.fire) breathStep(f, a, M);   // 紅炬の火吹き・燎原（2026-12-14）
             if (M.strikes || M.fall) cageStrikes(f, a, M);   // 籠屍（2026-12-07）：まばらな踏みつけ・倒れる籠
             if (M.roll) cageRoll(f, a, M.roll);
             if (a.hugged) hugStep(f, a);   // 叢鬼の抱擁：抱えて刺す

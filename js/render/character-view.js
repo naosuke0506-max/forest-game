@@ -374,12 +374,17 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
 
   // 動き
   const tracks = new Map(asset.resource.animations.map((a) => [a.resource.name, a.resource]));
+  // 同じ模型を使う別の魔物（紅炬は黑叉の模型。2026-12-14）：look.clips に書いた名前（idle・walk…）を、その魔物の動き（kt_idle…）に差し替える。
+  //   meta は同じ模型の人と共有なので、写しに書く
+  const alias = fighter.creature ? CREATURES[fighter.creature]?.look?.clips : null;
+  const clipMeta = alias ? { ...meta.clips } : meta.clips;
+  if (alias) for (const [k, real] of Object.entries(alias)) if (tracks.has(real)) { tracks.set(k, tracks.get(real)); clipMeta[k] = meta.clips[real]; }
   body.addComponent('anim', { activate: true });
-  for (const [name, c] of Object.entries(meta.clips)) {
+  for (const [name, c] of Object.entries(clipMeta)) {
     const track = tracks.get(name);
     if (track) body.anim.assignAnimation(name, track, undefined, 1, c.loop);
   }
-  const clip = (name) => meta.clips[name];
+  const clip = (name) => clipMeta[name];
   const has = (name) => tracks.has(name);
   // 上半身の層（利用者の指示 2026-11-14：楯を構えた歩き・弓を構えた歩きで、足が止まったまま浮いて動くのを直す）。
   //   背骨（Spine01）から上の骨だけを別の動きで上書きする。下半身（腰・脚）は、下の層の歩き・後ろ歩き・横歩きのまま。
@@ -393,7 +398,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     }
     if (spinePath && body.anim.addLayer) {
       upper = body.anim.addLayer('upper', 0, { [spinePath]: { children: true } }, pc.ANIM_LAYER_OVERWRITE);
-      for (const [name, c] of Object.entries(meta.clips)) {
+      for (const [name, c] of Object.entries(clipMeta)) {
         if (!(name === 'guard' || name === 'draw' || name === 'door' || /(^|_)(idle|walk|run)$/.test(name))) continue;
         const track = tracks.get(name);
         if (track) body.anim.assignAnimation(name, track, 'upper', 1, c.loop);
@@ -959,7 +964,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     },
     /** 動きの情報（長さ・繰り返すか）。この模型が持つ動きの名前の一覧は clipNames */
     clipInfo: (name) => (has(name) ? clip(name) : null),
-    get clipNames() { return Object.keys(meta.clips).filter(has); },
+    get clipNames() { return Object.keys(clipMeta).filter(has); },
     /** 圖鑑：name の動きを最初から流す（null で戦闘の状態に戻す）。時刻と速さは anim で動かす */
     direct(name) {
       directed = name && has(name) ? name : null;

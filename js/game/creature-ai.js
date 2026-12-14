@@ -428,6 +428,41 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       }
       return d <= near ? true : null;   // 連擊の届く所では、向き合って待つ
     }
+    // 紅炬（2026-12-14。Claude の案）：無防備な相手には致命攻撃。氣力が 2 本あり、sweepFrom の間合いで前にいれば燎原、
+    //   氣力があり breathFrom の間合いで前にいれば火吹き（どちらも、間合いに入るたびに sweepOdds・breathOdds で 1 度決める）。
+    //   届く所では、強擊（heavyOdds／guardOdds。当たれば heavy2Odds で松明を叩きつける）か三段の連擊
+    if (c.creature === 'torchman') {
+      const AI = T.ai, M = T.moves, en = c.energy || 0;
+      if (m.cool <= 0 && facing < 30 && t.helpless > 0 && combat.tryCritical(c)) { m.cool = AI.cool; m.struck = true; return true; }
+      const roll = (key, [r0, r1], odds) => {   // 間合いの外へ出たら、次に入った時にまた決める
+        if (d < r0 || d > r1) { m[key] = null; return false; }
+        if (m[key] == null) m[key] = rng.next() < odds;
+        return m[key];
+      };
+      const fire = (key) => {
+        if (!combat.creatureMove(c, key)) return false;
+        m.cool = AI.cool + M[key].time; m.struck = true; m.sweepRoll = false; m.breathRoll = false;
+        return true;
+      };
+      if (m.cool <= 0 && m.seen && facing < 14 && !(t.helpless > 0)) {
+        if (en >= M.sweep.energy - 1e-6 && roll('sweepRoll', AI.sweepFrom, AI.sweepOdds) && fire('sweep')) return true;
+        if (en >= M.breath.energy - 1e-6 && roll('breathRoll', AI.breathFrom, AI.breathOdds) && fire('breath')) return true;
+      }
+      const near = M.c1.reach * 0.9 + stepIn(M.c1), far = M.heavy.reach * 0.9 + stepIn(M.heavy);
+      if (d > far) { m.heavyRoll = null; return null; }
+      if (m.heavyRoll == null) m.heavyRoll = rng.next() < (t.guarding ? AI.guardOdds : AI.heavyOdds);
+      if (m.cool <= 0 && facing < 25 && (d <= near || m.heavyRoll)) {
+        const key = m.heavyRoll ? 'heavy' : 'c1';
+        if (combat.creatureMove(c, key)) {
+          m.combo = key === 'c1' || rng.next() < AI.heavy2Odds;
+          m.cool = AI.cool + (key === 'c1' ? comboTime(M) : m.combo ? M.heavy.link + M.heavy2.time : M.heavy.time);
+          m.struck = true;
+          m.heavyRoll = null;
+          return true;
+        }
+      }
+      return d <= near ? true : null;
+    }
     // 處刑人（2026-12-11。Claude の案。2026-12-12 に作り直した）：獲物を見つけて igniteFrom m より近ければ、エンジンをかける（氣力 1）。
     //   エンジンがかかっていて氣力が 2 本あり、spinFrom の間合いで前にいれば轟回（振り回しながら突っ込む）。
     //   蹴りの届く所では、相手が楯を構えていれば guardKick、構えていなければ kickOdds の割合で蹴擊。あとは下の決まり（届けば連擊）

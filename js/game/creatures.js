@@ -352,32 +352,47 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
       if ((gapT -= dt) > 0) return;
       gapT = R.gap;
       const wave = CREATURE_WAVES[Math.min(match.phase, CREATURE_WAVES.length - 1)];
-      for (const type of CREATURE_TYPES) {
+      const spare = (type) => {   // その種類の、足りない数と出せる入れ物
         const mine = pool.filter((c) => c.creature === type && !c.slot);   // 呼ぶ屍の入れ物は数えない
-        const need = (wave[type] || 0) - mine.filter((c) => !c.dormant).length;
-        if (need <= 0) continue;
-        const ready = mine.filter((c) => c.dormant && c.readyAt <= clock);
-        if (!ready.length) continue;
+        return { need: (wave[type] || 0) - mine.filter((c) => !c.dormant).length, ready: mine.filter((c) => c.dormant && c.readyAt <= clock) };
+      };
+      for (const type of CREATURE_TYPES) {
         const T = CREATURES[type], K = T.pack, G = T.group || K?.size;
+        if (T.packWith) continue;   // 紅炬（2026-12-14）：ひとりでは出ない。黑叉の群れに混ざって出る（下の mix）
+        const { need, ready } = spare(type);
+        if (need <= 0 || !ready.length) continue;
+        // 群れに混ぜる魔物（黑叉の群れの紅炬。pack.mix）：足りない数と出せる入れ物
+        const mixes = K?.mix ? Object.entries(K.mix).map(([mt, range]) => ({ range, ...spare(mt) })) : [];
+        const mixAvail = mixes.reduce((sum, x) => sum + Math.max(0, Math.min(x.need, x.ready.length)), 0);
         // 群れで歩く種類（黑叉。2026-12-14）：倒されて減っても、足りない数と出せる数が群れの小さい方の数（size[0]）に届くまでは足さない
-        //   （1 体だけでうろつかないように）
-        if (K && (need < K.size[0] || ready.length < K.size[0])) continue;
-        const n = Math.min(need, ready.length, G ? G[0] + Math.floor(rng.next() * (G[1] - G[0] + 1)) : 1);
+        //   （1 体だけでうろつかないように。混ぜる紅炬も数に入れる）
+        if (K && Math.min(need, ready.length) + mixAvail < K.size[0]) continue;
+        const size = G ? G[0] + Math.floor(rng.next() * (G[1] - G[0] + 1)) : 1;
+        // 群れの顔ぶれ：先頭はこの種類。混ぜる魔物を range の数（足りなければ出せるだけ）、残りをこの種類で埋める
+        const extra = [];
+        for (const x of mixes) {
+          const want = x.range[0] + Math.floor(rng.next() * (x.range[1] - x.range[0] + 1));
+          extra.push(...x.ready.slice(0, Math.max(0, Math.min(x.need, x.ready.length, want))));
+        }
+        const own = Math.max(1, Math.min(need, ready.length, size - extra.length));
+        const rest = [...ready.slice(1, own), ...extra];
+        for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(rng.next() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }   // 隊列の並びは混ぜる
+        const members = [ready[0], ...rest];
         const lead = findSpot(type);
         if (!lead) continue;
         const pack = K ? ++packSeq : null;
-        spawn(ready[0], lead);
-        if (K) { ready[0].pack = pack; ready[0].packRank = 0; }
-        // 群れ（耕屍・黑叉）：近くに並べる
-        for (let i = 1, rank = 1; i < n; i++) {
+        spawn(members[0], lead);
+        if (K) { members[0].pack = pack; members[0].packRank = 0; }
+        // 群れ（耕屍・黑叉と紅炬）：近くに並べる
+        for (let i = 1, rank = 1; i < members.length; i++) {
           for (let k = 0; k < 8; k++) {
             const a = rng.next() * Math.PI * 2, r = between(1.6, 3.4);
             const x = lead.x + Math.cos(a) * r, z = lead.z + Math.sin(a) * r;
             const y = okSpot(x, z);
             if (y !== null) {
-              spawn(ready[i], { x, z, y, yaw: lead.yaw + between(-40, 40), field: lead.field });
+              spawn(members[i], { x, z, y, yaw: lead.yaw + between(-40, 40), field: lead.field });
               // 群れの住みかは先頭と同じ（歩き回る広さの真ん中）
-              if (K) { ready[i].pack = pack; ready[i].packRank = rank++; ready[i].home = { ...ready[0].home }; }
+              if (K) { members[i].pack = pack; members[i].packRank = rank++; members[i].home = { ...members[0].home }; }
               break;
             }
           }

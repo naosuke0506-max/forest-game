@@ -32,7 +32,8 @@ const CREATURE_VOICE = { farmer: { pitch: 0.74, death: 'v_death_3' }, preacher: 
   thicket: { pitch: 0.6, death: 'v_death_3' },   // 叢鬼（2026-12-06）：低い、こもった声
   cage: { pitch: 0.55, death: 'v_death_4' },    // 籠屍（2026-12-07）：籠の中の亡者たちの、とても低いうめき
   headsman: { pitch: 0.6, death: 'v_death_4' },   // 處刑人（2026-12-11）：頭巾の中の、低い声
-  forkman: { pitch: 0.86, death: 'v_death_3' } };   // 黑叉（2026-12-14）：覆面の中の、くぐもった声
+  forkman: { pitch: 0.86, death: 'v_death_3' },   // 黑叉（2026-12-14）：覆面の中の、くぐもった声
+  torchman: { pitch: 0.8, death: 'v_death_1' } };   // 紅炬（2026-12-14）：黑叉より少し低い声
 const voiceOf = (f) => (f?.creature ? CREATURE_VOICE[f.creature] : VOICE[f?.char]) || VOICE.shield;
 
 // 武器の種類：斬る（剣・ダガー）・突く（槍・矢）・打つ（メイス）
@@ -325,7 +326,7 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
         }
         return;
       }
-      const how = kind === 'arrow' ? 'pierce' : attacker?.creature ? (attacker.creature === 'farmer' || attacker.creature === 'hatchet' ? 'slash' : attacker.creature === 'forkman' ? 'pierce' : 'blunt') : KIND[attacker?.weapon] || 'slash';   // 鍬と手斧は刃・叉は刺す（黑叉）・本と重りは打つ
+      const how = kind === 'arrow' ? 'pierce' : attacker?.creature ? (attacker.creature === 'farmer' || attacker.creature === 'hatchet' || attacker.creature === 'torchman' ? 'slash' : attacker.creature === 'forkman' ? 'pierce' : 'blunt') : KIND[attacker?.weapon] || 'slash';   // 鍬と手斧は刃・叉は刺す（黑叉）・本と重りは打つ
       if (guarded) {   // 盾で受けた
         playSample(d, 'hit_shield', { rate: jitter(0.06) * (how === 'blunt' ? 0.85 : 1), gain: how === 'blunt' ? 1 : 0.85 });
         return;
@@ -939,7 +940,7 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
       const src = x !== undefined ? { x, y, z, isPlayer: false } : f;
       const loud = { cast: 0.8, heal: 0.9, revive: 1.0, revived: 1.4, wall: 0.95, wallHit: 0.8, wallBreak: 1.1, flame: 0.9, ignite: 0.8, broken: 0.6, notReady: 0.35,
         pillarCall: 1.0, pillarWarn: 0.6, pillarStrike: 1.2, fireball: 0.9, fireballBoom: 1.4, thunder: 1.0, thunderHit: 1.6, shock: 0.7,
-        blaze: 1.2, blazeOut: 0.8, fireSpread: 0.8, charred: 1.1 }[kind] ?? 0.8;
+        blaze: 1.2, blazeOut: 0.8, fireSpread: 0.8, charred: 1.1, breath: 1.1, torchSlam: 1.0 }[kind] ?? 0.8;
       const far = kind === 'thunderHit' || kind === 'fireballBoom' || kind === 'pillarStrike';   // 大きな音は遠くまで聞こえる
       const d = at(src, loud, far ? { ref: 20, max: 160 } : { ref: 12, max: 90 });
       if (!d) return;
@@ -1038,6 +1039,16 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
         // 火が消える：じゅっという音
         noiseHit(d, { t: 0, dur: 0.7, type: 'highpass', freq: 3000, freqEnd: 6000, attack: 0.01, gain: 0.35 });
         noiseHit(d, { t: 0, dur: 0.4, type: 'bandpass', freq: 1200, freqEnd: 600, q: 1, attack: 0.01, gain: 0.2 });
+      } else if (kind === 'breath') {
+        // 紅炬の火吹き・燎原（2026-12-14）：ごうっと吹き出す炎（dur 秒続く）と、はぜる音
+        noiseHit(d, { t: 0, dur: dur + 0.25, type: 'bandpass', freq: 420, freqEnd: 760, q: 0.6, attack: 0.06, gain: 0.65 });
+        noiseHit(d, { t: 0, dur: dur + 0.15, type: 'lowpass', freq: 320, freqEnd: 220, attack: 0.04, gain: 0.5 });
+        for (let i = 0; i < 16; i++) noiseHit(d, { t: R() * dur, dur: 0.02, type: 'highpass', freq: 2400, attack: 0.001, gain: 0.1 + R() * 0.1 });
+      } else if (kind === 'torchSlam') {
+        // 松明を地面へ叩きつける（2026-12-14）：鈍い当たりと、ぶわっと広がる火とはぜる音
+        toneHit(d, { t: 0, dur: 0.35, f0: 120, f1: 55, type: 'sine', attack: 0.002, gain: 0.45 });
+        noiseHit(d, { t: 0, dur: 0.6, type: 'bandpass', freq: 260, freqEnd: 1200, q: 0.7, attack: 0.02, gain: 0.55 });
+        for (let i = 0; i < 12; i++) noiseHit(d, { t: 0.04 + R() * 0.6, dur: 0.02, type: 'highpass', freq: 2600, attack: 0.001, gain: 0.12 + R() * 0.1 });
       } else if (kind === 'fireSpread') {
         noiseHit(d, { t: 0, dur: 0.6, type: 'bandpass', freq: 300, freqEnd: 1100, q: 0.7, attack: 0.05, gain: 0.45 });
         for (let i = 0; i < 5; i++) noiseHit(d, { t: 0.1 + R() * 0.5, dur: 0.02, type: 'highpass', freq: 2500, attack: 0.001, gain: 0.1 });
@@ -1349,6 +1360,9 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
   combat.on('blaze', ({ fighter }) => sfx.miracle('blaze', fighter));
   combat.on('blazeEnd', ({ fighter, how }) => { if (how !== 'burnt' && how !== 'gone') sfx.miracle('blazeOut', fighter); });
   combat.on('fireSpread', ({ fire }) => sfx.miracle('fireSpread', null, { x: fire.x, y: fire.y + 0.5, z: fire.z }));
+  // 紅炬（2026-12-14）：火吹き・燎原の炎の音・松明を叩きつけた音
+  combat.on('torchBreath', ({ fighter, time }) => sfx.miracle('breath', fighter, { dur: time }));
+  combat.on('torchSlam', ({ fighter, x, y, z }) => sfx.miracle('torchSlam', fighter, { x, y, z }));
   combat.on('lethal', ({ target, how }) => { if (how === 'charred') sfx.miracle('charred', target); });
   combat.on('paralyzed', ({ fighter, time }) => sfx.miracle('shock', fighter, { dur: time }));
   combat.on('revived', ({ fighter }) => sfx.miracle('revived', fighter));

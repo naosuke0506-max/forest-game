@@ -1070,7 +1070,8 @@ export const CREATURES = {
     // 群れ（2026-12-14。Claude の案）：size 体で出る（game/creatures.js）。roam：先頭が歩き回る広さ（出た所から m）・gap：隊列の間（m）・
     //   call：見つけた・斬られたと群れに知らせる遠さ（m）・attackers：一度に攻める数・ring：待つ者が相手を囲む半径（m）・turn：1 体が攻め続ける長さの上限（秒）・
     //   rest：攻め終えた者が、また攻めるまで待つ秒・flank：背を向けた相手（背中側の左右 flank 度の中）には、待っている者も割り込む
-    pack: { size: [4, 5], roam: 38, gap: 1.6, call: 32, attackers: 2, ring: 3.8, turn: 4.5, rest: 1.6, flank: 60 },
+    //   mix：群れに混ぜる別の魔物と、その数 [少なくとも, 多くとも]（紅炬。2026-12-14。群れの数 size に入る）
+    pack: { size: [4, 5], roam: 38, gap: 1.6, call: 32, attackers: 2, ring: 3.8, turn: 4.5, rest: 1.6, flank: 60, mix: { torchman: [1, 2] } },
     moves: {
       // 一撃目（利用者の指示）：低い構えから一歩前に進み、すくうように下から上へ突き刺す（steps は fork_moves.py の C1_STEPS と同じ）
       c1: { clip: 'kf_c1', windup: 0.40, time: 0.95, link: 0.50, next: 'c2', reach: 2.6, arc: 40, damage: 10, power: 'l', bleed: 12, chain: 0.6, steps: [[0.14, 0.38, 0.55]] },
@@ -1109,6 +1110,50 @@ export const CREATURES = {
     //   chargeFrom＝氣力が 2 本あり、この間合いで前にいれば、chargeOdds の割合で突貫（間合いに入るたびに 1 度決める）
     ai: { cool: 1.1, heavyOdds: 0.2, guardOdds: 0.5, heavy2Odds: 0.6, pushFrom: [0.8, 1.9], pushOdds: 0.25, chargeFrom: [3.5, 6.5], chargeOdds: 0.35 },
     attack: { reach: 2.6, arc: 40, windup: 0.40, recovery: 0.55, damage: 10, power: 'l', cool: 1.1, clip: 'kf_c1' } },
+  // 紅炬（こうきょ。2026-12-14。利用者の指示「鉈と松明型」・特殊攻撃「松明を口元に構え、火を吹く」。名前・残りの技・数は Claude の案。docs/DESIGN.md「黑叉」の ②）：
+  //   黑叉の群れに混ざって歩く、右手に鉈・左手に燃える松明を持った農家（体は黑叉と同じ模型。動きは look.clips の kt_* に差し替える）。
+  //   群れは黑叉と同じ（pack は下で黑叉の物を写す。出すのは黑叉の群れの中＝packWith。game/creatures.js）。
+  //   動きは tools/characters/torch_moves.py（kt_c1〜c3・kt_heavy・kt_heavy2・kt_breath・kt_sweep・kt_crit・kt_frenzy・待機 kt_idle・歩き kt_walk・走り kt_run）
+  torchman: { name: '紅炬', era: '現代', kind: 'dead', backstab: true, hp: 70, armor: 1.0, weight: 'medium', size: 1.0, speed: 0.5, run: 1.7, sight: 34, hear: 1.2, home: 30, give: 14,
+    packWith: 'forkman',
+    // torch：松明の火の所（左手の入れ物 socket_L2 から見た、松明の頭の向き -Z へ tip m。render/torch-fx.js が火を付ける）
+    look: { model: 'forkman', clips: { idle: 'kt_idle', walk: 'kt_walk', back: 'kt_back', run: 'kt_run' },
+      tools: [{ id: 'machete', socket: 'socket_R', rot: [90, 0, 0] }, { id: 'torch', socket: 'socket_L2', rot: [90, 0, 0] }], frenzy: 'kt_frenzy',
+      torch: { socket: 'socket_L2', tip: 0.44 },
+      eyes: [[-0.0029, 0.0737, -0.0384], [0.0385, 0.0737, -0.0008]] },   // 目は黑叉と同じ（同じ模型）
+    moves: {
+      // 一撃目：一歩踏み込んで、鉈を右上から左下へ袈裟に斬り下ろす（出血）
+      c1: { clip: 'kt_c1', windup: 0.30, time: 0.80, link: 0.50, next: 'c2', reach: 1.9, arc: 90, damage: 9, power: 'l', bleed: 14, chain: 0.5, steps: [[0.06, 0.28, 0.45]] },
+      // 二撃目：もう一歩踏み込み、鉈を左下から右上へ斬り上げる
+      c2: { clip: 'kt_c2', windup: 0.24, time: 0.75, link: 0.40, next: 'c3', reach: 1.9, arc: 90, damage: 10, power: 'l', bleed: 14, chain: 0.5, steps: [[0.06, 0.22, 0.35]] },
+      // 三撃目：燃える松明で左から右へ殴りつける（少し燃え、火炎が溜まる。まともに当たると吹き飛ばす）
+      c3: { clip: 'kt_c3', windup: 0.42, time: 1.15, reach: 1.9, arc: 120, damage: 12, power: 'h', burn: 30, blow: 2.0 },
+      // 強擊の一段目：鉈を振りかぶって大きく一歩踏み込み、真上から叩き割る（突っ伏させる。扉・タンス・ベッドは一撃で壊れる）。当たった後にもう一度押すと二段目
+      heavy: { clip: 'kt_heavy', windup: 0.95, time: 1.75, link: 1.15, next: 'heavy2', reach: 2.0, arc: 50, damage: 24, power: 'h', bleed: 24, impact: 60, slam: true,
+        guardPierce: 0.2, drain: 30, breaks: 100, steps: [[0.70, 0.92, 0.6]] },
+      // 強擊の二段目：松明を前の地面へ叩きつけ、火の粉を散らす（前 fwd m のまわり r m。炎の傷・よろめく。草・木に火が移る。combat.js の torchFlare）
+      heavy2: { clip: 'kt_heavy2', windup: 0.46, time: 1.35, flare: { fwd: 1.1, r: 2.0, damage: 10, burn: 35, push: 1.5 } },
+      // 火吹き（操ボタン・氣力 1。利用者の指示「松明を口元に構え、火を吹く」）：fire＝[吹き始め, 吹き終わり, 間の秒]。口の前 range m・左右 half 度の扇に炎
+      //   （初めて入った時だけひるむ。あとは燃える傷と火炎の溜まり。楯で半分。草・木に火が移る。combat.js の breathStep）
+      breath: { clip: 'kt_breath', windup: 0.62, time: 2.3, fire: [0.62, 1.75, 0.15], range: 5.0, half: 20, damage: 3, burn: 9, energy: 1 },
+      // 燎原（必殺ボタン・氣力 2。Claude の案）：吹きながら体ごと左から右へ turn 度振り、前を広く焼き払う。その間はひるまない（スーパーアーマー）
+      sweep: { clip: 'kt_sweep', windup: 0.72, time: 2.6, fire: [0.72, 1.92, 0.12], turn: [-60, 60], range: 5.5, half: 22, damage: 3, burn: 11, energy: 2, armor: 'super' },
+    },
+    // 致命攻撃（Claude の案）：鉈で斬り下ろして倒し（0.62 秒。される側は crit_v）、踏み込んでしゃがみ、倒れた相手へ松明を押し付ける。
+    //   踏み込む 0.6 m は動きの中で腰を運び、終わりに体を前へ移す（end.f。torch_moves.py の CRIT_END）
+    crit: { clip: 'kt_crit', victim: 'crit_v', gap: 1.4, hit: 0.62, vhit: 0.0, time: 2.6, base: 18, end: { r: 0, f: 0.6, yaw: 0 } },
+    energy: { max: 2, refill: 16 },   // 氣力：2 本（火吹きに 1・燎原に 2）
+    play: { hp: 140, icon: 'torch', ult: 'sweep', ctrl: 'breath',
+      desc: '鉈と燃える松明を持った農家。黑叉の群れに混ざって歩く。鉈で斬り、松明で殴り、口の前に構えた松明から火を吹いて草も人も焼く',
+      moves: [['連擊', '短く押す：一歩踏み込んで袈裟に斬る → もう一歩踏み込んで斬り上げる → 燃える松明で殴りつける（三撃目は燃やして吹き飛ばす）'],
+        ['強擊', '長く押す：鉈を振りかぶって踏み込み、真上から叩き割る（突っ伏させる）。当たった後にもう一度押すと、松明を地面へ叩きつけて火の粉を散らす'],
+        ['火吹', '操ボタン・氣力 1 つ：松明を口元に構え、前へ火を吹く（草・木に火が移る。楯で受けても半分は通る）'],
+        ['燎原', '必殺ボタン・氣力 2 つ：火を吹きながら左から右へ振り、前を広く焼き払う（吹いている間はひるまない）'],
+        ['致命', '無防備な相手へ、正面から：鉈で斬り倒し、しゃがんで松明を押し付ける']] },
+    // 考え（AI の紅炬。Claude の案）：breathFrom＝氣力があり、この間合いで前にいれば、breathOdds の割合で火吹き（間合いに入るたびに 1 度決める）・
+    //   sweepFrom＝氣力が 2 本あり、この間合いで前にいれば、sweepOdds の割合で燎原・heavyOdds／guardOdds・heavy2Odds は黑叉と同じ
+    ai: { cool: 1.1, heavyOdds: 0.2, guardOdds: 0.45, heavy2Odds: 0.6, breathFrom: [2.0, 4.6], breathOdds: 0.5, sweepFrom: [1.5, 5.0], sweepOdds: 0.5 },
+    attack: { reach: 1.9, arc: 90, windup: 0.30, recovery: 0.5, damage: 9, power: 'l', cool: 1.1, clip: 'kt_c1' } },
   // 叢鬼（そうき。2026-12-06。利用者の指示「草人間」。名前は Claude の案のまま。籠屍と一緒に、名前を替えるかをプルリクエストで聞く）：
   //   全身が草に覆われた人の形。利用者の指示「大体地中に潜伏しており、姿を現しているのは頭部のみ。敵が近くを通ったら、地上に飛び出ます（その瞬間 50% カット）」。
   //   技（利用者の指示）：連擊 1 段目＝右腕で殴る・2 段目＝振り払った右腕の側面から草が伸びて、ツルで叩く・強擊＝ツルを伸ばして叩きつける・
@@ -1193,7 +1238,9 @@ export const CREATURES = {
 };
 /** クリーチャーの種類の並び（出す順・圖鑑の順）。斧屍は森には出ない（誦屍の召喚だけ）。叢鬼は 2026-12-06、籠屍は 2026-12-07、處刑人は 2026-12-11 から。
  *  ここに無い種類は入れ物が作られず、森に出ない（2026-12-12：處刑人を足し忘れ、CREATURE_WAVES に書いても出なかった） */
-export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall', 'hatchet', 'thicket', 'cage', 'headsman', 'forkman'];
+// 紅炬（torchman。2026-12-14）の群れは黑叉と同じ物（同じ群れで歩くので、考えが同じ数を読む）
+CREATURES.torchman.pack = CREATURES.forkman.pack;
+export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall', 'hatchet', 'thicket', 'cage', 'headsman', 'forkman', 'torchman'];
 /**
  * 刻ごとに森にいるクリーチャーの数（Claude の案）。第 1 刻（朝）から順に。最後の行より後の刻は、最後の行のまま
  * 倒されると、CREATURE_RULES.respawn 秒の後に、誰にも見られていない所へまた出る
@@ -1201,12 +1248,13 @@ export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall', 'hatchet', 'thick
 // 叢鬼（thicket。2026-12-06）：村の外の草地・畑の縁に、地中に潜んで出る（game/creatures.js の candidate。数は Claude の案）
 // 籠屍（cage。2026-12-07）：大きく強いので、第 2 刻から 1 体、夜から 2 体（村の広場か、村の外の開けた所。数は Claude の案）
 // 黑叉（forkman。2026-12-14。Claude の案）：群れ 1 つ（4〜5 体）が第 2 刻から。倒されて足りなくなっても、群れの小さい方の数（pack.size[0]）まで減るまでは足さない
+//   紅炬（torchman）は黑叉の群れに混ざる（pack.mix の 1〜2 体。黑叉 3 ＋紅炬 2 で、群れ 1 つ分）
 export const CREATURE_WAVES = [
-  { farmer: 3, preacher: 0, thrall: 1, thicket: 1, cage: 0, headsman: 0, forkman: 0 },   // 第 1 刻（朝）
-  { farmer: 4, preacher: 1, thrall: 2, thicket: 1, cage: 1, headsman: 0, forkman: 5 },   // 第 2 刻（昼）
-  { farmer: 5, preacher: 1, thrall: 2, thicket: 2, cage: 1, headsman: 1, forkman: 5 },   // 第 3 刻（昼）。處刑人（2026-12-11。Claude の案）は第 3 刻から 1 人
-  { farmer: 5, preacher: 2, thrall: 3, thicket: 2, cage: 1, headsman: 1, forkman: 5 },   // 第 4 刻（夕日）
-  { farmer: 6, preacher: 2, thrall: 4, thicket: 3, cage: 2, headsman: 1, forkman: 5 },   // 第 5 刻（夜）から
+  { farmer: 3, preacher: 0, thrall: 1, thicket: 1, cage: 0, headsman: 0, forkman: 0, torchman: 0 },   // 第 1 刻（朝）
+  { farmer: 4, preacher: 1, thrall: 2, thicket: 1, cage: 1, headsman: 0, forkman: 3, torchman: 2 },   // 第 2 刻（昼）
+  { farmer: 5, preacher: 1, thrall: 2, thicket: 2, cage: 1, headsman: 1, forkman: 3, torchman: 2 },   // 第 3 刻（昼）。處刑人（2026-12-11。Claude の案）は第 3 刻から 1 人
+  { farmer: 5, preacher: 2, thrall: 3, thicket: 2, cage: 1, headsman: 1, forkman: 3, torchman: 2 },   // 第 4 刻（夕日）
+  { farmer: 6, preacher: 2, thrall: 4, thicket: 3, cage: 2, headsman: 1, forkman: 3, torchman: 2 },   // 第 5 刻（夜）から
 ];
 /**
  * クリーチャーの決まり（Claude の案）

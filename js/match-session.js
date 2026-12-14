@@ -44,6 +44,7 @@ import { createMiracleFx } from './render/miracle-fx.js';
 import { createBloodMarks } from './render/blood.js';
 import { createCurseFx } from './render/curse-fx.js';
 import { createZealFx } from './render/zeal-fx.js';
+import { createTorchFx } from './render/torch-fx.js';
 import { createVineFx } from './render/vine-fx.js';
 import { createArrowHoles } from './world/arrow-holes.js';
 import { LESSONS, createTutorBot, createTutorState } from './game/tutorial.js';
@@ -350,7 +351,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     crush: ['#8a6a4a', '#4a3420', '#1a0f06', '#e0b080'], leap: ['#a0582a', '#5a2a10', '#200a02', '#ff9a50'],   // 籠屍（2026-12-07）：押潰＝錆びた鉄・跳躍＝熱い錆
     cleave: ['#9a3a2a', '#561a10', '#1e0604', '#ff7a5a'],    // 斧屍（2026-12-11）：叩斬（2026-12-12 に跳斬から替えた）＝血の色の錆
     spin: ['#b08a2a', '#6a4a10', '#241604', '#ffd060'], engine: ['#c06a2a', '#6a3410', '#221004', '#ffb070'],   // 處刑人（2026-12-11）：轟回＝黄色い機械・點火＝燃える燃料（2026-12-12）
-    charge: ['#a8823a', '#5e4418', '#1e1406', '#f4cc78'], push: ['#6e7c58', '#3a4428', '#12160c', '#cadca0'] };   // 黑叉（2026-12-14）：突貫＝麦わらの金・押出＝畑の緑
+    charge: ['#a8823a', '#5e4418', '#1e1406', '#f4cc78'], push: ['#6e7c58', '#3a4428', '#12160c', '#cadca0'],   // 黑叉（2026-12-14）：突貫＝麦わらの金・押出＝畑の緑
+    breath: ['#d0601e', '#7a2a08', '#2a0c02', '#ffb060'], sweep: ['#c8361a', '#701606', '#260602', '#ff8a4a'] };   // 紅炬（2026-12-14）：火吹＝松明の橙・燎原＝燃え広がる赤
   const paintBeast = (btn, key) => {
     const c = BEAST_COLORS[key] || BEAST_COLORS.hook;
     btn.classList.add('beast');
@@ -950,6 +952,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   // 狂信の見た目（2026-12-06。render/zeal-fx.js）：光る目と、体から立ちのぼる暗い赤の気
   const zealFx = createZealFx(app, { bodies: match.bodies, viewOf: (f) => views.get(f) || null, camera: player.camera, fx: ultFx, me,
     firstPerson: () => !thirdPerson && !ultShow.active && !critShow.active && !spectating });
+  // 紅炬の松明の火・吹く炎・叩きつけの火の粉（2026-12-14。render/torch-fx.js）
+  const torchFx = createTorchFx(app, { combat, bodies: match.bodies, viewOf: (f) => views.get(f) || null, camera: player.camera, fx: ultFx });
   // 叢鬼のツルと抱擁の棘（2026-12-06。render/vine-fx.js）
   const vineFx = createVineFx(app, { combat, bodies: match.bodies, viewOf: (f) => views.get(f) || null, camera: player.camera,
     groundAt: groundAt || ((x, z) => terrain.heightAt(x, z)), fx: ultFx });
@@ -1683,6 +1687,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       blood.update(frozenTime ? 0 : dt);
       curseFx.update(frozenTime ? 0 : dt);
       zealFx.update(frozenTime ? 0 : dt);
+      torchFx.update(frozenTime ? 0 : dt);
       vineFx.update();
       if (tutor && tutor.update(dt, { insideHouse })) {
         tutorPanel.show(tutor.step);
