@@ -1620,10 +1620,12 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     const T = CREATURES[f.creature], P = T.play || {};
     const padHeavy = !!input.heavy && !f._padHeavy;
     f._padHeavy = !!input.heavy;
-    // 長押し：強攻撃（耕屍）か讀經（誦屍）。籠屍の体当たりの途中なら、2 段目（轢く。2026-12-07）
+    // 長押し：強攻撃（耕屍）か讀經（誦屍）。籠屍の体当たりの途中なら、2 段目（轢く。2026-12-07）。黑叉の強擊の途中なら二段目（2026-12-14）
+    const chainHeavy = (a) => a?.kind === 'claw' && a.move.next && (a.move.after || a.key === 'heavy');
+    const holdOk = () => !f.action || f.action.move?.after || chainHeavy(f.action);
     const hold = () => {
       const a = f.action;
-      if (a?.kind === 'claw' && a.move.after && a.move.next) return creatureMove(f, a.move.next);
+      if (chainHeavy(a)) return creatureMove(f, a.move.next);
       return T.moves?.heavy ? creatureMove(f, 'heavy') : T.chant ? creatureChantStart(f, T.chant) : false;
     };
     // 叢鬼（2026-12-06）：操ボタンで潜る。地中にいる間は、攻擊ボタンか操ボタンで飛び出す（ほかのことはできない）
@@ -1636,12 +1638,12 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     if (k.ultPressed && P.ult) { creatureMove(f, P.ult); return; }     // 必殺ボタン：拘束攻撃（耕屍）・呪詛（誦屍）
     if (k.ctrlPressed && P.ctrl) { creatureMove(f, P.ctrl); return; }  // 操ボタン：召喚（誦屍）
     if (k.pressed && (!f.action || (f.action.kind === 'claw' && f.action.hit)) && tryCritical(f)) return;
-    if (padHeavy && (!f.action || f.action.move?.after)) { hold(); return; }
+    if (padHeavy && holdOk()) { hold(); return; }
     // run：走りながら押した（鎖童の騎頸）。走りをやめたのと同じ時に押しても騎頸になるよう、走っていた時刻から RIDE_GRACE 秒まで見る
     if (f.gait === 'run') f._ranAt = clock;
     if (k.pressed) f._press = { at: clock, used: false, run: !f.action && clock - (f._ranAt ?? -9) <= RIDE_GRACE };
     const p = f._press;
-    if (k.held && p && !p.used && clock - p.at >= TECH.hold && (!f.action || f.action.move?.after)) { p.used = true; hold(); }
+    if (k.held && p && !p.used && clock - p.at >= TECH.hold && holdOk()) { p.used = true; hold(); }
     if (k.released) {
       if (p && !p.used) {
         const a = f.action, R = T.moves?.ride;
@@ -1742,7 +1744,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       damage(t, w.damage, f, { pierce: w.guardPierce, fromX: f.x, fromZ: f.z, power: w.power || 'l', impact: w.impact, grab: !!w.grab, breaks: w.breaks || 0 });
       const res = lastHit;
       if (f.creature && w.windup !== undefined && (w.bleed || w.chain || w.blow || w.slam || w.grab || w.sit)) clawEffects(f, t, w, res);   // 耕屍の技の効き目（sit：處刑人の蹴擊）
-      if (w.push && t.alive) knock(t, f.x, f.z, w.push, 0.35, 0.5);   // 誦屍の本：push m 押し返す（よろめく）
+      // 誦屍の本・黑叉の押出（2026-12-14）：push m 押し返す（よろめく。pushStun 秒動けない・pushTime 秒で押されきる。楯の上からも押す）
+      if (w.push && t.alive) knock(t, f.x, f.z, w.push, w.pushStun ?? 0.35, w.pushTime ?? 0.5);
       enchantHit(t, f, w.damage, f.x, f.z);   // 纏（属性強化）：武器に纏った属性の傷と溜まり
       hits++;
     }

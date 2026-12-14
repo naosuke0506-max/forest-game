@@ -1058,6 +1058,57 @@ export const CREATURES = {
     //   spinFrom＝エンジンがかかっていて氣力が 2 本あり、この間合いで前にいれば轟回・kickOdds／guardKick＝蹴りの届く所で蹴る割合（楯を構えていない／いる）
     ai: { cool: 1.5, heavyOdds: 0, guardOdds: 0, igniteFrom: 14, spinFrom: [1.6, 4.5], kickOdds: 0.25, guardKick: 0.7 },
     attack: { reach: 2.4, arc: 150, windup: 0.42, recovery: 0.73, damage: 5, power: 'l', cool: 1.5, clip: 'hs_c1' } },
+  // 黑叉（こくさ。2026-12-14。利用者の指示「5体ほどで徘徊する洗練された農家たち」・叉の型の技の姿。名前・数・技の残り・群れの動きは Claude の案。docs/DESIGN.md「黑叉」）：
+  //   四又鋤（叉）を持った農家。群れ（pack）で村のまわりを歩き回り、1 体が見つけると群れ全部が追う。攻めるのは一度に pack.attackers 体まで
+  //   （ほかは相手のまわりを囲んで待ち、背を向けた相手には後ろの者が割り込む。game/creature-ai.js の「群れ」）。走れる（run）。背刺を取れる。
+  //   技（利用者の指示）：連擊の一撃目＝低い構えから一歩前に進み、すくうように下から上へ突き刺す・強擊の一段目＝上に溜めながら三歩大きく前に進み、
+  //   地面へ振り下ろす・押出（特殊攻撃）＝柄の端と叉の根元を持ち、柄の中ほどを当てて押し出す。ほか（二撃目・三撃目・強擊の二段目・突貫・致命）は Claude の案。
+  //   動きは tools/characters/fork_moves.py（kf_c1〜c3・kf_heavy・kf_heavy2・kf_push・kf_charge・kf_crit・kf_frenzy・待機 kf_idle・歩き kf_walk・走り kf_run）
+  forkman: { name: '黑叉', era: '現代', kind: 'dead', backstab: true, hp: 75, armor: 1.0, weight: 'medium', size: 1.0, speed: 0.5, run: 1.7, sight: 34, hear: 1.2, home: 30, give: 14,
+    look: { model: 'forkman', tools: [{ id: 'pitchfork', socket: 'socket_R', rot: [90, 0, 0] }], frenzy: 'kf_frenzy',
+      eyes: [[-0.0029, 0.0737, -0.0384], [0.0385, 0.0737, -0.0008]] },   // 目は麦わら帽子のつばのすぐ下（作業用の場所の eyelocal.mjs で測った）
+    // 群れ（2026-12-14。Claude の案）：size 体で出る（game/creatures.js）。roam：先頭が歩き回る広さ（出た所から m）・gap：隊列の間（m）・
+    //   call：見つけた・斬られたと群れに知らせる遠さ（m）・attackers：一度に攻める数・ring：待つ者が相手を囲む半径（m）・turn：1 体が攻め続ける長さの上限（秒）・
+    //   rest：攻め終えた者が、また攻めるまで待つ秒・flank：背を向けた相手（背中側の左右 flank 度の中）には、待っている者も割り込む
+    pack: { size: [4, 5], roam: 38, gap: 1.6, call: 32, attackers: 2, ring: 3.8, turn: 4.5, rest: 1.6, flank: 60 },
+    moves: {
+      // 一撃目（利用者の指示）：低い構えから一歩前に進み、すくうように下から上へ突き刺す（steps は fork_moves.py の C1_STEPS と同じ）
+      c1: { clip: 'kf_c1', windup: 0.40, time: 0.95, link: 0.50, next: 'c2', reach: 2.6, arc: 40, damage: 10, power: 'l', bleed: 12, chain: 0.6, steps: [[0.14, 0.38, 0.55]] },
+      // 二撃目（Claude の案）：引き戻して腰をひねり、もう一歩踏み込んで胸へまっすぐ突く
+      c2: { clip: 'kf_c2', windup: 0.28, time: 0.85, link: 0.40, next: 'c3', reach: 2.7, arc: 35, damage: 12, power: 'l', bleed: 14, chain: 0.6, steps: [[0.10, 0.28, 0.45]] },
+      // 三撃目（Claude の案）：体を右へひねって溜め、叉の頭で腰の高さを右から左へ広く薙ぎ払う（まともに当たると吹き飛ばす）
+      c3: { clip: 'kf_c3', windup: 0.45, time: 1.25, reach: 2.5, arc: 140, damage: 16, power: 'h', blow: 2.5 },
+      // 強擊の一段目（利用者の指示）：上に溜めながら三歩大きく前に進み、地面へ振り下ろす（叩きつける＝slam。重い鎧でもひるむ impact。楯の上からも少し通る）。
+      //   当たった後に攻擊ボタンをもう一度押すと二段目（next）。steps は fork_moves.py の HEAVY_STEPS と同じ。breaks：扉・タンス・ベッドは一撃で壊れる
+      heavy: { clip: 'kf_heavy', windup: 1.36, time: 2.6, link: 1.50, next: 'heavy2', reach: 2.6, arc: 40, damage: 26, power: 'h', bleed: 20, impact: 60, slam: true,
+        guardPierce: 0.2, drain: 35, breaks: 100, steps: [[0.30, 0.60, 0.6], [0.60, 0.90, 0.6], [0.90, 1.20, 0.6]] },
+      // 強擊の二段目（Claude の案）：地面に刺さった叉を引き抜きざま、下から前へ大きくすくい上げて跳ね飛ばす（吹き飛ばす）
+      heavy2: { clip: 'kf_heavy2', windup: 0.42, time: 1.3, reach: 2.5, arc: 60, damage: 18, power: 'h', bleed: 16, blow: 3.5, steps: [[0.15, 0.40, 0.5]] },
+      // 押出（操ボタン・氣力 1。利用者の指示「柄の端とフォークの根元を持ち、柄の中間の部分を敵に当てて押し出す」）：柄の中ほどを胸に当て、
+      //   push m 後ろへ押し出してよろめかせる（pushStun 秒。楯で受けても押し出される＝楯の上から押す。楯で受けた相手のスタミナは drain 減る）
+      push: { clip: 'kf_push', windup: 0.44, time: 1.2, reach: 1.7, arc: 90, damage: 6, power: 'h', push: 2.6, pushStun: 0.9, pushTime: 0.55, drain: 20, energy: 1,
+        steps: [[0.26, 0.46, 0.6]] },
+      // 突貫（必殺ボタン・氣力 2。Claude の案）：叉を腰で水平に構えて lungeAt の間に lunge m 走り込み、突き上げる。走り込む間はひるまない（スーパーアーマー）。
+      //   前に人がいれば halt m の所で止まる。まともに当たると吹き飛ばす
+      charge: { clip: 'kf_charge', windup: 1.30, time: 2.0, reach: 2.4, arc: 50, damage: 22, power: 'h', bleed: 22, blow: 4.0, energy: 2,
+        lunge: 5.0, lungeAt: [0.35, 1.25], lungeEase: 'lin', halt: 1.4, armor: 'super' },
+    },
+    // 致命攻撃（Claude の案）：胸へ突き立てて押し倒し（0.62 秒。される側は crit_v）、二歩踏み込んで倒れた相手へ突き下ろし、踏みつけて引き抜く。
+    //   踏み込む 0.9 m は動きの中で腰を運び、終わりに体を前へ移す（end.f。fork_moves.py の CRIT_END）
+    crit: { clip: 'kf_crit', victim: 'crit_v', gap: 1.6, hit: 0.62, vhit: 0.0, time: 2.6, base: 18, end: { r: 0, f: 0.9, yaw: 0 } },
+    energy: { max: 2, refill: 16 },   // 氣力：2 本（押出に 1・突貫に 2）
+    play: { hp: 150, icon: 'fork', ult: 'charge', ctrl: 'push',
+      desc: '四又鋤（叉）を持った農家たち。群れで村のまわりを歩き回り、1 体が見つけると群れ全部で囲む。長い叉で遠くから突き、走って追う',
+      moves: [['連擊', '短く押す：低い構えから一歩踏み込んですくい突く → もう一歩踏み込んで胸を突く → 右から左へ広く薙ぎ払う（三撃目は吹き飛ばす）'],
+        ['強擊', '長く押す：叉を振りかぶって溜めながら三歩進み、地面へ叩きつける（突っ伏させる）。当たった後にもう一度押すと、引き抜きざまにすくい上げて跳ね飛ばす'],
+        ['押出', '操ボタン・氣力 1 つ：柄の端と叉の根元を持ち、柄の中ほどで相手を押し出す（楯の上からも押す）'],
+        ['突貫', '必殺ボタン・氣力 2 つ：叉を腰で構えて走り込み、突き上げる（走り込む間はひるまない）'],
+        ['致命', '無防備な相手へ、正面から：胸へ突き立てて押し倒し、踏み込んで突き下ろす']] },
+    // 考え（AI の黑叉。Claude の案）：heavyOdds／guardOdds＝届く所で強擊を選ぶ割合（楯を構えていない／いる）・heavy2Odds＝強擊が当たった後に二段目を続ける割合・
+    //   pushFrom＝氣力があり、この近さで相手が楯を構えていれば押出（構えていなければ pushOdds の割合）・
+    //   chargeFrom＝氣力が 2 本あり、この間合いで前にいれば、chargeOdds の割合で突貫（間合いに入るたびに 1 度決める）
+    ai: { cool: 1.1, heavyOdds: 0.2, guardOdds: 0.5, heavy2Odds: 0.6, pushFrom: [0.8, 1.9], pushOdds: 0.25, chargeFrom: [3.5, 6.5], chargeOdds: 0.35 },
+    attack: { reach: 2.6, arc: 40, windup: 0.40, recovery: 0.55, damage: 10, power: 'l', cool: 1.1, clip: 'kf_c1' } },
   // 叢鬼（そうき。2026-12-06。利用者の指示「草人間」。名前は Claude の案のまま。籠屍と一緒に、名前を替えるかをプルリクエストで聞く）：
   //   全身が草に覆われた人の形。利用者の指示「大体地中に潜伏しており、姿を現しているのは頭部のみ。敵が近くを通ったら、地上に飛び出ます（その瞬間 50% カット）」。
   //   技（利用者の指示）：連擊 1 段目＝右腕で殴る・2 段目＝振り払った右腕の側面から草が伸びて、ツルで叩く・強擊＝ツルを伸ばして叩きつける・
@@ -1142,19 +1193,20 @@ export const CREATURES = {
 };
 /** クリーチャーの種類の並び（出す順・圖鑑の順）。斧屍は森には出ない（誦屍の召喚だけ）。叢鬼は 2026-12-06、籠屍は 2026-12-07、處刑人は 2026-12-11 から。
  *  ここに無い種類は入れ物が作られず、森に出ない（2026-12-12：處刑人を足し忘れ、CREATURE_WAVES に書いても出なかった） */
-export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall', 'hatchet', 'thicket', 'cage', 'headsman'];
+export const CREATURE_TYPES = ['farmer', 'preacher', 'thrall', 'hatchet', 'thicket', 'cage', 'headsman', 'forkman'];
 /**
  * 刻ごとに森にいるクリーチャーの数（Claude の案）。第 1 刻（朝）から順に。最後の行より後の刻は、最後の行のまま
  * 倒されると、CREATURE_RULES.respawn 秒の後に、誰にも見られていない所へまた出る
  */
 // 叢鬼（thicket。2026-12-06）：村の外の草地・畑の縁に、地中に潜んで出る（game/creatures.js の candidate。数は Claude の案）
 // 籠屍（cage。2026-12-07）：大きく強いので、第 2 刻から 1 体、夜から 2 体（村の広場か、村の外の開けた所。数は Claude の案）
+// 黑叉（forkman。2026-12-14。Claude の案）：群れ 1 つ（4〜5 体）が第 2 刻から。倒されて足りなくなっても、群れの小さい方の数（pack.size[0]）まで減るまでは足さない
 export const CREATURE_WAVES = [
-  { farmer: 3, preacher: 0, thrall: 1, thicket: 1, cage: 0, headsman: 0 },   // 第 1 刻（朝）
-  { farmer: 4, preacher: 1, thrall: 2, thicket: 1, cage: 1, headsman: 0 },   // 第 2 刻（昼）
-  { farmer: 5, preacher: 1, thrall: 2, thicket: 2, cage: 1, headsman: 1 },   // 第 3 刻（昼）。處刑人（2026-12-11。Claude の案）は第 3 刻から 1 人
-  { farmer: 5, preacher: 2, thrall: 3, thicket: 2, cage: 1, headsman: 1 },   // 第 4 刻（夕日）
-  { farmer: 6, preacher: 2, thrall: 4, thicket: 3, cage: 2, headsman: 1 },   // 第 5 刻（夜）から
+  { farmer: 3, preacher: 0, thrall: 1, thicket: 1, cage: 0, headsman: 0, forkman: 0 },   // 第 1 刻（朝）
+  { farmer: 4, preacher: 1, thrall: 2, thicket: 1, cage: 1, headsman: 0, forkman: 5 },   // 第 2 刻（昼）
+  { farmer: 5, preacher: 1, thrall: 2, thicket: 2, cage: 1, headsman: 1, forkman: 5 },   // 第 3 刻（昼）。處刑人（2026-12-11。Claude の案）は第 3 刻から 1 人
+  { farmer: 5, preacher: 2, thrall: 3, thicket: 2, cage: 1, headsman: 1, forkman: 5 },   // 第 4 刻（夕日）
+  { farmer: 6, preacher: 2, thrall: 4, thicket: 3, cage: 2, headsman: 1, forkman: 5 },   // 第 5 刻（夜）から
 ];
 /**
  * クリーチャーの決まり（Claude の案）

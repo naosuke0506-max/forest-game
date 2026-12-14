@@ -137,15 +137,20 @@ def lifted(a, b, h):
     return tuple(m)
 
 
-def compose(keys, feet, moved=lambda t: 0.0):
+def compose(keys, feet, moved=lambda t: 0.0, root=False):
     """上半身は keys（姿勢の並び）、足は feet（'L'・'R' → foot_path。地面の上の位置）で決め、ゲームが体を運ぶ分 moved(t) だけ足を後ろへずらす
-    （着いている足が地面に止まって見える）"""
+    （着いている足が地面に止まって見える）。root：ゲームは体を運ばず、動きの中で腰を前へ moved(t) 運ぶ（致命攻撃。
+    ゲームは動きの終わりに体を CREATURES の crit.end の f m 前へ移す＝game/critical.js）"""
     def fn(t):
         p = sample(keys, t)
         m = moved(t)
+        if root:
+            h = p['hip']
+            p['hip'] = (h[0], h[1], h[2] + m)
         for s in 'LR':
             f = list(feet[s](t))
-            f[1] -= m
+            if not root:
+                f[1] -= m
             p[s + '_foot'] = tuple(f)
         return p
     return fn
@@ -445,7 +450,7 @@ def charge_fn(F, S):
 def crit_fn(F, S):
     """致命攻撃（2.6 秒。正面から。無防備な相手へ）：叉を引いて溜め（0.40 秒）、胸へ突き立てる（0.62 秒。される側は crit_v で仰向けに倒れ始める）、
     押し倒すように突き込み、二歩踏み込んで（1.05〜1.45）、頭の上へ持ち上げた叉を、倒れた相手へ突き下ろす（1.65 秒）。
-    右足で踏みつけて引き抜き（2.05 秒）、構えに戻る"""
+    右足で踏みつけて引き抜き（2.05 秒）、構えに戻る。踏み込む 0.9 m は動きの中で腰を運ぶ（ゲームは終わりに体を 0.9 m 前へ移す＝crit.end）"""
     chamber = F.pose(S, 36, (8, 6, 0), (0.24, -0.32, -0.12), hd(-44, 12), hip=(0.0, -0.10, -0.05), pitch=6, look=(0, -2))
     stab = F.pose(S, 4, (-8, 6, 0), (0.08, -0.26, 0.40), hd(4, 16), hip=(0.0, -0.12, 0.12), pitch=12, look=(0, 0), lpole=(-0.5, -1, -0.2), R_clav=6.0)
     drive = F.pose(S, 2, (-6, 18, 0), (0.08, -0.36, 0.42), hd(4, -14), hip=(0.0, -0.18, 0.14), pitch=20, look=(0, 14), lpole=(-0.5, -1, -0.1))
@@ -459,7 +464,7 @@ def crit_fn(F, S):
     keys = [(0.0, S, None), (0.40, chamber, 'io'), (0.56, P(chamber, hip=(0.0, -0.11, 0.02)), 'i'), (0.62, stab, 'l'), (0.80, drive, 'o'),
             (1.05, P(drive, hip=(0.0, -0.16, 0.10)), 'io'), (1.30, lift, 'io'), (1.50, top, 'io'), (1.60, P(top, hip=(0.0, -0.06, 0.02)), 'i'),
             (1.65, down, 'l'), (1.85, press, 'o'), (2.05, yank, 'o'), (2.60, S, 'io')]
-    mv = steps_moved([(1.05, 1.45, 0.9)])
+    mv = steps_moved([(1.05, 1.45, CRIT_END)])
     # 足：始めは構え。二歩で 0.9 m 踏み込み（右・左）、踏みつける右足を上げて下ろし、終わりに構えの所へ
     R1 = (0.18, SR[1] + 0.9 + 0.30, 10, 0, 0)
     L1 = (SL[0], SL[1] + 0.9, SL[2], 0, 0)
@@ -468,7 +473,10 @@ def crit_fn(F, S):
     feet = {'R': foot_path([(0.0, SR), (1.05, SR), (1.20, lifted(SR, R1, 0.16)), (1.32, R1), (1.80, R1), (1.92, Rs), (2.05, (Rs[0], Rs[1], 4, 0, 0.10)),
                             (2.25, lifted(Rs, Rb, 0.08)), (2.45, Rb)]),
             'L': foot_path([(0.0, SL), (1.25, SL), (1.36, lifted(SL, L1, 0.12)), (1.45, L1)])}
-    return keys, compose(keys, feet, mv)
+    return keys, compose(keys, feet, mv, root=True)
+
+
+CRIT_END = 0.9   # 致命攻撃で前へ進んだ m（game/data.js の CREATURES.forkman.crit.end.f と同じ）
 
 
 def frenzy_keys(F, S):
