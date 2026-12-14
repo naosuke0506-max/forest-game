@@ -156,9 +156,9 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
     let busy = 0;
     for (const x of P.turns.keys()) if (x !== c && x.prey === t) busy++;
     if (busy >= K.attackers + 1) return false;   // もう満ちている：囲んで待つ（すぐそばなら輪まで下がる）
+    if ((P.rest.get(c) ?? -1) > now) return false;   // 攻め終えて休む間（rest 秒）は、番の外からも攻めない（輪まで下がって、ほかの者に譲る）
     const toMe = Math.abs(wrap(yawTo(t, c.x, c.z) - t.yaw));   // 相手の正面から、自分の向きまで（度）
-    const grab = (t.helpless > 0 && d < 2.8) || (d < 2.2 && toMe < 50)
-      || (toMe > 180 - K.flank && d < K.ring + 1.5 && (P.rest.get(c) ?? -1) <= now);
+    const grab = (t.helpless > 0 && d < 2.8) || (d < 2.2 && toMe < 50) || (toMe > 180 - K.flank && d < K.ring + 1.5);
     if (grab) P.turns.set(c, now + K.turn * 0.6);
     return grab;
   }
