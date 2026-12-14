@@ -339,7 +339,7 @@
     英雄は `<名前>-<1〜3>.jpg`、魔物は `<名前>.jpg`）、`SCENES_READY` にその名前（例 `shield-1`）を足す。英雄の 3 枚は傳記の字の間の挿絵（`js/ui/codex.js` の `taleParts`・`placeFig`）。
     卷・本を足すときは `build_books.py` の `THEMES` に形を足して描き、`.cx-theme-*` の字の色を足す。蒼溟聖騎と水龍の話は利用者が決めた（変えない）。陣（蒼・紅）と縁は Claude の案
     名場面の繪は 2026-12-13 に 25 枚とも届いて貼った。立ち姿（1 人ずつの最初の頁の挿絵）は利用者が ChatGPT で作り直す（指示文は `docs/codex-portraits.md`。
-    届いたら `assets/codex/portraits/<名前>.jpg` に置き、`PORTRAITS_READY` に足す。今の切り抜き `assets/codex/<名前>.jpg` は消さない）。
+    届いたら `assets/codex/portraits/<名前>.jpg` に置き、`PORTRAITS_READY` に足す。今の切り抜き `assets/codex/<名前>.jpg` は消さない。2026-12-14 に 13 枚とも届いて貼った＝1024×1024・JPEG 品質 82）。
     立ち姿は 2026-12-14 から**背景は真っ黒・人物と力の輪郭は黄金色**（利用者の指示。英雄も魔物も）。頁では枠いっぱいの黒い板（`.cx-plate.painted`。卷の色の掛け方はしない）。
     蒼溟聖騎（水龍に背を預け、剣を地に突き刺して腕を組む仁王立ち）・紫電劍聖（赤い目・虎の霊・薄い龍）は利用者が決めた姿、ほかの英雄 4 人と魔物 7 体の背後の存在は Claude の案。指示文は 1 人ずつ丸ごと写して送れる形（【人物】【背後】【姿】【顔つき】【まとう力】【絵の決まり】）。確かめは作業用の場所の `portraitlab.js`（`MOCK=1` で仮の黒地の繪）。指示文を直したら、claude.ai の Artifact「圖鑑の繪の指示文」の札（写す文 `textarea.full` と見せる文 `pre.prompt`）も同じ中身に替える（2026-12-14：替え忘れて、古い白地の指示文のままだった）
     頁の汚れ（2026-12-13）は `tools/codex/make_paper.py` → `assets/codex/paper/`、並べ方は `codex.js` の `ageHtml`（頁の番号で決まる乱数）、濃さは卷ごとの `--age`。
