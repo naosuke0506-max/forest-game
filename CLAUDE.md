@@ -221,7 +221,7 @@
     確かめは `server/relay/test.mjs`（`npm run dev` の手元の中継で 15 項目）と、作業用の場所の `nettest_relay.js`（別々の 2 つのブラウザーを手元の中継でつなぎ、相手の画面から試合まで）。
     中継の中身・送る形を変えたら、両方を回す
   - **公開の中継に替えた**（2026-12-13。利用者が選んだ：Cloudflare の鍵が通らず「そちらで完結できませんか」。`docs/DESIGN.md` の「公開の中継（MQTT）に替えた」）：
-    ふだんは `transport.js` の mqtt（MQTT の公開サーバー `PUBLIC_BROKERS`＝EMQX → HiveMQ。アカウント・鍵は要らない）。`RELAY_URL` を書けば Cloudflare の中継に戻る（`server/relay/` は残している）。
+    ふだんは `transport.js` の mqtt（MQTT の公開サーバー `PUBLIC_BROKERS`＝Eclipse（443 番。学校の Wi-Fi で通りやすいように主にした）→ EMQX → HiveMQ。アカウント・鍵は要らない）。`RELAY_URL` を書けば Cloudflare の中継に戻る（`server/relay/` は残している）。
     つなぎ直し・溜める・間引く・合図は `socketTransport` で共通。試合の始まりは、子から返事が来るまで送り直す（`net-host.js` の `sendStart`）。
     **この作業の機械からは公開の中継へつなげない**（WebSocket と 443 より外の番号が通らない）。確かめは手元の mosquitto（`apt-get install mosquitto`・`listener 9001`＋`protocol websockets`）で、
     作業用の場所の `mqtt/transporttest.mjs`（計算だけ 26 項目）・`nettest_mqtt.js`（`?relay=ws://127.0.0.1:9001/mqtt` で別々の 2 つのブラウザー）。Cloudflare の道は `mqtt/relayclient.mjs`
@@ -340,6 +340,8 @@
     卷・本を足すときは `build_books.py` の `THEMES` に形を足して描き、`.cx-theme-*` の字の色を足す。蒼溟聖騎と水龍の話は利用者が決めた（変えない）。陣（蒼・紅）と縁は Claude の案
     名場面の繪は 2026-12-13 に 25 枚とも届いて貼った。立ち姿（1 人ずつの最初の頁の挿絵）は利用者が ChatGPT で作り直す（指示文は `docs/codex-portraits.md`。
     届いたら `assets/codex/portraits/<名前>.jpg` に置き、`PORTRAITS_READY` に足す。今の切り抜き `assets/codex/<名前>.jpg` は消さない）。
+    立ち姿は 2026-12-14 から**背景は真っ黒・人物と力の輪郭は黄金色**（利用者の指示。英雄も魔物も）。頁では枠いっぱいの黒い板（`.cx-plate.painted`。卷の色の掛け方はしない）。
+    蒼溟聖騎（水龍に背を預ける）・紫電劍聖（赤い目・虎の霊・薄い龍）は利用者が決めた姿、ほかの英雄 4 人は Claude の案。確かめは作業用の場所の `portraitlab.js`（`MOCK=1` で仮の黒地の繪）
     頁の汚れ（2026-12-13）は `tools/codex/make_paper.py` → `assets/codex/paper/`、並べ方は `codex.js` の `ageHtml`（頁の番号で決まる乱数）、濃さは卷ごとの `--age`。
     捲る紙は縦の帯 10 本（`LEAF_STRIPS`・`leafShape`）。帯ごとに頁の中身を写すので、頁の中身に id を付けない。確かめは作業用の場所の `leaflab.js`（捲る途中で止めて撮る。BACK=1 で戻る向き）
   - **中世の魔物を物語に入れた**（2026-12-13。利用者の指示「クリーチャーが全く絡んでこないので、クリーチャーも登場させてください」）：小鬼族（小鬼・鬼獒・鬼犀・鬼象・鬼后・鬼王）と
