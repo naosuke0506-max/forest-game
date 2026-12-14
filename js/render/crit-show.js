@@ -34,7 +34,7 @@ export function createCritShow({ camera, player, views, me, heightAt }) {
   /**
    * 構図：2 人の真ん中を、2 人を結ぶ線の横から見る（入れる人の右側を先に試す）。置けなければ近づける・斜めにする。
    * カメラのまわり（margin）にも空きが要り、カメラから 2 人の腰が見えること。
-   * 茂み・若木の葉や背の高い草が手前をふさがない所を先に探し（player.leafy・player.grassAt。main.js）、どこもふさがる時だけそれを見ずに選ぶ。
+   * 茂み・若木の葉や背の高い草が手前をふさがない所を先に探し（player.leafy・player.grassAt。main.js）、どこも草がふさぐ時は葉だけを避け、それでも無い時だけどちらも見ずに選ぶ。
    * 地面の起伏や草が手前をふさぐ時は、カメラを上げて見下ろす（カメラの所の地面から 1.35 m → 2.0 m → 2.6 m → 3.2 m）。2 人のまわりの草は、どこから見てもかかるので見ない
    */
   function compose(A, T) {
@@ -80,24 +80,27 @@ export function createCritShow({ camera, player, views, me, heightAt }) {
     // 2 人が背の高い草の中にいる時は、はじめから高い所から見下ろす（倒れた人は草に埋もれるため）
     const inGrass = !under && player.grassAt && (player.grassAt(ax, az) > 0 || player.grassAt(tx, tz) > 0);
     const lifts = inGrass ? [2.6, 3.2] : [1.35, 2.0, 2.6, 3.2];
-    for (const strict of [true, false]) {
+    // 3 段で探す：2＝葉と草を見る → 1＝葉だけ見る（どこから見ても草がかかる時。草より高い所から先に試す）→ 0＝どちらも見ない
+    //   （2026-12-14：まわりに背の高い草が多いと 2 がどこも通らず、前は葉も見ない所へ落ちて、手前の茂みで 2 人が隠れた）
+    for (const tier of [2, 1, 0]) {
+      const strict = tier === 2;
       for (const k of [1, 0.8, 0.62]) {
         for (const turn of [0, 35, -35, 60, -60]) {   // 0：真横・±35・±60：入れる人の後ろ寄り・前寄りへ回す
           for (const s of [1, -1]) {
             const r = (turn * s * Math.PI) / 180, c = Math.cos(r), sn = Math.sin(r);
             const nx = (rx * c - ux * sn) * s, nz = (rz * c - uz * sn) * s;
             const px = mx + nx * D * k, pz = mz + nz * D * k;
-            if (strict && leafy(px, pz)) continue;
+            if (tier > 0 && leafy(px, pz)) continue;
             // 高さはカメラの所の地面から（2 人より高い土手の上では、2 人の足もとから測ると草の中に入った）
             const ground = under ? y : Math.max(y, heightAt(px, pz));
-            for (const lift of strict ? lifts : [1.35]) {
+            for (const lift of strict ? lifts : tier === 1 ? [2.6, 2.0, 1.35] : [1.35]) {
               const py = ground + lift;
               if (strict && grassy(px, py, pz)) continue;
               if (!ok(px, py, pz, mid)) continue;
               const m = 0.35;
               if (![[nx * m, 0, nz * m], [rz * m, 0, -rx * m], [-rz * m, 0, rx * m], [0, m, 0]].every(([ox, oy, oz]) => ok(px + ox, py + oy, pz + oz, mid))) continue;
               if (player.cameraClear && !(player.cameraClear(ax, yOf(A) + 0.9, az, [px, py, pz]) && player.cameraClear(tx, yOf(T) + 0.9, tz, [px, py, pz]))) continue;
-              return { p: [px, py, pz], l: [mx, y + (lift > 1.5 ? 0.8 : 0.95), mz], drift: [ux * 0.22 * s, uz * 0.22 * s] };
+              return { p: [px, py, pz], l: [mx, y + (lift > 1.5 ? 0.8 : 0.95), mz], drift: [ux * 0.22 * s, uz * 0.22 * s], tier };
             }
           }
         }
