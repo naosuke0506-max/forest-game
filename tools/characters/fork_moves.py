@@ -21,7 +21,7 @@ import math
 from ik_rig import *   # noqa: F401,F403
 from mathutils import Vector
 
-LH = 0.50          # ふだんの左手：右手から柄の上を叉の側へ（m）
+LH = 0.42          # ふだんの左手：右手から柄の上を叉の側へ（m。届かなければ右手の側へ滑らせる＝Fork.reach_lh）
 FORK_ROOT = 1.0    # 叉の根元（歯の付け根の少し手前）：右手から（m）
 LEFT_E = (-1, 0, 0)   # 歯の並ぶ向き：左（右手は上から握る＝歯が横に寝る）
 
@@ -39,21 +39,35 @@ class Fork:
         h, K = rig.rest_h, rig.K
         self.sh = -h['R_Upperarm'].x / K       # 肩の幅の半分（m）
         self.ar = rig.AR / K                    # 腕の長さ（m）
+        print('黑叉の寸法', '肩の幅の半分', round(self.sh, 3), '腕', round(self.ar, 3), '肩の高さ', round(h['R_Upperarm'].z / K, 3),
+              '腰の高さ', round(h['Hip'].z / K, 3), '肩の前後', round(-h['R_Upperarm'].y / K, 3), round(-h['Spine02'].y / K, 3))
 
-    def arms(self, rear, d, yaw=0.0, lh=LH, edge=LEFT_E, pole=(0.7, -0.4, -1), lpole=(-0.6, -1, 0.1)):
+    def arms(self, rear, d, yaw=0.0, lh=LH, edge=LEFT_E, pole=(0.7, -0.4, -1), lpole=(-0.6, -1, 0.1), reach=0.46):
         """右手（柄尻）の所 rear（m。両肩の真ん中から、胸の向きで 右・上・前）と叉の向き d から、右手と左手の書き方。
         lh：左手は柄の上を叉の側へ lh m。edge：歯の並ぶ向き（胸の向き。叉の向きに直角にして使う）"""
         dn = Vector(d).normalized()
+        lh = self.reach_lh(Vector(rear), dn, lh, reach)
         rh = Vector(rear) - Vector((self.sh, 0, 0))
         R = {'grip': rot_y(tuple(rh / self.ar), yaw), 'blade': rot_y(tuple(dn), yaw), 'edge': rot_y(tuple(edge), yaw),
              'pole': rot_y(pole, yaw)}
         L = {'hilt': lh, 'grip2': 1.0, 'roll': 0.0, 'pole': rot_y(lpole, yaw)}
         return R, L
 
-    def pose(self, base, yaw, chest, rear, d, hip=None, pitch=None, lh=LH, edge=LEFT_E, pole=(0.7, -0.4, -1), lpole=(-0.6, -1, 0.1), **kw):
+    def reach_lh(self, rear, dn, lh, R=0.46, lo=0.22):
+        """左手が届く所（左肩から R m 以内）まで、柄の上を右手の側へ滑らせた lh（この体は腕が短く、決めた所に届かないことがある）"""
+        v = rear - Vector((-self.sh, 0, 0))
+        if (v + dn * lh).length <= R:
+            return lh
+        b = v.dot(dn)
+        disc = b * b - v.length_squared + R * R
+        if disc < 0:
+            return max(lo, min(lh, -b))
+        return max(lo, min(lh, -b + math.sqrt(disc)))
+
+    def pose(self, base, yaw, chest, rear, d, hip=None, pitch=None, lh=LH, edge=LEFT_E, pole=(0.7, -0.4, -1), lpole=(-0.6, -1, 0.1), reach=0.46, **kw):
         """腰の向き yaw（度）・胸のひねり chest（yaw, pitch, roll）。rear・d・edge は胸の向き（腰＋胸のひねり）で書く"""
         yt = yaw + chest[0]
-        R, L = self.arms(rear, d, yt, lh, edge, pole, lpole)
+        R, L = self.arms(rear, d, yt, lh, edge, pole, lpole, reach)
         out = P(base, hip_rot=(yaw, base['hip_rot'][1] if pitch is None else pitch, 0), chest=chest, R=R, L=L, **kw)
         if hip is not None:
             out['hip'] = hip
@@ -67,10 +81,10 @@ SL, SR = (-0.14, 0.22, 8, 0, 0), (0.22, -0.22, 38, 0, 0)
 def stance(F):
     """構え：体を右へ開いて腰を少し落とし、左足が前。右手は右の腰で柄尻を握り、叉を前へ向ける（歯は横に寝る）"""
     base = {
-        'hip': (0.0, -0.07, 0.0), 'hip_rot': (26, 8, 0), 'chest': (6, 8, 0), 'look': (0, 0), 'look_k': 0.85,
+        'hip': (0.0, -0.07, 0.0), 'hip_rot': (32, 8, 0), 'chest': (10, 8, 0), 'look': (0, 0), 'look_k': 0.85,
         'R_clav': 0.0, 'L_clav': 0.0, 'L_foot': SL, 'R_foot': SR,
     }
-    base['R'], base['L'] = F.arms((0.20, -0.36, 0.02), hd(-32, 10), 32)
+    base['R'], base['L'] = F.arms((0.20, -0.33, 0.04), hd(-42, 10), 42)
     return base
 
 
@@ -174,7 +188,7 @@ def walk_fn(F, S):
         yaw = 6 - 6 * math.sin(2 * math.pi * (u - 0.06))
         cy = 2 - (yaw - 6) * 0.8
         roll = 2.5 * math.sin(2 * math.pi * (u - 0.06))
-        return F.pose(S, yaw, (cy, 4, roll), (0.18, -0.40 + 0.01 * c, 0.10), hd(-28, 58), hip=(x, y, 0.0), pitch=5, look=(0, 0),
+        return F.pose(S, yaw, (cy, 4, roll), (0.16, -0.38 + 0.01 * c, 0.12), hd(-50, 55), hip=(x, y, 0.0), pitch=5, look=(0, 0),
                       lpole=(-0.7, -1, -0.1), L_foot=gait_foot(u, -0.13, -4, stride, duty, 0.10), R_foot=gait_foot(u - 0.5, 0.16, 8, stride, duty, 0.10))
     return fn
 
@@ -210,12 +224,12 @@ C2_STEPS = [(0.10, 0.28, 0.45)]
 def c1_fn(F, S):
     """一撃目（利用者の指示）：腰を落とし叉の先を地面近くまで下げ（0.14 秒）、左足を一歩前へ踏み出しながら（0.14〜0.38）、
     叉を下から上へすくうように突き上げる（当たりは 0.40 秒）。右足を引き寄せて構えに戻る（0.62〜0.86 秒）"""
-    crouch = F.pose(S, 30, (4, 14, 0), (0.22, -0.46, -0.04), hd(-32, -26), hip=(0.0, -0.20, -0.02), pitch=16, look=(0, 6))
-    low = F.pose(S, 24, (2, 16, 0), (0.20, -0.48, 0.06), hd(-28, -20), hip=(0.0, -0.22, 0.04), pitch=18, look=(0, 6))
-    scoop = F.pose(S, 16, (0, 12, 0), (0.18, -0.44, 0.24), hd(-22, -2), hip=(0.0, -0.18, 0.08), pitch=16, look=(0, 2))
-    hit = F.pose(S, 6, (-4, 4, 0), (0.12, -0.30, 0.42), hd(-12, 26), hip=(0.0, -0.11, 0.10), pitch=10, look=(0, -8),
+    crouch = F.pose(S, 36, (6, 14, 0), (0.22, -0.44, 0.0), hd(-42, -26), hip=(0.0, -0.20, -0.02), pitch=16, look=(0, 6))
+    low = F.pose(S, 30, (4, 16, 0), (0.20, -0.46, 0.08), hd(-34, -20), hip=(0.0, -0.22, 0.04), pitch=18, look=(0, 6))
+    scoop = F.pose(S, 22, (2, 12, 0), (0.18, -0.42, 0.24), hd(-24, -2), hip=(0.0, -0.18, 0.08), pitch=16, look=(0, 2))
+    hit = F.pose(S, 10, (-4, 4, 0), (0.12, -0.30, 0.40), hd(-6, 22), hip=(0.0, -0.11, 0.10), pitch=10, look=(0, -8),
                  lpole=(-0.6, -1, -0.2), R_clav=6.0)
-    follow = F.pose(S, 4, (-4, 0, 0), (0.10, -0.22, 0.44), hd(-10, 40), hip=(0.0, -0.10, 0.08), pitch=8, look=(0, -12),
+    follow = F.pose(S, 6, (-4, 0, 0), (0.10, -0.24, 0.42), hd(-2, 30), hip=(0.0, -0.10, 0.08), pitch=8, look=(0, -12),
                     lpole=(-0.6, -1, -0.3), R_clav=8.0, L_clav=6.0)
     keys = [(0.0, S, None), (0.14, crouch, 'io'), (0.28, low, 'io'), (0.35, scoop, 'i'), (0.40, hit, 'l'), (0.52, follow, 'o'),
             (0.70, P(follow, hip=(0.0, -0.10, 0.06)), 'io'), (0.95, S, 'io')]
@@ -231,10 +245,10 @@ def c1_fn(F, S):
 def c2_fn(F, S, start):
     """二撃目（Claude の案）：右足を引き寄せながら叉を腰へ引き戻して溜め（0.12 秒）、左足をもう一歩踏み込んで、
     腰をひねって胸へまっすぐ突く（当たりは 0.28 秒）。右足を引き寄せて構えに戻る"""
-    chamber = F.pose(S, 36, (8, 8, 0), (0.24, -0.34, -0.14), hd(-40, 8), hip=(0.0, -0.10, -0.04), pitch=8, look=(0, 0))
-    hit = F.pose(S, 2, (-10, 10, 0), (0.04, -0.30, 0.42), hd(-4, 6), hip=(0.0, -0.13, 0.12), pitch=14, look=(0, 2),
+    chamber = F.pose(S, 40, (8, 8, 0), (0.26, -0.32, -0.18), hd(-48, 8), hip=(0.0, -0.11, -0.07), pitch=4, look=(0, 0))
+    hit = F.pose(S, 2, (-10, 10, 0), (0.08, -0.28, 0.42), hd(8, 6), hip=(0.0, -0.15, 0.17), pitch=18, look=(0, 2),
                  lpole=(-0.5, -1, -0.2), R_clav=4.0)
-    hold = P(hit, hip=(0.0, -0.13, 0.11))
+    hold = P(hit, hip=(0.0, -0.15, 0.16))
     keys = [(0.0, start, None), (0.12, chamber, 'io'), (0.22, P(chamber, hip=(0.0, -0.11, 0.02)), 'i'), (0.28, hit, 'l'), (0.40, hold, 'o'),
             (0.85, S, 'io')]
     mv = steps_moved(C2_STEPS)
@@ -254,7 +268,7 @@ def c3_fn(F, S, start):
     wind = F.pose(S, 58, (34, 6, 4), (0.20, -0.34, 0.04), hd(-16, -4), hip=(0.02, -0.12, -0.04), pitch=8, look=(30, 0),
                   pole=(0.8, -0.3, -0.8), lpole=(-0.5, -1, 0.3))
     pre = F.pose(S, 34, (16, 8, 2), (0.18, -0.34, 0.10), hd(-16, -4), hip=(0.0, -0.14, 0.0), pitch=10, look=(8, 2))
-    hit = F.pose(S, 6, (-4, 10, -4), (0.14, -0.32, 0.18), hd(-14, -6), hip=(-0.02, -0.15, 0.05), pitch=12, look=(-6, 2))
+    hit = F.pose(S, 6, (-4, 10, -4), (0.14, -0.32, 0.18), hd(-2, -6), hip=(-0.02, -0.15, 0.05), pitch=12, look=(-6, 2))
     follow = F.pose(S, -36, (-30, 10, -8), (0.10, -0.30, 0.16), hd(-14, -2), hip=(-0.05, -0.15, 0.05), pitch=12, look=(-40, 2),
                     pole=(0.6, -0.5, -0.6), lpole=(-0.8, -0.8, 0.4))
     hold = P(follow, hip=(-0.05, -0.14, 0.04))
@@ -279,7 +293,7 @@ def heavy_fn(F, S):
     """強擊の一段目（利用者の指示）：叉を頭の上へ振りかぶり（柄尻の右手は額の前、叉は頭の後ろへ寝かせる）、溜めたまま
     右・左・右と三歩大きく前へ進み（体はゲームが運ぶ）、体を反らしてから、勢いよく前の地面へ振り下ろす（当たりは 1.36 秒）。
     地面に刺さった叉を、柄を手前へこじって抜き、足をそろえて構えに戻る"""
-    def over(hip=(0.0, -0.06, 0.0), pitch=6, rear=(0.12, 0.22, 0.16), d=hd(-10, 128), yaw=6, chest=(0, -4, 0), look=(0, -4)):
+    def over(hip=(0.0, -0.06, 0.0), pitch=6, rear=(0.12, 0.34, 0.20), d=hd(-6, 150), yaw=6, chest=(0, -4, 0), look=(0, -4)):
         """振りかぶったまま：右手（柄尻）は額の前の上、叉は頭の後ろの上へ（歯は背中の上）"""
         return F.pose(S, yaw, chest, rear, d, hip=hip, pitch=pitch, pole=(1, 0.3, -0.3), lpole=(-1, 0.4, -0.2), look=look,
                       edge=(-1, 0, 0), R_clav=18.0, L_clav=16.0)
@@ -292,19 +306,19 @@ def heavy_fn(F, S):
          (1.05, over(hip=(0.0, -0.04, 0.05), pitch=14, yaw=-4), 'io'),
          (1.20, over(hip=(0.0, -0.10, 0.02), pitch=6, yaw=-6), 'i'),
          # 頂：体を反らしきって、叉を背中の後ろへいちばん深く引く
-         (1.28, over(hip=(0.0, -0.09, -0.04), pitch=-6, rear=(0.10, 0.26, 0.10), d=hd(-8, 140), chest=(0, -14, 0), look=(0, -8)), 'o'),
+         (1.28, over(hip=(0.0, -0.09, -0.04), pitch=-6, rear=(0.10, 0.37, 0.14), d=hd(-6, 162), chest=(0, -14, 0), look=(0, -8)), 'o'),
          # 振り下ろす：叉が頭の上（真上）→ 前の斜め上 → 前の地面へ
-         (1.31, F.pose(S, -4, (0, -4, 0), (0.10, 0.20, 0.22), hd(-6, 96), hip=(0.0, -0.10, 0.0), pitch=2, pole=(1, 0.3, -0.3),
+         (1.31, F.pose(S, -4, (0, -4, 0), (0.10, 0.20, 0.22), hd(4, 96), hip=(0.0, -0.10, 0.0), pitch=2, pole=(1, 0.3, -0.3),
                        lpole=(-1, 0.4, -0.2), look=(0, -2), R_clav=16.0, L_clav=14.0), 'i'),
-         (1.335, F.pose(S, -6, (0, 10, 0), (0.08, -0.02, 0.32), hd(-4, 40), hip=(0.0, -0.14, 0.06), pitch=14, pole=(0.8, -0.3, -0.6),
+         (1.335, F.pose(S, -6, (0, 10, 0), (0.08, -0.02, 0.32), hd(6, 40), hip=(0.0, -0.14, 0.06), pitch=14, pole=(0.8, -0.3, -0.6),
                         lpole=(-0.8, -0.3, -0.4), look=(0, 6), R_clav=10.0, L_clav=8.0), 'i')]
-    hit = F.pose(S, -8, (-2, 26, 0), (0.06, -0.40, 0.40), hd(-4, -36), hip=(0.0, -0.22, 0.12), pitch=26, pole=(0.7, -0.6, -0.4),
+    hit = F.pose(S, -8, (-2, 26, 0), (0.06, -0.40, 0.40), hd(10, -36), hip=(0.0, -0.22, 0.12), pitch=26, pole=(0.7, -0.6, -0.4),
                  lpole=(-0.7, -0.6, -0.1), look=(0, 22))
     k.append((HEAVY_HIT, hit, 'l'))
     k.append((1.48, P(hit, hip=(0.0, -0.25, 0.13), pitch=28), 'o'))
     k.append((1.70, P(hit, hip=(0.0, -0.23, 0.12)), 'io'))
     # こじって抜く（叉の先は地面のまま、柄尻を下げて手前へ）
-    k.append((1.95, F.pose(S, -2, (0, 14, 0), (0.08, -0.48, 0.18), hd(-4, -8), hip=(0.0, -0.18, 0.06), pitch=16, look=(0, 10)), 'io'))
+    k.append((1.95, F.pose(S, -2, (0, 14, 0), (0.08, -0.48, 0.18), hd(2, -8), hip=(0.0, -0.18, 0.06), pitch=16, look=(0, 10)), 'io'))
     k.append((2.25, P(S, hip=(0.0, -0.09, 0.02)), 'io'))
     k.append((2.60, S, 'io'))
     mv = steps_moved(HEAVY_STEPS)
@@ -327,10 +341,10 @@ def heavy_fn(F, S):
 def heavy2_fn(F, S, start):
     """強擊の二段目（Claude の案）：地面に刺さった叉の柄を握り直して腰を落とし（0.18 秒）、左足を踏み込みながら（0.15〜0.40）、
     叉を地面から引き抜きざま、下から前へ大きくすくい上げる（当たりは 0.42 秒。当たると跳ね飛ばす）。構えに戻る"""
-    brace = F.pose(S, 10, (0, 22, 0), (0.12, -0.52, 0.16), hd(-8, -30), hip=(0.0, -0.26, 0.04), pitch=22, look=(0, 16))
-    hit = F.pose(S, 0, (-6, -2, 0), (0.08, -0.36, 0.36), hd(-8, 46), hip=(0.0, -0.10, 0.08), pitch=4, look=(0, -14),
+    brace = F.pose(S, 10, (0, 22, 0), (0.12, -0.50, 0.16), hd(-10, -30), hip=(0.0, -0.26, 0.04), pitch=22, look=(0, 16))
+    hit = F.pose(S, 0, (-6, -2, 0), (0.08, -0.36, 0.36), hd(6, 46), hip=(0.0, -0.10, 0.08), pitch=4, look=(0, -14),
                  lpole=(-0.6, -1, -0.3), R_clav=8.0, L_clav=6.0)
-    follow = F.pose(S, -2, (-6, -8, 0), (0.08, -0.22, 0.36), hd(-6, 66), hip=(0.0, -0.08, 0.04), pitch=0, look=(0, -20),
+    follow = F.pose(S, -2, (-6, -8, 0), (0.08, -0.22, 0.36), hd(8, 66), hip=(0.0, -0.08, 0.04), pitch=0, look=(0, -20),
                     pole=(0.8, -0.2, -0.6), lpole=(-0.7, -0.6, -0.4), R_clav=12.0, L_clav=10.0)
     keys = [(0.0, start, None), (0.18, brace, 'io'), (0.34, P(brace, hip=(0.0, -0.22, 0.08)), 'i'), (0.42, hit, 'l'), (0.58, follow, 'o'),
             (0.80, P(follow, hip=(0.0, -0.09, 0.03)), 'io'), (1.30, S, 'io')]
@@ -346,7 +360,7 @@ def heavy2_fn(F, S, start):
 
 # ---- 押出（特殊攻撃） ----
 PUSH_STEPS = [(0.26, 0.46, 0.6)]
-PUSH_LH = 0.98     # 押出の左手：叉の根元
+PUSH_LH = 0.90     # 押出の左手：叉の根元（右手から 0.9 m。腕の短い体で、両手を肩幅より広く開いて届く所）
 
 
 def push_fn(F, S):
@@ -355,13 +369,13 @@ def push_fn(F, S):
     両腕を戻し、左手を柄の中ほどへ戻して構えに戻る"""
     # 柄を横に寝かせる：右手（柄尻）は右、叉は左へ。歯は前（edge 前）
     def bar(f, u=-0.20, hip=(0.0, -0.10, 0.0), pitch=8, yaw=4, chest=(-4, 6, 0), look=(0, 0), clav=0.0):
-        return F.pose(S, yaw, chest, (PUSH_LH / 2 - 0.02, u, f), hd(-90, 4), hip=hip, pitch=pitch, lh=PUSH_LH, edge=(0, 0, 1),
+        return F.pose(S, yaw, chest, (PUSH_LH / 2, u, f), hd(-90, 4), hip=hip, pitch=pitch, lh=PUSH_LH, edge=(0, 0, 1), reach=0.53,
                       pole=(0.8, -1, -0.4), lpole=(-0.8, -1, -0.4), look=look, R_clav=clav, L_clav=clav)
     slide = F.pose(S, 16, (2, 8, 0), (0.22, -0.32, 0.06), hd(-50, 6), lh=0.75, hip=(0.0, -0.09, 0.0), pitch=8)
-    pull = bar(0.14, hip=(0.0, -0.12, -0.04), pitch=6, yaw=8, chest=(-2, 4, 0))
-    hit = bar(0.46, u=-0.18, hip=(0.0, -0.14, 0.12), pitch=14, yaw=0, chest=(-4, 10, 0), look=(0, 4), clav=8.0)
-    hold = P(hit, hip=(0.0, -0.14, 0.11))
-    back = bar(0.22, hip=(0.0, -0.10, 0.02), pitch=8, yaw=8)
+    pull = bar(0.10, hip=(0.0, -0.12, -0.04), pitch=6, yaw=8, chest=(-2, 4, 0))
+    hit = bar(0.36, u=-0.18, hip=(0.0, -0.15, 0.17), pitch=18, yaw=0, chest=(-4, 10, 0), look=(0, 4), clav=8.0)
+    hold = P(hit, hip=(0.0, -0.15, 0.16))
+    back = bar(0.16, hip=(0.0, -0.10, 0.02), pitch=8, yaw=8)
     keys = [(0.0, S, None), (0.10, slide, 'io'), (0.22, pull, 'io'), (0.36, P(pull, hip=(0.0, -0.13, 0.02)), 'i'), (0.44, hit, 'l'),
             (0.58, hold, 'o'), (0.80, back, 'io'), (0.95, F.pose(S, 16, (2, 8, 0), (0.22, -0.32, 0.06), hd(-50, 6), lh=0.75, hip=(0.0, -0.09, 0.0), pitch=8), 'io'),
             (1.20, S, 'io')]
@@ -385,11 +399,11 @@ def charge_fn(F, S):
     最後の一歩で踏ん張って、叉を突き上げる（当たりは 1.30 秒）。構えに戻る"""
     l0, l1, dist = CHARGE_LUNGE
     mv = lunged(l0, l1, dist)
-    level = F.pose(S, 18, (4, 14, 0), (0.22, -0.36, -0.06), hd(-20, 0), hip=(0.0, -0.16, 0.04), pitch=18, look=(0, -6))
+    level = F.pose(S, 18, (4, 14, 0), (0.22, -0.36, -0.06), hd(-22, 0), hip=(0.0, -0.16, 0.04), pitch=18, look=(0, -6))
     run = lambda k: F.pose(S, 16 + k * 4, (4 - k * 3, 14, 0), (0.22, -0.36 + 0.01 * k, -0.04), hd(-18, 2), hip=(0.0, -0.13 - 0.03 * abs(k), 0.10),
                            pitch=22, look=(0, -10))
-    hit = F.pose(S, 4, (-6, 6, 0), (0.12, -0.30, 0.40), hd(-10, 22), hip=(0.0, -0.14, 0.12), pitch=14, look=(0, -6), lpole=(-0.6, -1, -0.2), R_clav=6.0)
-    follow = F.pose(S, 2, (-6, 2, 0), (0.10, -0.24, 0.42), hd(-8, 34), hip=(0.0, -0.12, 0.08), pitch=10, look=(0, -10), lpole=(-0.6, -1, -0.3), R_clav=8.0)
+    hit = F.pose(S, 4, (-6, 6, 0), (0.12, -0.30, 0.40), hd(2, 22), hip=(0.0, -0.14, 0.12), pitch=14, look=(0, -6), lpole=(-0.6, -1, -0.2), R_clav=6.0)
+    follow = F.pose(S, 2, (-6, 2, 0), (0.10, -0.24, 0.42), hd(4, 34), hip=(0.0, -0.12, 0.08), pitch=10, look=(0, -10), lpole=(-0.6, -1, -0.3), R_clav=8.0)
     keys = [(0.0, S, None), (0.30, level, 'io')]
     t, k = 0.30, 1
     while t + 0.15 < 1.20:
@@ -432,16 +446,16 @@ def crit_fn(F, S):
     """致命攻撃（2.6 秒。正面から。無防備な相手へ）：叉を引いて溜め（0.40 秒）、胸へ突き立てる（0.62 秒。される側は crit_v で仰向けに倒れ始める）、
     押し倒すように突き込み、二歩踏み込んで（1.05〜1.45）、頭の上へ持ち上げた叉を、倒れた相手へ突き下ろす（1.65 秒）。
     右足で踏みつけて引き抜き（2.05 秒）、構えに戻る"""
-    chamber = F.pose(S, 36, (8, 6, 0), (0.24, -0.32, -0.16), hd(-40, 12), hip=(0.0, -0.10, -0.05), pitch=6, look=(0, -2))
-    stab = F.pose(S, 4, (-8, 6, 0), (0.06, -0.24, 0.42), hd(-6, 16), hip=(0.0, -0.12, 0.12), pitch=12, look=(0, 0), lpole=(-0.5, -1, -0.2), R_clav=6.0)
-    drive = F.pose(S, 2, (-6, 18, 0), (0.06, -0.36, 0.46), hd(-4, -14), hip=(0.0, -0.18, 0.14), pitch=20, look=(0, 14), lpole=(-0.5, -1, -0.1))
-    lift = F.pose(S, 2, (0, -6, 0), (0.08, 0.10, 0.18), hd(-6, 70), hip=(0.0, -0.06, 0.0), pitch=4, pole=(1, 0.2, -0.4), lpole=(-1, 0.2, -0.3),
+    chamber = F.pose(S, 36, (8, 6, 0), (0.24, -0.32, -0.12), hd(-44, 12), hip=(0.0, -0.10, -0.05), pitch=6, look=(0, -2))
+    stab = F.pose(S, 4, (-8, 6, 0), (0.08, -0.26, 0.40), hd(4, 16), hip=(0.0, -0.12, 0.12), pitch=12, look=(0, 0), lpole=(-0.5, -1, -0.2), R_clav=6.0)
+    drive = F.pose(S, 2, (-6, 18, 0), (0.08, -0.36, 0.42), hd(4, -14), hip=(0.0, -0.18, 0.14), pitch=20, look=(0, 14), lpole=(-0.5, -1, -0.1))
+    lift = F.pose(S, 2, (0, -6, 0), (0.08, 0.10, 0.18), hd(-2, 70), hip=(0.0, -0.06, 0.0), pitch=4, pole=(1, 0.2, -0.4), lpole=(-1, 0.2, -0.3),
                   look=(0, 18), R_clav=16.0, L_clav=12.0)
     top = P(lift, hip=(0.0, -0.07, -0.03))
-    down = F.pose(S, 0, (0, 34, 0), (0.04, -0.46, 0.40), hd(-2, -62), hip=(0.0, -0.28, 0.14), pitch=32, look=(0, 36), pole=(0.6, -0.6, -0.5),
+    down = F.pose(S, 0, (0, 34, 0), (0.06, -0.44, 0.38), hd(0, -62), hip=(0.0, -0.28, 0.14), pitch=32, look=(0, 36), pole=(0.6, -0.6, -0.5),
                   lpole=(-0.6, -0.6, -0.2))
     press = P(down, hip=(0.0, -0.30, 0.15), pitch=34)
-    yank = F.pose(S, -4, (0, 8, 0), (0.08, -0.18, 0.20), hd(-6, 30), hip=(0.0, -0.14, -0.02), pitch=6, look=(0, 16), R_clav=6.0)
+    yank = F.pose(S, -4, (0, 8, 0), (0.08, -0.18, 0.20), hd(4, 30), hip=(0.0, -0.14, -0.02), pitch=6, look=(0, 16), R_clav=6.0)
     keys = [(0.0, S, None), (0.40, chamber, 'io'), (0.56, P(chamber, hip=(0.0, -0.11, 0.02)), 'i'), (0.62, stab, 'l'), (0.80, drive, 'o'),
             (1.05, P(drive, hip=(0.0, -0.16, 0.10)), 'io'), (1.30, lift, 'io'), (1.50, top, 'io'), (1.60, P(top, hip=(0.0, -0.06, 0.02)), 'i'),
             (1.65, down, 'l'), (1.85, press, 'o'), (2.05, yank, 'o'), (2.60, S, 'io')]
