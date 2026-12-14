@@ -107,7 +107,7 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
     for (const [x, until] of P.turns) {
       const xm = mindOf(x);
       const done = xm.struck && !x.action;
-      if (!x.alive || x.mood !== 'chase' || until <= now || done) {
+      if (!x.alive || x.mood !== 'chase' || (until <= now && !x.action) || done) {   // 時間切れでも、出している技は終えてから返す
         P.turns.delete(x);
         if (done || until <= now) P.rest.set(x, now + K.rest);
         xm.struck = false;
@@ -146,16 +146,21 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
   }
   /**
    * 攻めてよいか：番を持っている・相手が無防備（致命攻撃の好機）・相手がすぐそばでこちらを向いている（身を守る）・
-   * 相手が背を向けていて、背中側の flank 度の中の近くにいる（割り込む。番をもらう）
+   * 相手が背を向けていて、背中側の flank 度の中の近くにいる（割り込む）。
+   * 番の外の 3 つは、同じ相手を攻めている仲間が attackers + 1 体より少ない時だけで、番をもらう（数に入る）。
+   * 2026-12-14：本物の森で、押されて寄った待つ者がみな「身を守る」で攻め、4 体が一度に技を出していた
    */
   function packTurn(c, t, d, K) {
     const P = packState(c);
     if (P.turns.has(c)) return true;
-    if (t.helpless > 0 && d < 2.8) return true;
+    let busy = 0;
+    for (const x of P.turns.keys()) if (x !== c && x.prey === t) busy++;
+    if (busy >= K.attackers + 1) return false;   // もう満ちている：囲んで待つ（すぐそばなら輪まで下がる）
     const toMe = Math.abs(wrap(yawTo(t, c.x, c.z) - t.yaw));   // 相手の正面から、自分の向きまで（度）
-    if (d < 2.2 && toMe < 50) return true;
-    if (toMe > 180 - K.flank && d < K.ring + 1.5 && (P.rest.get(c) ?? -1) <= now) { P.turns.set(c, now + K.turn * 0.6); return true; }
-    return false;
+    const grab = (t.helpless > 0 && d < 2.8) || (d < 2.2 && toMe < 50)
+      || (toMe > 180 - K.flank && d < K.ring + 1.5 && (P.rest.get(c) ?? -1) <= now);
+    if (grab) P.turns.set(c, now + K.turn * 0.6);
+    return grab;
   }
   /**
    * 番を待つ：相手のまわり ring m の、自分の囲む向き（referee の slots）へ、相手の方を向いたまま歩いて待つ。
