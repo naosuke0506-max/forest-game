@@ -72,10 +72,11 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
   /**
    * 群れの覚え：turns＝攻める番の終わる時刻（体 → 秒）・rest＝攻め終えた者が、また番をもらえる時刻・slots＝待つ者の囲む向き（度）・
    * trail＝先頭の足跡（歩き回る先頭が 1.5 m 進むごとに 1 つ。新しい 40 個まで。遅れた仲間がたどる＝trailStep）
+   * since＝番を待ち始めた時刻（長く待った者ほど、先に番をもらう）
    */
   function packState(c) {
     let P = packs.get(c.pack);
-    if (!P) packs.set(c.pack, P = { turns: new Map(), rest: new Map(), slots: new Map(), trail: [], seen: now });
+    if (!P) packs.set(c.pack, P = { turns: new Map(), rest: new Map(), slots: new Map(), since: new Map(), trail: [], seen: now });
     return P;
   }
   /**
@@ -115,7 +116,7 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
     }
     P.slots.clear();
     const byTarget = new Map();
-    for (const x of mates) if (x.mood === 'chase' && x.prey) (byTarget.get(x.prey) || byTarget.set(x.prey, []).get(x.prey)).push(x);
+    for (const x of mates) if (x.mood === 'chase' && x.prey) (byTarget.get(x.prey) || byTarget.set(x.prey, []).get(x.prey)).push(x); else P.since.delete(x);
     for (const [t, L] of byTarget) {
       const holding = L.filter((x) => P.turns.has(x));
       const behind = (x) => {   // 相手の背中側にいるほど 1（正面は 0）
@@ -124,9 +125,12 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       };
       let free = K.attackers - holding.length;
       const waiting = L.filter((x) => !P.turns.has(x));
+      for (const x of holding) P.since.delete(x);
+      for (const x of waiting) if (!P.since.has(x)) P.since.set(x, now);
       if (free > 0) {
+        // 背中側・近い者ほど先に。長く待った者も先に（1 秒で 0.6。相手の正面で待つ者が、いつまでも番をもらえないことの無いように。2026-12-14）
         const pick = waiting.filter((x) => (P.rest.get(x) ?? -1) <= now)
-          .map((x) => ({ x, score: behind(x) * 3 - Math.hypot(x.x - t.x, x.z - t.z) / 4 }))
+          .map((x) => ({ x, score: behind(x) * 3 - Math.hypot(x.x - t.x, x.z - t.z) / 4 + (now - P.since.get(x)) * 0.6 }))
           .sort((a, b) => b.score - a.score);
         for (const { x } of pick) {
           if (free <= 0) break;
