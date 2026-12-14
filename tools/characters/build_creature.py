@@ -474,8 +474,25 @@ for pb in T.pose.bones:
     pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = (1, 0, 0, 0); pb.location = (0, 0, 0)
 bpy.context.view_layer.update()
 
+def mirror_socket(sname, of):
+    """左手に道具を持つ点（2026-12-14。紅炬の松明）：右手の持ち手の点 of を、体の左右で映して左手に付ける
+    （tools/characters/ik_rig.py の sL2・build_character.py の socket_L2 と同じ作り方。動きを作った時の左手の握りと同じ所になる）"""
+    bl = T.data.bones
+    mr = T.matrix_world.inverted() @ bpy.data.objects[of].matrix_world
+    S_ = Matrix(((-1, 0, 0), (0, 1, 0), (0, 0, 1)))
+    rl = S_ @ mr.to_3x3() @ Matrix(((1, 0, 0), (0, -1, 0), (0, 0, 1)))
+    e = bpy.data.objects.new(sname, None); scn.collection.objects.link(e)
+    e.parent = T; e.parent_type = 'BONE'; e.parent_bone = 'L_Hand'
+    bpy.context.view_layer.update()
+    e.matrix_world = T.matrix_world @ (Matrix.Translation(S_ @ mr.translation) @ rl.to_4x4())
+    print('付ける所', sname, 'L_Hand', '映す', of)
+
+
 for sname, sp in C.get('sockets', {}).items():
-    make_socket(sname, sp['bone'], sp['kind'], sp.get('along', 0.75), sp.get('palm', 0.45))
+    if sp['kind'] == 'mirror':
+        mirror_socket(sname, sp['of'])
+    else:
+        make_socket(sname, sp['bone'], sp['kind'], sp.get('along', 0.75), sp.get('palm', 0.45))
 
 # ---- 三角形を減らす・質感の画像を小さくする ----
 meshes = [o for o in bpy.data.objects if o.type == 'MESH']

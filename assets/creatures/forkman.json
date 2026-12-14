@@ -48,6 +48,71 @@
    "loop": false,
    "speed": 0
   },
+  "kt_idle": {
+   "duration": 3.0,
+   "loop": true,
+   "speed": 0
+  },
+  "kt_walk": {
+   "duration": 1.0,
+   "loop": true,
+   "speed": 0
+  },
+  "kt_back": {
+   "duration": 1.0,
+   "loop": true,
+   "speed": 0
+  },
+  "kt_run": {
+   "duration": 0.7,
+   "loop": true,
+   "speed": 0
+  },
+  "kt_c1": {
+   "duration": 0.8,
+   "loop": false,
+   "speed": 0
+  },
+  "kt_c2": {
+   "duration": 0.7333,
+   "loop": false,
+   "speed": 0
+  },
+  "kt_c3": {
+   "duration": 1.1333,
+   "loop": false,
+   "speed": 0
+  },
+  "kt_heavy": {
+   "duration": 1.7333,
+   "loop": false,
+   "speed": 0
+  },
+  "kt_heavy2": {
+   "duration": 1.3333,
+   "loop": false,
+   "speed": 0
+  },
+  "kt_breath": {
+   "duration": 2.3,
+   "loop": false,
+   "speed": 0
+  },
+  "kt_sweep": {
+   "duration": 2.6,
+   "loop": false,
+   "speed": 0
+  },
+  "kt_crit": {
+   "duration": 2.6,
+   "loop": false,
+   "speed": 0
+  },
+  "kt_frenzy": {
+   "duration": 1.5,
+   "loop": false,
+   "speed": 0
+  },
   "idle": {
    "duration": 3.0,
    "loop": true,
