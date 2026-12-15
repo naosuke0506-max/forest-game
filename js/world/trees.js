@@ -11,6 +11,7 @@ import * as pc from 'playcanvas';
 import { createRandom } from '../core/random.js';
 import { sceneBudget } from '../core/mesh-utils.js';
 import { applyWind } from './wind.js';
+import { applyLeafClear, createLeafClear } from '../render/leaf-clear.js';
 import { WOOD } from '../game/data.js';
 
 // 木の模型：Blender（Sapling Tree Gen）で作ったもの。tools/trees_blender/ で作り直せる。
@@ -136,6 +137,7 @@ function createTreeMaterials(t, name, antialias) {
     leaves.cull = pc.CULLFACE_NONE;   // 葉は薄い板なので両面を描く
     leaves.twoSidedLighting = true;   // 裏面も正しい向きで光を受ける
     applyWind(leaves, wind);
+    applyLeafClear(leaves);   // 致命攻撃のカメラの間だけ、カメラと 2 人の間の葉を描かない（render/leaf-clear.js。ふだんは何もしない）
   }
   return { bark, leaves };
 }
@@ -148,6 +150,7 @@ export function createModelTrees(app, config, seed, terrain, obstacles, models, 
   const rnd = createRandom(seed + 1000);
   const device = app.graphicsDevice;
   const lodDistance = config.quality.treeLodDistance;
+  createLeafClear(device);   // 葉を描かない所の値を、はじめに「なし」で入れておく（render/leaf-clear.js）
 
   // 根元の高さ：幹の中心と、根の張り出しの 8 方向の地面のうち、いちばん低い所に合わせる。
   // 坂では、下り側に張った根が宙に浮かないように、その分だけ木を沈める

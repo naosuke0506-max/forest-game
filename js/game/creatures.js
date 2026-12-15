@@ -3,7 +3,8 @@
 //     英雄とは別の並び match.creatures に入れ（順位・最後の生き残り・刻の報酬には入れない）、match.bodies（英雄＋クリーチャー）にも入れる
 //   ・数の決まった入れ物（番号 CREATURE_ID0 から）を使い回す：倒れた体は CREATURE_RULES.corpse 秒残って消え（dormant）、
 //     respawn 秒の後に、また別の所に出る。入れ物は同じ物のまま中身を入れ替える（見た目・bot の覚え・マルチの番号が同じ物を指し続けるように）
-//   ・出る所（村の配置 world/villages.js）：耕屍＝畑と家のまわり（2〜3 体の群れ）・誦屍＝教会と井戸の広場のまわり・鎖童＝家の壁際。
+//   ・出る所（村の配置 world/villages.js）：耕屍＝畑と家のまわり（2〜3 体の群れ）・誦屍＝教会と井戸の広場のまわり・鎖童＝家の壁際・
+//     黑叉＝畑の縁と家から少し離れた所（4〜5 体の群れ。c.pack が同じ者は一緒に歩き回る＝game/creature-ai.js の「群れ」。2026-12-14）。
 //     英雄の誰からも遠いか、見通しがさえぎられた所（目の前に急に湧かないように）
 //   ・刻ごとの数は data.js の CREATURE_WAVES。誦屍の讀經（狂信）もここで配る
 //   計算だけで、PlayCanvas に依存しない。マルチの子は動かさない（親の様子を写す）
@@ -41,6 +42,8 @@ export function createCreature(id, type, slot = null) {
     bornAt: 0,               // 呼ばれた時刻（多すぎると古いものから崩れる）
     under: false,            // 地中に潜っている（叢鬼。2026-12-06。頭だけが地面の上。game/combat.js の burrow）
     engine: 0,               // エンジンが切れるまでの残りの秒（處刑人のチェーンソー。2026-12-12。game/combat.js の igniteSaw）
+    pack: null,              // 群れの番号（黑叉。2026-12-14。同じ番号の者が一緒に歩き回る。game/creature-ai.js の「群れ」）
+    packRank: 0,             // 群れの中の順（いちばん小さい、生きている者が先頭）
   };
   initStance(c);
   return c;
@@ -147,6 +150,7 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
   const floor = (x, z) => (groundAt ? groundAt(x, z, null) : heightAt(x, z));
   let clock = 0;
   let gapT = 3;   // 試合が始まって少ししてから出し始める
+  let packSeq = 0;   // 群れの番号（出すたびに新しい番号。入れ物の番号とは別）
   const pick = (arr) => arr[Math.floor(rng.next() * arr.length)];
   const between = (a, b) => a + rng.next() * (b - a);
 
@@ -214,6 +218,13 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
       // 處刑人（2026-12-11。Claude の案）：村の広場（さらし者にする所）か、家のそば
       if (plazas.length && rng.next() < 0.6) { const p = pick(plazas), a = rng.next() * Math.PI * 2, r = p.r * between(0.2, 0.8); return { x: p.x + Math.cos(a) * r, z: p.z + Math.sin(a) * r }; }
       if (houses.length) return nearHouse(2, 6);
+    } else if (type === 'forkman') {
+      // 黑叉（2026-12-14。Claude の案）：畑の縁か、家から少し離れた開けた所（群れで並ぶので、まわりが空いている所だけ＝findSpot の room）
+      if (fields.length && rng.next() < 0.5) {
+        const f = pick(fields), s = rng.next() < 0.5 ? 1 : -1, off = between(2, 5);
+        return rng.next() < 0.5 ? fromRect(f, s * (f.w / 2 + off), between(-f.d / 2, f.d / 2)) : fromRect(f, between(-f.w / 2, f.w / 2), s * (f.d / 2 + off));
+      }
+      if (houses.length) return nearHouse(4, 9);
     } else if (houses.length) return nearHouse(0.9, 2.5);
     // 村の無い所（計算の試験など）：森のどこか
     const a = rng.next() * Math.PI * 2, r = 10 + Math.sqrt(rng.next()) * (match.areaRadius - 20);
@@ -223,7 +234,7 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
   function findSpot(type) {
     for (let k = 0; k < 30; k++) {
       const p = candidate(type);
-      const T = CREATURES[type], y = okSpot(p.x, p.z, !!T.burrow, T.radius ? T.radius + 1.2 : 0.8);
+      const T = CREATURES[type], y = okSpot(p.x, p.z, !!T.burrow, T.radius ? T.radius + 1.2 : T.pack ? 2.0 : 0.8);   // 群れ（黑叉）の先頭は、仲間を並べる広さ
       if (y !== null) return { x: p.x, z: p.z, y, yaw: rng.next() * 360 - 180, field: p.field || null };
     }
     return null;
@@ -341,30 +352,58 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
       if ((gapT -= dt) > 0) return;
       gapT = R.gap;
       const wave = CREATURE_WAVES[Math.min(match.phase, CREATURE_WAVES.length - 1)];
-      for (const type of CREATURE_TYPES) {
+      const spare = (type) => {   // その種類の、足りない数と出せる入れ物
         const mine = pool.filter((c) => c.creature === type && !c.slot);   // 呼ぶ屍の入れ物は数えない
-        const need = (wave[type] || 0) - mine.filter((c) => !c.dormant).length;
-        if (need <= 0) continue;
-        const ready = mine.filter((c) => c.dormant && c.readyAt <= clock);
-        if (!ready.length) continue;
-        const G = CREATURES[type].group;
-        const n = Math.min(need, ready.length, G ? G[0] + Math.floor(rng.next() * (G[1] - G[0] + 1)) : 1);
+        return { need: (wave[type] || 0) - mine.filter((c) => !c.dormant).length, ready: mine.filter((c) => c.dormant && c.readyAt <= clock) };
+      };
+      for (const type of CREATURE_TYPES) {
+        const T = CREATURES[type], K = T.pack, G = T.group || K?.size;
+        if (T.packWith) continue;   // 紅炬（2026-12-14）：ひとりでは出ない。黑叉の群れに混ざって出る（下の mix）
+        const { need, ready } = spare(type);
+        if (need <= 0 || !ready.length) continue;
+        // 群れに混ぜる魔物（黑叉の群れの紅炬。pack.mix）：足りない数と出せる入れ物
+        const mixes = K?.mix ? Object.entries(K.mix).map(([mt, range]) => ({ range, ...spare(mt) })) : [];
+        const mixAvail = mixes.reduce((sum, x) => sum + Math.max(0, Math.min(x.need, x.ready.length)), 0);
+        // 群れで歩く種類（黑叉。2026-12-14）：倒されて減っても、足りない数と出せる数が群れの小さい方の数（size[0]）に届くまでは足さない
+        //   （1 体だけでうろつかないように。混ぜる紅炬も数に入れる）
+        if (K && Math.min(need, ready.length) + mixAvail < K.size[0]) continue;
+        const size = G ? G[0] + Math.floor(rng.next() * (G[1] - G[0] + 1)) : 1;
+        // 群れの顔ぶれ：先頭はこの種類。混ぜる魔物を range の数（足りなければ出せるだけ）、残りをこの種類で埋める
+        const extra = [];
+        for (const x of mixes) {
+          const want = x.range[0] + Math.floor(rng.next() * (x.range[1] - x.range[0] + 1));
+          extra.push(...x.ready.slice(0, Math.max(0, Math.min(x.need, x.ready.length, want))));
+        }
+        const own = Math.max(1, Math.min(need, ready.length, size - extra.length));
+        const rest = [...ready.slice(1, own), ...extra];
+        for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(rng.next() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }   // 隊列の並びは混ぜる
+        const members = [ready[0], ...rest];
         const lead = findSpot(type);
         if (!lead) continue;
-        spawn(ready[0], lead);
-        // 群れ（耕屍）：近くに並べる
-        for (let i = 1; i < n; i++) {
+        const pack = K ? ++packSeq : null;
+        spawn(members[0], lead);
+        if (K) { members[0].pack = pack; members[0].packRank = 0; }
+        // 群れ（耕屍・黑叉と紅炬）：近くに並べる
+        for (let i = 1, rank = 1; i < members.length; i++) {
           for (let k = 0; k < 8; k++) {
             const a = rng.next() * Math.PI * 2, r = between(1.6, 3.4);
             const x = lead.x + Math.cos(a) * r, z = lead.z + Math.sin(a) * r;
             const y = okSpot(x, z);
-            if (y !== null) { spawn(ready[i], { x, z, y, yaw: lead.yaw + between(-40, 40), field: lead.field }); break; }
+            if (y !== null) {
+              spawn(members[i], { x, z, y, yaw: lead.yaw + between(-40, 40), field: lead.field });
+              // 群れの住みかは先頭と同じ（歩き回る広さの真ん中）
+              if (K) { members[i].pack = pack; members[i].packRank = rank++; members[i].home = { ...members[0].home }; }
+              break;
+            }
           }
         }
         break;   // 1 回に 1 組だけ
       }
     },
-    /** 計算の試験用：すぐ出す */
-    spawnNow(c, p) { spawn(c, { y: floor(p.x, p.z), yaw: 0, ...p }); },
+    /** 計算の試験用：すぐ出す（p.pack・p.packRank で群れに入れる） */
+    spawnNow(c, p) {
+      spawn(c, { y: floor(p.x, p.z), yaw: 0, ...p });
+      if (p.pack != null) { c.pack = p.pack; c.packRank = p.packRank ?? 0; }
+    },
   };
 }

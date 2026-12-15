@@ -218,17 +218,23 @@ async function boot() {
     }
   }
   player.grassAt = tallGrassAt(zones);   // 背の高い草の穂先の高さ（m。まばらなら 0。world/ground-cover.js）。致命攻撃のカメラが草に埋もれないように
+  // 線が茂み・若木の葉の中を通る長さ（m。通らなければ 0）。致命攻撃のカメラが、どこからも葉がかかる時に、いちばん葉の少ない向きを選べるように長さで返す
   player.leafy = (x0, z0, x1, z1) => {
-    const dx = x1 - x0, dz = z1 - z0, L2 = dx * dx + dz * dz || 1;
-    for (let i = Math.floor((Math.min(x0, x1) - 1) / LEAF); i <= Math.floor((Math.max(x0, x1) + 1) / LEAF); i++) {
-      for (let j = Math.floor((Math.min(z0, z1) - 1) / LEAF); j <= Math.floor((Math.max(z0, z1) + 1) / LEAF); j++) {
+    const dx = x1 - x0, dz = z1 - z0, L2 = dx * dx + dz * dz || 1, L = Math.sqrt(L2);
+    let len = 0;
+    for (let i = Math.floor((Math.min(x0, x1) - 1.2) / LEAF); i <= Math.floor((Math.max(x0, x1) + 1.2) / LEAF); i++) {   // 葉の半径は 1.2 m まで
+      for (let j = Math.floor((Math.min(z0, z1) - 1.2) / LEAF); j <= Math.floor((Math.max(z0, z1) + 1.2) / LEAF); j++) {
         for (const b of leafCells.get(leafKey(i, j)) || []) {
-          const u = Math.max(0, Math.min(1, ((b.x - x0) * dx + (b.z - z0) * dz) / L2));
-          if (Math.hypot(x0 + dx * u - b.x, z0 + dz * u - b.z) < b.r) return true;
+          // 線（0〜1）が円に入る所と出る所
+          const u = ((b.x - x0) * dx + (b.z - z0) * dz) / L2;
+          const ex = x0 + dx * u - b.x, ez = z0 + dz * u - b.z, h2 = b.r * b.r - (ex * ex + ez * ez);
+          if (h2 <= 0) continue;
+          const w = Math.sqrt(h2) / L, a = Math.max(0, u - w), c = Math.min(1, u + w);
+          if (c > a) len += (c - a) * L;
         }
       }
     }
-    return false;
+    return len;
   };
   // 時間帯（朝・昼・夕暮れ・深夜）。霧の色が変わったら、空の無い所の背景色も合わせる
   env.onFogColor = (c) => { player.camera.camera.clearColor = c; };

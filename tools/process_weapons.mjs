@@ -53,6 +53,15 @@ const WEAPONS = {
   // 處刑人のチェーンソー（2026-12-11。利用者が Tripo で作った模型）：形から向きを見つけにくいので、写して確かめた向きを、元の模型の座標（glTF）で書く。
   //   blade：刃（ガイドバー）の向き・up：上の取っ手の側（切る刃の側は、その反対＝下の縁）・grip：右手で握る後ろの取っ手の真ん中・
   //   front：左手で握る上の取っ手（前のハンドル）の頂。ゲームでは、刃が -Z・切る縁（下）が +X（鎚の面と同じ決まり）。weapons.json の front に、左手の所を書く
+  // 黑叉の四又鋤（2026-12-14。利用者が Tripo で作った模型。元は decimate_weapon.py で 4 万、ここへ渡す前に 3000 三角形にした物）：両手。
+  //   右手（後ろの手）は柄尻（端から 6%）、左手（前の手）は柄の中ほど（tools/characters/fork_moves.py）。叉の 4 本の歯が並ぶ向きが X
+  pitchfork:   { kind: 'spear', length: 1.5, grip: 0.06, tris: 3000, tex: 512, error: 0.06 },
+  // 紅炬の鉈と松明（2026-12-14。利用者が Tripo で作った模型。元は decimate_weapon.py で 4 万、ここへ渡す前に 3000 三角形にした物）：
+  //   どちらも片手。鍔の無い刃・頭の太い棒なので、形からは向きを見つけにくく、写して確かめた向きを元の模型の座標（glTF）で書く（チェーンソーと同じ書き方）。
+  //   鉈：blade＝刃先の向き・up＝峰（まっすぐな背）の側（刃はその反対＝ふくらんだ側。ゲームでは +X＝打つ向き）・grip＝巻いた柄の真ん中
+  //   松明：blade＝火の付く頭の向き・grip＝棒の下から 2 割の所（ゲームでは頭が -Z。頭の先の所は weapons.json の box の Z の端）
+  machete:     { kind: 'blade', length: 0.62, tris: 2500, tex: 512, error: 0.06, blade: [0, 1, 0], up: [1, 0, 0], grip: [0.02, 0.14, -0.004] },
+  torch:       { kind: 'torch', length: 0.62, tris: 2500, tex: 512, error: 0.06, blade: [0, 1, 0], up: [0, 0, 1], grip: [0.003, 0.2, 0.04] },
   chainsaw:    { kind: 'saw', length: 1.05, tris: 3000, tex: 512, error: 0.06, blade: [1, 0, 0], up: [0, 1, 0], grip: [-0.42, 0.12, 0], front: [-0.08, 0.275, 0] },   // 耕屍の鍬：両手。右手は柄頭から 3 割。刃は頭の片側だけに出ている（その側を +X＝打つ向き）
 };
 
@@ -187,7 +196,7 @@ function orient(id, opt, P) {
     const origin = [...mid]; origin[long] = (lo + hi) / 2; origin[curve] = grip;
     return { m: frame(ex, ey, ez, origin, opt.length / L), note: `弦 ${str > 0 ? '+' : '-'}（先 ${tip.toFixed(3)} / 握り ${grip.toFixed(3)}）` };
   }
-  if (opt.kind === 'saw') {
+  if (opt.kind === 'saw' || opt.kind === 'blade' || opt.kind === 'torch') {   // 向きを書いた物（チェーンソー・鉈・松明）
     const ez = opt.blade.map((v) => -v), ex = opt.up.map((v) => -v), ey = cross(ez, ex);
     return { m: frame(ex, ey, ez, opt.grip, opt.length / L), note: '向きは書いた通り', axes: { ex, ey, ez, scale: opt.length / L } };
   }

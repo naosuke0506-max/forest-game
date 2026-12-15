@@ -80,7 +80,7 @@
     見た目（2026-12-04 に利用者の模型へ差し替えた）：体は `assets/creatures/`（`tools/characters/build_creature.py` が `creatures.json` の設定で作る。Meshy の骨は英雄と同じ骨の名前に直し、
     動きは耕屍の模型に入った Meshy の動き＋英雄の被弾・よろめきを骨ごとに移し、足を地面へそろえる。作り直したら、作業用の場所の `footz.py` で動きごとの足の高さを測る）。持つ道具（鍬・本）は `weapons.js` の `MODEL_FILES`、鎖童の鎖と鉄球は `js/render/ball-chain.js`
     （`tools/make_ball_chain.py`）。どの模型・道具・点かは `data.js` の `CREATURES` の `look`、動きの名前は `attack.clip`・`chant.clip`。作るのは `match-session.js` の `creatureView`。
-    **クリーチャーを足すときは** `CREATURES`（`look`・背刺を取れるかの `backstab` も）・`CREATURE_WAVES`・`CREATURE_TYPES`（無いと入れ物が作られず森に出ない。2026-12-12 に處刑人で足し忘れた）・`creature-ai.js` の `fight`・`creatures.js` の `candidate`（出る所）・音・ふりがな・`creatures.json` に足す。
+    **クリーチャーを足すときは** `CREATURES`（`look`・背刺を取れるかの `backstab` も）・`CREATURE_WAVES`・`CREATURE_TYPES`（無いと入れ物が作られず森に出ない。2026-12-12 に處刑人で足し忘れた）・持つ道具の模型を `weapons.js` の `MODEL_FILES`（無いと道具が描かれない。2026-12-14 に黑叉の叉で足し忘れた）・`creature-ai.js` の `fight`・`creatures.js` の `candidate`（出る所）・音・ふりがな・`creatures.json` に足す。
     叢鬼は 2026-12-06、籠屍は 2026-12-07 に入れた（下）。斧屍（手斧）は 2026-12-05 に入れた（誦屍の召喚だけで出る。動きは `tools/characters/hatchet_moves.py`。確かめは作業用の場所の `hatchettest.mjs`）。
     確かめは作業用の場所の `creaturetest.mjs`（計算だけ 31 項目）と `creatureshot.js`（本物のページ）・`nettest_cr.js`（2 つのタブでマルチ。この機械は 1 秒に 1 回ほどしか描けないので、決まった秒ではなく出来事を待つ）。`?creatures=0` で出さない
 - 大廳の背景は時代ごとにランダムで替わる予定（今は中世の城だけ）。時代を足すときは、広間の形・小物（`hall-room.js`・`hall-props.js`）を時代ごとに作り、
@@ -273,7 +273,7 @@
   - **耕屍の直しと致命攻撃のカメラ**（2026-12-05。利用者の指示。2 回に分けた 1 回目。`docs/DESIGN.md` の「耕屍の直しと致命攻撃のカメラ」）：連擊は踏み込む（`CREATURES.farmer.moves` の `steps`＝[始め, 終わり, m]。
     体を運ぶのは `combat.js` の `clawSteps`。前の人の手前 1.1 m で止まる。動きの足は同じ速さで後ろへ流す＝`farmer_moves.py` の `plant`）。強擊は叩きつけ（英雄の slam_v → うつ伏せから起きる。`REACT.slam_v`・`slamDown`・
     倒れた人の起き方は `f.lieRise`）。耕屍の走りの動きは無くし、歩きを速く流す（速さ 0.4＝1.2 m/秒）。
-    致命攻撃・背刺のカメラは `js/render/crit-show.js`（自分が入れる・受ける時。2 人を横から・黒い帯・字・一撃の閃光。置き場所は壁・岩のほか、手前の茂み・若木＝`main.js` の `player.leafy` と背の高い草＝`player.grassAt` も避ける）。その間は入れる人も受ける人も無敵（`combat.js` の `critGuard`。
+    致命攻撃・背刺のカメラは `js/render/crit-show.js`（自分が入れる・受ける時。2 人を横から・黒い帯・字・一撃の閃光。置き場所は壁・岩のほか、手前の茂み・若木＝`main.js` の `player.leafy` と背の高い草＝`player.grassAt` も避ける。映している間は、カメラと 2 人の間の木の葉を描かない＝`js/render/leaf-clear.js`）。その間は入れる人も受ける人も無敵（`combat.js` の `critGuard`。
     入れている本人の一撃だけ通す＝`criticalWound`・`lethal`）。英雄の動きを足したら 6 人とも作り直し、前の模型と `animdiff.mjs` で比べる（作業用の場所の `before_slam/`）。
     耕屍の動きの姿は `clipsheet.py` に `TOOL=鍬の GLB`・`STEPS=` を付けて撮る。② 誦屍・鎖童を操作できるようにして教練を足すのは、利用者が技の案を見て足してから
   - **誦屍を操作できる**（2026-12-05。利用者の指示。技の一覧は Claude の案を利用者が「この案で」。`docs/DESIGN.md` の「誦屍」）：連擊 3 段（`moves` の c1 → c2 → c3。段のつながりは `next`）・讀經（長押し）・
@@ -298,6 +298,7 @@
     乗られている人の bot・案山子は向きを変えない（`bot.js`・`tutorial.js` の `riddenBy`）。
     確かめは作業用の場所の `thralltest2.mjs`（計算だけ 58 項目）と `thtut2.js`（本物のページで教練「鎖童」を最後まで。撮る）・`rideshot.js`／`ridefp.js`（騎頸を三人称・一人称で撮る）。
     試験で `player.setPose`（観戦用）を使うとカメラが三人称になるので、一人称で撮る時は `player.setViewMode('first')` で戻す
+    （2026-12-14：URL に `?view=third` を付けると V でも目のボタンでも一人称に替わらない。`setViewMode('first')` だけだと体の一人称の決まりが付かず、カメラが体の中に入る。試験で一人称にする時は URL に view を付けず、`player.setViewMode('first')` と `session.showMyBody(false)` を両方呼ぶ＝作業用の場所の `fpcheck.js`）
   - **叢鬼を操作できる**（2026-12-06。利用者の指示＝技の姿。数・地中で這う・潜るボタンは Claude の案。`docs/DESIGN.md` の「叢鬼」）：ふだんは地中（`f.under`。見た目の高さ `f.lift` が負＝体が沈み頭だけ出る。
     `controller.js` の `setLift` は負も受ける）。潜る・飛び出すは `combat.js` の `burrowIn`・`burrowOut`・`burrowStep`（action 'burrow'・'emerge'）、地中と飛び出す瞬間の傷半分は `damage` の `BU`。
     潜れる所は `match-session.js` の `soilAt`（createCombat・createCreatureDirector に渡す）。抱擁は `hugOn`・`holdHug`・`hugStep`・`hugOff`（抱えられた人は `t.huggedBy`）。
@@ -319,6 +320,16 @@
     必殺＝轟回（スーパーアーマーで 5 m 進みながら 6 回振り回す）。咆哮と突進は無くした（動きは模型に残している）。斧屍の持ち方は `creatures.json` の `sockets` の `along`・`palm`（`build_creature.py` の `make_socket`）。
     動きごとに握りを替えるのは `creatures.json` の動きの `grip`、自由な手から柄へ少しずつ移すのは `ik_rig.py` の `gmix`
     確かめは作業用の場所の `hatchettest.mjs`（38 項目）・`headsmantest.mjs`（46 項目）・`hatchtut.js`・`hstut2.js`（本物のページで教練を最後まで）・`hsshot.js`（大廳で處刑人の技の姿）・`hspool.mjs`（處刑人が第 3 刻に本当に森に出るか）・`nettest_hs.js`（2 つのタブで處刑人・斧屍）。試験の `toHall` は、題の画面が出るまで最初の幕に触れ直す（読み込みの前に触れると消える）
+  - **黑叉**（2026-12-14。利用者の指示「5体ほどで徘徊する洗練された農家たち」と、叉の型・鉈と松明の型の技。名前・残りの技・数・群れの考えは Claude の案。`docs/DESIGN.md` の「黑叉」）：
+    3 回に分けた（① 群れの仕組みと叉の型＝黑叉 `forkman` → ② 鉈と松明の型＝紅炬（火を吹く。鉈・松明の模型は利用者の zip の `鉈.glb`・`松明.glb`）→ ③ 圖鑑）。体は 2 つの型で同じ模型。
+    動きは `tools/characters/fork_moves.py`（体を運ぶのはゲーム＝`steps`・`lunge`。致命だけ技の動きの中で腰を進め、終わりに `crit.end` の分だけゲームの体を動かす）。
+    **群れ**は `CREATURES` の `pack`（数・歩き回る広さ・攻める番の数・囲む半径・背中を突く角度）。出すのは `creatures.js`（全員そろって出す・`c.pack`＝群れの番号・`c.packRank`＝0 が先頭）、
+    考えは `creature-ai.js` の `packWander`（先頭の後ろに V の字。遅れた者は先頭の足跡をたどる＝`trailStep`）・`packCall`（気づいたら群れで追う）・`referee`（攻める番を配る）・`packTurn`／`packWait`（番が無ければ囲んで待つ）。
+    群れで動く魔物を足すときは `pack` を書けば同じ仕組みに乗る。確かめは作業用の場所の `forktest.mjs`（計算だけ 50 項目）と `forktut.js`（本物のページで教練「黑叉」を最後まで）
+  - **紅炬**（2026-12-14。黑叉の ②。利用者の指示「鉈と松明型」・特殊攻撃「松明を口元に構え、火を吹く」。残りの技・名前は Claude の案。`docs/DESIGN.md` の「紅炬」）：
+    体は黑叉と同じ模型で、待機・歩き・走りを `look.clips` で `kt_*` に差し替える（`character-view.js`。同じ模型を使う別の魔物はこれで足せる）。動きは `tools/characters/torch_moves.py`（左手の松明は `socket_L2`＝`build_creature.py` の `mirror_socket`）。
+    ひとりでは出ず、黑叉の群れに混ざる（`pack.mix`・`packWith`。`creatures.js` の出す所）。火吹・燎原は `combat.js` の `breathStep`（扇・壁で止まる・最初の一回だけひるむ・草に火）、叩きつけは `torchFlare`、松明の打撃は技の `burn`。
+    紅炬が点けた火は仲間の魔物を燃やさない（`updateFires` の `kin`）。見た目は `js/render/torch-fx.js`（松明の位置は `look.torch`）。確かめは作業用の場所の `torchtest.mjs`（計算だけ 39 項目）と `torchtut.js`（本物のページで教練「紅炬」を最後まで）
   - **木の物を壊す**（2026-12-12。利用者の指示：扉・タンス・ベッドは壊せるクリーチャーだけ・木は英雄でも頑張れば。利用者が選んだ：大きい魔物も壊せる）：丈夫さは `data.js` の `WOOD`、
     壊せる技は技の `breaks`（斧屍の叩斬 999・耕屍の強擊と籠屍の体当たり 100）とエンジンのかかったチェーンソー（`saw`。傷 × `WOOD.saw`）。木だけは英雄のふつうの攻撃の傷でも削れる。
     当たり・壊れた時の後始末は `js/game/wood.js`（`strike`・`mark`＝親と子の両方で呼ぶ。何度呼んでも 1 回だけ）、`combat.js` の `woodStrike`・`ejectFrom`（隠れていた人を放り出す）、

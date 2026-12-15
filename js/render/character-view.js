@@ -374,12 +374,17 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
 
   // 動き
   const tracks = new Map(asset.resource.animations.map((a) => [a.resource.name, a.resource]));
+  // 同じ模型を使う別の魔物（紅炬は黑叉の模型。2026-12-14）：look.clips に書いた名前（idle・walk…）を、その魔物の動き（kt_idle…）に差し替える。
+  //   meta は同じ模型の人と共有なので、写しに書く
+  const alias = fighter.creature ? CREATURES[fighter.creature]?.look?.clips : null;
+  const clipMeta = alias ? { ...meta.clips } : meta.clips;
+  if (alias) for (const [k, real] of Object.entries(alias)) if (tracks.has(real)) { tracks.set(k, tracks.get(real)); clipMeta[k] = meta.clips[real]; }
   body.addComponent('anim', { activate: true });
-  for (const [name, c] of Object.entries(meta.clips)) {
+  for (const [name, c] of Object.entries(clipMeta)) {
     const track = tracks.get(name);
     if (track) body.anim.assignAnimation(name, track, undefined, 1, c.loop);
   }
-  const clip = (name) => meta.clips[name];
+  const clip = (name) => clipMeta[name];
   const has = (name) => tracks.has(name);
   // 上半身の層（利用者の指示 2026-11-14：楯を構えた歩き・弓を構えた歩きで、足が止まったまま浮いて動くのを直す）。
   //   背骨（Spine01）から上の骨だけを別の動きで上書きする。下半身（腰・脚）は、下の層の歩き・後ろ歩き・横歩きのまま。
@@ -393,7 +398,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     }
     if (spinePath && body.anim.addLayer) {
       upper = body.anim.addLayer('upper', 0, { [spinePath]: { children: true } }, pc.ANIM_LAYER_OVERWRITE);
-      for (const [name, c] of Object.entries(meta.clips)) {
+      for (const [name, c] of Object.entries(clipMeta)) {
         if (!(name === 'guard' || name === 'draw' || name === 'door' || /(^|_)(idle|walk|run)$/.test(name))) continue;
         const track = tracks.get(name);
         if (track) body.anim.assignAnimation(name, track, 'upper', 1, c.loop);
@@ -566,6 +571,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   // 楯を持つ左腕：目の前に楯が来て前が見えなくならないよう、一人称のときだけ肩から下げて外へ開く（度。ほかの人から見える姿は変えない）
   const SHIELD_FP = { down: 24, out: 20 };
   let bowFp = 0;   // 一人称で弓を引いている割合（0〜1。なめらかに変える）
+  let fireFp = 0;  // 一人称で火を吹いている割合（0〜1。紅炬の松明を口元から外す。CREATURES の look.fp.fire）
   const EYE_UP = -0.04, EYE_FWD = 0.1;                    // 頭の骨の付け根から目までの高さ・前（m。目の高さが今までの 1.65 m になるように）
   const EYE_SIDE = 0.2;                                   // 首を横へ 45 度より向けた時に、目を見ている向きへ出す m（肩の鎧の外へ）
   // 攻撃の間は、振る腕を肩から先まで描かない（2026-12-06。利用者が選んだ案 (1)。振りかぶった腕と肩の鎧の内側が、目の前を埋めたため）。
@@ -732,6 +738,18 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       qArm.setFromAxisAngle(pc.Vec3.UP, SHIELD_FP.out);
       qBone.mul2(qArm, qBone);
       lArm.setRotation(qBone);
+    } else if (fp?.fire && lArm) {
+      // 紅炬の火吹・燎原（2026-12-14）：松明を口元に構えるので、一人称では松明が画面の真ん中に立って相手が見えなかった。
+      //   一人称のときだけ、吹く技の間は左腕を下げて外へ開き、松明を左下へ出す（火は松明の頭から出るので、左下から前へ吹いて見える。ほかの人から見える姿は変えない）
+      const firing = !!fighter.action?.move?.fire;
+      fireFp += ((firing ? 1 : 0) - fireFp) * Math.min(1, dt * 10);
+      if (fireFp > 0.01) {
+        qArm.setFromAxisAngle(root.right, -fp.fire.down * fireFp);
+        qBone.mul2(qArm, lArm.getRotation());
+        qArm.setFromAxisAngle(pc.Vec3.UP, fp.fire.out * fireFp);
+        qBone.mul2(qArm, qBone);
+        lArm.setRotation(qBone);
+      }
     } else if (WEAPONS[fighter.weapon]?.kind === 'bow' && lArm && weaponHolder) {
       // 弓（2026-12-02）：天穹は太くて飾りが大きく、目の近くで前をふさいだ。一人称のときだけ、
       // 引いていない間は左腕を下げて外へ開き（弓の上の先が目の横に来ないように）、引いている間は弓を握りのまわりで右へ傾ける（上の弓の先が狙いの右へ逃げる）
@@ -959,7 +977,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     },
     /** 動きの情報（長さ・繰り返すか）。この模型が持つ動きの名前の一覧は clipNames */
     clipInfo: (name) => (has(name) ? clip(name) : null),
-    get clipNames() { return Object.keys(meta.clips).filter(has); },
+    get clipNames() { return Object.keys(clipMeta).filter(has); },
     /** 圖鑑：name の動きを最初から流す（null で戦闘の状態に戻す）。時刻と速さは anim で動かす */
     direct(name) {
       directed = name && has(name) ? name : null;

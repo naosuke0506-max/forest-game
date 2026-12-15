@@ -11,6 +11,9 @@
 //     呼ばれた屍（耕屍・斧屍。c.master＝主の誦屍の番号）：主のまわりを付いて歩き（遅れると速く歩く）、主から leash m の内の英雄を狙う
 //     叢鬼（2026-12-06）：地中に潜んで待ち、英雄が近くを通ると飛び出す。拳 → ツル、離れていればツルを叩きつけ、氣力があれば抱擁。しばらく誰も追わなければ、また潜る
 //     鎖童：小さく静かに寄り（ただし鎖の音は遠くまで聞こえる）、from の間合いから跳びかかって、鎖の重りを振り回す（まわり全部に当たる）
+//     黑叉（2026-12-14）：群れ（c.pack）で歩き回る。先頭が村のまわりを歩き、ほかは後ろに V の字に並んで付いていく。1 体が見つける・斬られると
+//       群れ全部が同じ相手を追い、攻めるのは一度に pack.attackers 体まで（攻める番）。番を待つ者は相手を囲んで待ち、背を向けた相手には割り込む。
+//       届けば三段の連擊か強擊（二段目へ続けることもある）、近くで楯を構えた相手には押出、少し離れていれば突貫（下の「群れ」）
 //   考えるのは 1 秒に CREATURE_RULES.mindHz 回。英雄の誰からも doze m より遠いと、考えるのを間引き、立ち止まる
 import { CREATURES, CREATURE_RULES as R, COMBAT } from './data.js';
 import { moveFighter } from './movement.js';
@@ -43,6 +46,8 @@ const stepIn = (M) => (M.steps || []).reduce((sum, [t0, , dist]) => sum + (t0 < 
  */
 export function createCreatureMinds({ match, combat, senses = null, world, rng, doors = null }) {
   const between = (a, b) => a + rng.next() * (b - a);
+  let now = 0;               // この考えの時計（秒）
+  const packs = new Map();   // 群れの番号 → 群れの覚え（packState）
 
   function mindOf(c) {
     // _ で始まる物は、この iPad だけの覚え（マルチの子へ送らない）。出直すと消える（game/creatures.js の wake）
@@ -58,6 +63,166 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
     if (c.master == null) return null;
     for (const b of match.bodies) if (b.id === c.master) return b.alive ? b : null;
     return null;
+  }
+
+  // ---- 群れ（黑叉。2026-12-14。Claude の案。数は data.js の CREATURES の pack） ----
+  //   先頭（群れの中で packRank がいちばん小さい、生きている者）が歩き回り、ほかは先頭の後ろに V の字に並んで付いて歩く。
+  //   1 体が英雄を見つける・斬られると、call m の内の仲間も同じ相手を追う（packCall）。攻めるのは相手 1 人につき attackers 体まで（攻める番。referee）。
+  //   番を待つ者は相手のまわり ring m に散って囲み、相手の方を向いて待つ（packWait）。背を向けた相手には、背中側の者が番を待たずに割り込む（flank）
+  /**
+   * 群れの覚え：turns＝攻める番の終わる時刻（体 → 秒）・rest＝攻め終えた者が、また番をもらえる時刻・slots＝待つ者の囲む向き（度）・
+   * trail＝先頭の足跡（歩き回る先頭が 1.5 m 進むごとに 1 つ。新しい 40 個まで。遅れた仲間がたどる＝trailStep）
+   * since＝番を待ち始めた時刻（長く待った者ほど、先に番をもらう）
+   */
+  function packState(c) {
+    let P = packs.get(c.pack);
+    if (!P) packs.set(c.pack, P = { turns: new Map(), rest: new Map(), slots: new Map(), since: new Map(), trail: [], seen: now });
+    return P;
+  }
+  /**
+   * 遅れた仲間の行き先：先頭の足跡のうち、自分にいちばん近い足跡（離れていればそこへ・そばならその 1 つ先）。
+   * 先頭が通れた道なので、家や柵の向こうで詰まった者も回り込める。いちばん新しい足跡のそばなら null（隊列の所へまっすぐ）
+   */
+  function trailStep(c, trail) {
+    let bi = -1, bd = Infinity;
+    for (let i = 0; i < trail.length; i++) { const d = Math.hypot(trail[i].x - c.x, trail[i].z - c.z); if (d < bd) { bd = d; bi = i; } }
+    if (bi < 0 || (bi === trail.length - 1 && bd < 3)) return null;
+    return bd > 3 ? trail[bi] : trail[bi + 1];
+  }
+  /** 生きている群れの仲間（自分も入れる。順 packRank の小さい順） */
+  const matesOf = (c) => match.creatures.filter((x) => x.alive && x.pack === c.pack).sort((a, b) => a.packRank - b.packRank);
+  /** 群れの全員に、同じ相手を追わせる（call m の内で、まだ誰も追っていない者だけ） */
+  function packCall(c, t) {
+    const K = CREATURES[c.creature]?.pack;
+    if (!K || !t || !t.alive || !prey(c, t)) return;
+    for (const x of matesOf(c)) {
+      if (x === c || (x.mood === 'chase' && mindOf(x).target?.alive)) continue;
+      if (Math.hypot(x.x - c.x, x.z - c.z) <= K.call) alertOne(x, t);
+    }
+  }
+  /**
+   * 群れごと・毎フレーム：攻める番を配る。番を持つ者が技を出し終えた（struck で、もう技の動きをしていない）・turn 秒たった・追うのをやめたら番を返す。
+   * 空いた番は、待つ者のうち、相手の背中側にいて近い者から渡す。待つ者の囲む向きも決める（今いる向きの順のまま、相手のまわりに均して散らす）
+   */
+  function referee(P, mates, K) {
+    for (const [x, until] of P.turns) {
+      const xm = mindOf(x);
+      const done = xm.struck && !x.action;
+      if (!x.alive || x.mood !== 'chase' || (until <= now && !x.action) || done) {   // 時間切れでも、出している技は終えてから返す
+        P.turns.delete(x);
+        if (done || until <= now) P.rest.set(x, now + K.rest);
+        xm.struck = false;
+      }
+    }
+    P.slots.clear();
+    const byTarget = new Map();
+    for (const x of mates) if (x.mood === 'chase' && x.prey) (byTarget.get(x.prey) || byTarget.set(x.prey, []).get(x.prey)).push(x); else P.since.delete(x);
+    for (const [t, L] of byTarget) {
+      const holding = L.filter((x) => P.turns.has(x));
+      const behind = (x) => {   // 相手の背中側にいるほど 1（正面は 0）
+        const a = Math.abs(wrap(yawTo(t, x.x, x.z) - t.yaw));
+        return a / 180;
+      };
+      let free = K.attackers - holding.length;
+      const waiting = L.filter((x) => !P.turns.has(x));
+      for (const x of holding) P.since.delete(x);
+      for (const x of waiting) if (!P.since.has(x)) P.since.set(x, now);
+      if (free > 0) {
+        // 背中側・近い者ほど先に。長く待った者も先に（1 秒で 0.6。相手の正面で待つ者が、いつまでも番をもらえないことの無いように。2026-12-14）
+        const pick = waiting.filter((x) => (P.rest.get(x) ?? -1) <= now)
+          .map((x) => ({ x, score: behind(x) * 3 - Math.hypot(x.x - t.x, x.z - t.z) / 4 + (now - P.since.get(x)) * 0.6 }))
+          .sort((a, b) => b.score - a.score);
+        for (const { x } of pick) {
+          if (free <= 0) break;
+          P.turns.set(x, now + K.turn);
+          free--;
+        }
+      }
+      // 囲む向き：待つ者を、相手から見た今の向きの順に並べ、真ん中の向きのまわりに均して散らす（隣とは spread 度）
+      const W = L.filter((x) => !P.turns.has(x)).map((x) => ({ x, a: yawTo(t, x.x, x.z) })).sort((p, q) => wrap(p.a - q.a));
+      if (!W.length) continue;
+      let sx = 0, sz = 0;
+      for (const w of W) { sx += Math.sin(w.a * DEG); sz += Math.cos(w.a * DEG); }
+      const mid = Math.atan2(sx, sz) / DEG, spread = Math.min(60, 300 / W.length);
+      W.sort((p, q) => wrap(p.a - mid) - wrap(q.a - mid));
+      W.forEach((w, i) => P.slots.set(w.x, mid + (i - (W.length - 1) / 2) * spread));
+    }
+  }
+  /**
+   * 攻めてよいか：番を持っている・相手が無防備（致命攻撃の好機）・相手がすぐそばでこちらを向いている（身を守る）・
+   * 相手が背を向けていて、背中側の flank 度の中の近くにいる（割り込む）。
+   * 番の外の 3 つは、同じ相手を攻めている仲間が attackers + 1 体より少ない時だけで、番をもらう（数に入る）。
+   * 2026-12-14：本物の森で、押されて寄った待つ者がみな「身を守る」で攻め、4 体が一度に技を出していた
+   */
+  function packTurn(c, t, d, K) {
+    const P = packState(c);
+    if (P.turns.has(c)) return true;
+    let busy = 0;
+    for (const x of P.turns.keys()) if (x !== c && x.prey === t) busy++;
+    if (busy >= K.attackers + 1) return false;   // もう満ちている：囲んで待つ（すぐそばなら輪まで下がる）
+    if ((P.rest.get(c) ?? -1) > now) return false;   // 攻め終えて休む間（rest 秒）は、番の外からも攻めない（輪まで下がって、ほかの者に譲る）
+    const toMe = Math.abs(wrap(yawTo(t, c.x, c.z) - t.yaw));   // 相手の正面から、自分の向きまで（度）
+    const grab = (t.helpless > 0 && d < 2.8) || (d < 2.2 && toMe < 50) || (toMe > 180 - K.flank && d < K.ring + 1.5);
+    if (grab) P.turns.set(c, now + K.turn * 0.6);
+    return grab;
+  }
+  /**
+   * 番を待つ：相手のまわり ring m の、自分の囲む向き（referee の slots）へ、相手の方を向いたまま歩いて待つ。
+   * 遠ければ、ふつうに追って寄る（null）。返り値：false（入力は入れた）か null
+   */
+  function packWait(c, m, T, t, d, K) {
+    if (d > K.ring + 4) return null;
+    const P = packState(c);
+    const a = (P.slots.get(c) ?? yawTo(t, c.x, c.z)) * DEG;
+    const gx = t.x - Math.sin(a) * K.ring, gz = t.z - Math.cos(a) * K.ring;   // 相手から見て向き a の、ring m 先（yawTo と同じ向きの決め方）
+    const dx = gx - c.x, dz = gz - c.z, dg = Math.hypot(dx, dz);
+    m.input.yaw = yawTo(c, t.x, t.z);
+    if (dg < 0.5) { m.waitPace = 0; return false; }
+    // 相手の方を向いたまま、前・横・後ろへ歩いて所へ着く（体の向きは m.input.yaw へ回るので、その向きで分ける）
+    const r = m.input.yaw * DEG, fx = -Math.sin(r), fz = -Math.cos(r), rx = Math.cos(r), rz = -Math.sin(r);
+    m.input.forward = (dx * fx + dz * fz) / dg;
+    m.input.strafe = (dx * rx + dz * rz) / dg;
+    m.waitPace = dg > 3 ? T.run : 0.9;
+    return false;
+  }
+  /**
+   * 群れで歩き回る（追っていない間）。先頭：出た所から roam m の内の、今いる所から 12 m より遠い所へゆっくり歩き、着いたら少し立ち止まる
+   * （隊列から 5 m より遅れた仲間がいれば、さらにゆっくり）。ほか：先頭の後ろに V の字に並ぶ（何番目かで左右と列が決まる）。返り値：歩く速さの倍率
+   */
+  function packWander(c, m, T, dt) {
+    const K = T.pack, mates = matesOf(c), lead = mates[0];
+    const slotOf = (x, i) => {
+      if (i === 0) return null;
+      const side = i % 2 ? 1 : -1, row = Math.ceil(i / 2), a = lead.yaw * DEG;
+      const back = K.gap * row, right = side * K.gap * row * 0.9;
+      return { x: lead.x + Math.sin(a) * back + Math.cos(a) * right, z: lead.z + Math.cos(a) * back - Math.sin(a) * right };
+    };
+    if (c === lead) {
+      const P = packState(c), tail = P.trail[P.trail.length - 1];   // 足跡を残す
+      if (!tail || Math.hypot(tail.x - c.x, tail.z - c.z) > 1.5) { P.trail.push({ x: c.x, z: c.z }); if (P.trail.length > 40) P.trail.shift(); }
+      const lag = mates.some((x, i) => { const g = slotOf(x, i); return g && Math.hypot(g.x - x.x, g.z - x.z) > 5; });
+      if (m.pause > 0) { m.pause -= dt; return 0; }
+      if (!m.goal) {
+        const H = c.home || { x: c.x, z: c.z };
+        for (let k = 0; k < 8 && !m.goal; k++) {
+          const a = rng.next() * Math.PI * 2, r = between(12, K.roam);
+          const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
+          if (Math.hypot(x - H.x, z - H.z) > K.roam || Math.hypot(x, z) > (world.areaRadius ?? Infinity) - 6) continue;
+          if (world.water) { const w = world.water(x, z); if (w && w.depth > 0.3) continue; }
+          m.goal = { x, z };
+        }
+        if (!m.goal) m.goal = { x: H.x, z: H.z };
+      }
+      if (Math.hypot(m.goal.x - c.x, m.goal.z - c.z) < 1.2) { m.goal = null; m.pause = between(3, 8); return 0; }
+      steer(c, m, m.goal.x, m.goal.z);
+      return lag ? 0.3 : 0.5;
+    }
+    const g = slotOf(c, mates.indexOf(c));
+    const dg = Math.hypot(g.x - c.x, g.z - c.z);
+    if (dg < 0.6) { m.input.yaw = lead.yaw; return 0; }   // 着いた：先頭と同じ向きで
+    const way = dg > 6 ? trailStep(c, packState(c).trail) : null;   // ずっと遅れた（家などの向こうで詰まった）：先頭の足跡をたどる
+    steer(c, m, way ? way.x : g.x, way ? way.z : g.z);
+    return dg > 8 ? T.run : Math.min(1, Math.max(0.45, dg / 3));   // 遅れるほど速く（ずっと遅れたら走る）
   }
 
   /**
@@ -122,6 +287,18 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       const S = CREATURES[master.creature].summon;
       if (c.mood === 'chase' && m.target && Math.hypot(m.target.x - master.x, m.target.z - master.z) > S.leash + 4) { m.target = null; m.seen = false; c.mood = 'follow'; }
       if (c.mood === 'return' || c.mood === 'idle') c.mood = 'follow';
+    }
+    // 群れ（黑叉）：見つけた相手を仲間にも知らせる。聞こえた音は先頭へ渡し（先頭が探しに行き、ほかは付いていく）、ほかの者は帰らずに先頭に付く
+    if (c.pack != null) {
+      if (c.mood === 'chase' && m.target && m.seen) packCall(c, m.target);
+      const lead = matesOf(c)[0];
+      if (lead && lead !== c && (c.mood === 'search' || c.mood === 'return')) {
+        if (c.mood === 'search' && m.last && (lead.mood === 'idle' || lead.mood === 'return')) {
+          const lm = mindOf(lead);
+          lm.last = { ...m.last }; lm.give = Math.max(lm.give, m.give); lm.lookT = 0; lead.mood = 'search';
+        }
+        c.mood = 'idle'; m.target = null;
+      }
     }
     c.prey = c.mood === 'chase' ? m.target : null;
   }
@@ -220,6 +397,71 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
           if (m.throwRoll && aimThrow(c, t, d) && combat.creatureMove(c, 'heavy')) { m.cool = AI.cool + M.heavy.time; m.throwRoll = null; return true; }
         } else if (d < t0 || d > t1) m.throwRoll = null;
       }
+    }
+    // 黑叉（2026-12-14。Claude の案）：無防備な相手には致命攻撃。氣力が 2 本あり、chargeFrom の間合いで前にいれば突貫。
+    //   （突貫は間合いに入るたびに chargeOdds で決める）。強擊（三歩踏み込む）の届く所に入るたびに、強擊にするかを 1 度決める（楯を構えていれば guardOdds、いなければ heavyOdds。当たれば heavy2Odds で二段目へ）。
+    //   連擊の届く所では、氣力があり pushFrom の近さなら押出（楯を構えた相手には多め）、ほかは三段の連擊
+    if (c.creature === 'forkman') {
+      const AI = T.ai, M = T.moves, en = c.energy || 0;
+      if (m.cool <= 0 && facing < 30 && t.helpless > 0 && combat.tryCritical(c)) { m.cool = AI.cool; m.struck = true; return true; }
+      // 突貫は、間合いに入るたびに chargeOdds の割合で 1 度だけ決める（群れの全員が続けて走り込まないように）
+      const [a0, a1] = AI.chargeFrom;
+      if (d < a0 || d > a1) m.chargeRoll = null;
+      else if (m.chargeRoll == null) m.chargeRoll = rng.next() < AI.chargeOdds;
+      if (m.chargeRoll && m.cool <= 0 && m.seen && facing < 12 && !(t.helpless > 0) && en >= M.charge.energy - 1e-6) {
+        if (combat.creatureMove(c, 'charge')) { m.cool = AI.cool + M.charge.time; m.struck = true; m.chargeRoll = false; return true; }
+      }
+      const near = M.c1.reach * 0.9 + stepIn(M.c1), far = M.heavy.reach * 0.9 + stepIn(M.heavy);
+      if (d > far) { m.heavyRoll = null; return null; }
+      if (m.heavyRoll == null) m.heavyRoll = rng.next() < (t.guarding ? AI.guardOdds : AI.heavyOdds);
+      const [p0, p1] = AI.pushFrom;
+      const push = en >= M.push.energy - 1e-6 && d >= p0 && d <= p1;
+      if (m.cool <= 0 && facing < 25 && (d <= near || m.heavyRoll)) {
+        const key = push && rng.next() < (t.guarding ? 0.7 : AI.pushOdds) ? 'push' : m.heavyRoll ? 'heavy' : 'c1';
+        if (combat.creatureMove(c, key)) {
+          m.combo = key === 'c1' || (key === 'heavy' && rng.next() < AI.heavy2Odds);
+          m.cool = AI.cool + (key === 'c1' ? comboTime(M) : key === 'push' ? M.push.time : m.combo ? M.heavy.link + M.heavy2.time : M.heavy.time);
+          m.struck = true;
+          m.heavyRoll = null;
+          return true;
+        }
+      }
+      return d <= near ? true : null;   // 連擊の届く所では、向き合って待つ
+    }
+    // 紅炬（2026-12-14。Claude の案）：無防備な相手には致命攻撃。氣力が 2 本あり、sweepFrom の間合いで前にいれば燎原、
+    //   氣力があり breathFrom の間合いで前にいれば火吹き（どちらも、間合いに入るたびに sweepOdds・breathOdds で 1 度決める）。
+    //   届く所では、強擊（heavyOdds／guardOdds。当たれば heavy2Odds で松明を叩きつける）か三段の連擊
+    if (c.creature === 'torchman') {
+      const AI = T.ai, M = T.moves, en = c.energy || 0;
+      if (m.cool <= 0 && facing < 30 && t.helpless > 0 && combat.tryCritical(c)) { m.cool = AI.cool; m.struck = true; return true; }
+      const roll = (key, [r0, r1], odds) => {   // 間合いの外へ出たら、次に入った時にまた決める
+        if (d < r0 || d > r1) { m[key] = null; return false; }
+        if (m[key] == null) m[key] = rng.next() < odds;
+        return m[key];
+      };
+      const fire = (key) => {
+        if (!combat.creatureMove(c, key)) return false;
+        m.cool = AI.cool + M[key].time; m.struck = true; m.sweepRoll = false; m.breathRoll = false;
+        return true;
+      };
+      if (m.cool <= 0 && m.seen && facing < 14 && !(t.helpless > 0)) {
+        if (en >= M.sweep.energy - 1e-6 && roll('sweepRoll', AI.sweepFrom, AI.sweepOdds) && fire('sweep')) return true;
+        if (en >= M.breath.energy - 1e-6 && roll('breathRoll', AI.breathFrom, AI.breathOdds) && fire('breath')) return true;
+      }
+      const near = M.c1.reach * 0.9 + stepIn(M.c1), far = M.heavy.reach * 0.9 + stepIn(M.heavy);
+      if (d > far) { m.heavyRoll = null; return null; }
+      if (m.heavyRoll == null) m.heavyRoll = rng.next() < (t.guarding ? AI.guardOdds : AI.heavyOdds);
+      if (m.cool <= 0 && facing < 25 && (d <= near || m.heavyRoll)) {
+        const key = m.heavyRoll ? 'heavy' : 'c1';
+        if (combat.creatureMove(c, key)) {
+          m.combo = key === 'c1' || rng.next() < AI.heavy2Odds;
+          m.cool = AI.cool + (key === 'c1' ? comboTime(M) : m.combo ? M.heavy.link + M.heavy2.time : M.heavy.time);
+          m.struck = true;
+          m.heavyRoll = null;
+          return true;
+        }
+      }
+      return d <= near ? true : null;
     }
     // 處刑人（2026-12-11。Claude の案。2026-12-12 に作り直した）：獲物を見つけて igniteFrom m より近ければ、エンジンをかける（氣力 1）。
     //   エンジンがかかっていて氣力が 2 本あり、spinFrom の間合いで前にいれば轟回（振り回しながら突っ込む）。
@@ -366,10 +608,15 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       if (c.mood === 'chase' && t) {
         const d = Math.hypot(t.x - c.x, t.z - c.z);
         const facing = Math.abs(wrap(yawTo(c, t.x, t.z) - c.yaw));
-        const r = fight(c, m, T, t, d, facing);
+        // 群れ（黑叉）：攻める番が無ければ、相手を囲んで待つ（遠ければ、ふつうに寄る）
+        const K = c.pack != null ? T.pack : null;
+        const r = K && !packTurn(c, t, d, K) ? packWait(c, m, T, t, d, K) : fight(c, m, T, t, d, facing);
         if (r === null) steer(c, m, m.last?.x ?? t.x, m.last?.z ?? t.z);
         else if (r === true) m.input.yaw = yawTo(c, t.x, t.z);
         pace = T.run;
+        if (m.waitPace != null) { pace = m.waitPace; m.waitPace = null; }
+      } else if (c.pack != null && T.pack && (c.mood === 'idle' || c.mood === 'search' && matesOf(c)[0] !== c)) {
+        pace = packWander(c, m, T, dt);   // 群れで歩き回る（先頭が探しに行く間も、ほかは付いていく）
       } else if (c.mood === 'search' && m.last) {
         if (Math.hypot(m.last.x - c.x, m.last.z - c.z) > 1.5) { steer(c, m, m.last.x, m.last.z); pace = 0.9; }
         else {   // 着いた：見回す
@@ -435,13 +682,18 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
     return best;
   }
 
-  /** 攻められた：攻めた英雄に気づいて追う */
+  /** 攻められた：攻めた英雄に気づいて追う。群れ（黑叉）は仲間も追う */
   function alert(c, by) {
-    if (!c.alive || !by || !prey(c, by) || !by.alive) return;
+    if (!alertOne(c, by)) return;
+    if (c.pack != null) packCall(c, by);
+  }
+  function alertOne(c, by) {
+    if (!c.alive || !by || !prey(c, by) || !by.alive) return false;
     const m = mindOf(c);
     m.target = by; m.trackT = TRACK; m.give = CREATURES[c.creature].give;
     m.last = { x: by.x, z: by.z };
     c.mood = 'chase'; c.prey = by;
+    return true;
   }
   // 呼ばれた屍は主を守る：主（誦屍）が打った相手・主を打った相手を狙う（主から leash m の内だけ）
   combat?.on?.('hit', ({ attacker, target }) => {
@@ -458,10 +710,17 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
   return {
     /** 毎フレーム（親か、一人の試合）：出ているクリーチャー全部。返り値なし（脚の動きは c.moving） */
     update(dt) {
+      now += dt;
+      // 群れ（黑叉）：攻める番と囲む向きを、群れごとに先に決める。誰もいなくなった群れの覚えは消す
+      const groups = new Map();
+      for (const c of match.creatures) if (c.alive && c.pack != null) (groups.get(c.pack) || groups.set(c.pack, []).get(c.pack)).push(c);
+      for (const L of groups.values()) referee(packState(L[0]), L, CREATURES[L[0].creature].pack);
+      for (const id of packs.keys()) if (!groups.has(id)) packs.delete(id);
       for (const c of match.creatures) { if (c.alive) step(c, dt); else c.moving = 0; }
     },
     alert,
     /** 計算の試験用 */
     mindOf,
+    packState: (c) => (c.pack != null ? packState(c) : null),
   };
 }
