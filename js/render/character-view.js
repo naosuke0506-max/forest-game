@@ -571,6 +571,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   // 楯を持つ左腕：目の前に楯が来て前が見えなくならないよう、一人称のときだけ肩から下げて外へ開く（度。ほかの人から見える姿は変えない）
   const SHIELD_FP = { down: 24, out: 20 };
   let bowFp = 0;   // 一人称で弓を引いている割合（0〜1。なめらかに変える）
+  let fireFp = 0;  // 一人称で火を吹いている割合（0〜1。紅炬の松明を口元から外す。CREATURES の look.fp.fire）
   const EYE_UP = -0.04, EYE_FWD = 0.1;                    // 頭の骨の付け根から目までの高さ・前（m。目の高さが今までの 1.65 m になるように）
   const EYE_SIDE = 0.2;                                   // 首を横へ 45 度より向けた時に、目を見ている向きへ出す m（肩の鎧の外へ）
   // 攻撃の間は、振る腕を肩から先まで描かない（2026-12-06。利用者が選んだ案 (1)。振りかぶった腕と肩の鎧の内側が、目の前を埋めたため）。
@@ -737,6 +738,18 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       qArm.setFromAxisAngle(pc.Vec3.UP, SHIELD_FP.out);
       qBone.mul2(qArm, qBone);
       lArm.setRotation(qBone);
+    } else if (fp?.fire && lArm) {
+      // 紅炬の火吹・燎原（2026-12-14）：松明を口元に構えるので、一人称では松明が画面の真ん中に立って相手が見えなかった。
+      //   一人称のときだけ、吹く技の間は左腕を下げて外へ開き、松明を左下へ出す（火は松明の頭から出るので、左下から前へ吹いて見える。ほかの人から見える姿は変えない）
+      const firing = !!fighter.action?.move?.fire;
+      fireFp += ((firing ? 1 : 0) - fireFp) * Math.min(1, dt * 10);
+      if (fireFp > 0.01) {
+        qArm.setFromAxisAngle(root.right, -fp.fire.down * fireFp);
+        qBone.mul2(qArm, lArm.getRotation());
+        qArm.setFromAxisAngle(pc.Vec3.UP, fp.fire.out * fireFp);
+        qBone.mul2(qArm, qBone);
+        lArm.setRotation(qBone);
+      }
     } else if (WEAPONS[fighter.weapon]?.kind === 'bow' && lArm && weaponHolder) {
       // 弓（2026-12-02）：天穹は太くて飾りが大きく、目の近くで前をふさいだ。一人称のときだけ、
       // 引いていない間は左腕を下げて外へ開き（弓の上の先が目の横に来ないように）、引いている間は弓を握りのまわりで右へ傾ける（上の弓の先が狙いの右へ逃げる）

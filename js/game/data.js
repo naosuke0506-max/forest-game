@@ -1119,6 +1119,7 @@ export const CREATURES = {
     // torch：松明の火の所（左手の入れ物 socket_L2 から見た、松明の頭の向き -Z へ tip m。render/torch-fx.js が火を付ける）
     look: { model: 'forkman', clips: { idle: 'kt_idle', walk: 'kt_walk', back: 'kt_back', run: 'kt_run' },
       tools: [{ id: 'machete', socket: 'socket_R', rot: [90, 0, 0] }, { id: 'torch', socket: 'socket_L2', rot: [90, 0, 0] }], frenzy: 'kt_frenzy',
+      fp: { fire: { down: 35, out: 35 } },   // 一人称：火吹・燎原の間は左腕を下げて外へ開き、口元の松明を左下へ出す（度。render/character-view.js。画面の真ん中に松明が立って相手が見えなかった）
       torch: { socket: 'socket_L2', tip: 0.44 },
       eyes: [[-0.0029, 0.0737, -0.0384], [0.0385, 0.0737, -0.0008]] },   // 目は黑叉と同じ（同じ模型）
     moves: {
