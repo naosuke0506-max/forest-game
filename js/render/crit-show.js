@@ -4,17 +4,20 @@
 //   終わったら元のカメラへ戻る。一人称は、目が頭の中にあるので、滑らせずに一度に切り替える（ult-show.js と同じ）。
 //   どの英雄・魔物でも同じ（武器ごとの動きは game/critical.js）。この間は、入れる人も受ける人も無敵（game/combat.js の critGuard）
 import * as pc from 'playcanvas';
+import { createLeafClear } from './leaf-clear.js';
 
 const ease = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
 const IN = 0.22, OUT = 0.35, CAP = 5;   // 寄る秒・戻る秒・長すぎる時の打ち切り（秒）
 
 /**
- * @param {{ camera: pc.Entity, player: object, views: Map, me: object, heightAt: (x: number, z: number) => number }} o
+ * @param {{ camera: pc.Entity, player: object, views: Map, me: object, heightAt: (x: number, z: number) => number, device?: pc.GraphicsDevice }} o
  *   player.cameraClear(x, y, z, from)：カメラを置ける所か（壁・家具・岩に当たらないか。main.js）
  *   player.leafy(x0, z0, x1, z1)：その線が茂み・若木の葉の中を通る長さ（m。通らなければ 0。main.js）
  *   player.grassAt(x, z)：背の高い草の穂先の高さ（m。まばらなら 0。world/ground-cover.js の tallGrassAt）
  */
-export function createCritShow({ camera, player, views, me, heightAt }) {
+export function createCritShow({ camera, player, views, me, heightAt, device = null }) {
+  // 映している間は、カメラと 2 人の間の木の葉を描かない（茂みの中・すぐ横の人でも見えるように。render/leaf-clear.js）
+  const leaves = device ? createLeafClear(device) : null;
   const root = document.createElement('div');
   root.id = 'critshow';
   root.className = 'critshow';
@@ -122,6 +125,7 @@ export function createCritShow({ camera, player, views, me, heightAt }) {
 
   function cancel() {
     show = null;
+    leaves?.off();
     root.hidden = true;
     root.classList.remove('on', 'out', 'hit');
     document.body.classList.remove('crit-cine');
@@ -197,8 +201,16 @@ export function createCritShow({ camera, player, views, me, heightAt }) {
         camera.rotateLocal(0, 0, Math.sin(T * 0.9) * a * 7);
         moved = true;
       } else shake.a = 0;
+      // 葉を描かない円すい：今のカメラの所から、2 人の胸と真ん中へ
+      if (leaves) {
+        if (show && show.k > 0.001) {
+          const { A, T } = show, c = camera.getPosition();
+          const ya = yOf(A), yt = yOf(T);
+          leaves.set([c.x, c.y, c.z], [[A.x, ya + 0.9, A.z, 1.0], [T.x, yt + 0.8, T.z, 1.0], [(A.x + T.x) / 2, (ya + yt) / 2 + 0.8, (A.z + T.z) / 2, 0.8]]);
+        } else leaves.off();
+      }
       return moved;
     },
-    destroy() { root.remove(); flash.remove(); document.body.classList.remove('crit-cine'); },
+    destroy() { leaves?.off(); root.remove(); flash.remove(); document.body.classList.remove('crit-cine'); },
   };
 }

@@ -928,7 +928,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const ultFx = createUltFx(app, { combat, fighters, camera: player.camera, dust });
   const ultShow = createUltShow({ camera: player.camera, player, views, me, heightAt: terrain.heightAt });
   // 致命攻撃・背刺のカメラ演出（2026-12-05。自分が入れる・受ける時。render/crit-show.js）：2 人を横から映し、一撃で閃光・揺れ・ヒットストップ
-  const critShow = createCritShow({ camera: player.camera, player, views, me, heightAt: terrain.heightAt });
+  const critShow = createCritShow({ camera: player.camera, player, views, me, heightAt: terrain.heightAt, device: app.graphicsDevice });
   combat.on('critical', (e) => { if (!ultShow.active) critShow.play(e); });
   const blinkScreen = createBlinkScreen();   // 自分のまばたき：一瞬画面が真っ暗（ui/blink.js。bot・クリーチャーは game/combat.js で）
   combat.on('hit', (e) => { if (e.kind === 'fatal' || e.kind === 'backstab') critShow.impact(e); });     // 傷が入った・倒した
