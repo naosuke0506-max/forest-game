@@ -298,6 +298,7 @@
     乗られている人の bot・案山子は向きを変えない（`bot.js`・`tutorial.js` の `riddenBy`）。
     確かめは作業用の場所の `thralltest2.mjs`（計算だけ 58 項目）と `thtut2.js`（本物のページで教練「鎖童」を最後まで。撮る）・`rideshot.js`／`ridefp.js`（騎頸を三人称・一人称で撮る）。
     試験で `player.setPose`（観戦用）を使うとカメラが三人称になるので、一人称で撮る時は `player.setViewMode('first')` で戻す
+    （2026-12-14：URL に `?view=third` を付けると V でも目のボタンでも一人称に替わらない。`setViewMode('first')` だけだと体の一人称の決まりが付かず、カメラが体の中に入る。試験で一人称にする時は URL に view を付けず、`player.setViewMode('first')` と `session.showMyBody(false)` を両方呼ぶ＝作業用の場所の `fpcheck.js`）
   - **叢鬼を操作できる**（2026-12-06。利用者の指示＝技の姿。数・地中で這う・潜るボタンは Claude の案。`docs/DESIGN.md` の「叢鬼」）：ふだんは地中（`f.under`。見た目の高さ `f.lift` が負＝体が沈み頭だけ出る。
     `controller.js` の `setLift` は負も受ける）。潜る・飛び出すは `combat.js` の `burrowIn`・`burrowOut`・`burrowStep`（action 'burrow'・'emerge'）、地中と飛び出す瞬間の傷半分は `damage` の `BU`。
     潜れる所は `match-session.js` の `soilAt`（createCombat・createCreatureDirector に渡す）。抱擁は `hugOn`・`holdHug`・`hugStep`・`hugOff`（抱えられた人は `t.huggedBy`）。
