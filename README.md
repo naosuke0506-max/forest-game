@@ -419,7 +419,7 @@ assets/ui/gate/          刻の門の絵（左の扉・右の扉・かんぬき�
 assets/codex/            圖鑑の挿絵（英雄 6 人・魔物 9 体。ゲームの模型を白地で撮った JPEG。出典は CREDITS.md）
 assets/codex/books/      圖鑑の本の写真（書架・卷ごとの表紙と開いた本。Blender で描いた WebP。出典は CREDITS.md）
 assets/codex/scenes/     圖鑑の名場面の繪（利用者が ChatGPT で作る。英雄は <名前>-<1〜3>.jpg・魔物は <名前>.jpg。置いたら game/codex.js の SCENES_READY に足す）
-assets/codex/portraits/  圖鑑の立ち姿の繪（利用者が ChatGPT で作った黒地・金の縁の繪。<名前>.jpg・1024×1024。2026-12-14 に 13 枚とも入った。置いたら game/codex.js の PORTRAITS_READY に足す。無い人物は assets/codex/ の切り抜きのまま）
+assets/codex/portraits/  圖鑑の立ち姿の繪（利用者が ChatGPT で作った黒地・金の縁の繪。<名前>.jpg・1024×1024。2026-12-14 に 13 枚とも入り、2026-12-19 に黑叉・紅炬の 2 枚が入った。置いたら game/codex.js の PORTRAITS_READY に足す。無い人物は assets/codex/ の切り抜きのまま）
 assets/codex/paper/      圖鑑の頁の汚れ（むら・縁の焼け・繊維・汚れの部品。tools/codex/make_paper.py が乱数で描いた WebP）
 tools/codex/make_decals.py, tools/codex/build_books.py, tools/codex/pack_books.py  圖鑑の本の写真を描く道具（字と血の型 → Blender で描く → WebP と置き場所の表。開発用。手順は build_books.py の頭の注釈）
 tools/codex/make_paper.py  圖鑑の頁の汚れの絵を乱数で描く道具（開発用。python3 tools/codex/make_paper.py）

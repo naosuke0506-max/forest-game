@@ -658,14 +658,16 @@ export const SCENES_READY = new Set([
   'shield-1', 'shield-2', 'shield-3', 'sword-1', 'sword-2', 'sword-3', 'polearm-1', 'polearm-2', 'polearm-3',
   'blunt-1', 'blunt-2', 'blunt-3', 'archer-1', 'archer-2', 'archer-3', 'cleric-1', 'cleric-2', 'cleric-3',
   'farmer', 'preacher', 'hatchet', 'thrall', 'thicket', 'cage', 'headsman',
+  'forkman', 'torchman',   // 2026-12-19：黑叉・紅炬の 2 枚が届いた
 ]);
 /**
  * 立ち姿の繪（2026-12-13。利用者の指示「そのキャラの 1 番かっこいいポーズで」。指示文は docs/codex-portraits.md）。
  * 利用者が ChatGPT で作った繪を assets/codex/portraits/<名前>.jpg に置いたら、ここに名前を足す。
  * 入っていない人物は、前からの模型の切り抜き（assets/codex/<名前>.jpg）のまま出る。
- * 2026-12-14：13 枚とも届いた（黒地・金の縁・1024×1024）
+ * 2026-12-14：13 枚とも届いた（黒地・金の縁・1024×1024）。2026-12-19：黑叉・紅炬の 2 枚も届いた
  */
 export const PORTRAITS_READY = new Set([
   'shield', 'sword', 'polearm', 'blunt', 'archer', 'cleric',
   'farmer', 'preacher', 'hatchet', 'thrall', 'thicket', 'cage', 'headsman',
+  'forkman', 'torchman',   // 2026-12-19
 ]);
