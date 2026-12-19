@@ -127,6 +127,22 @@ export function createMinimap(canvas, { areaRadius, zones = null, buildings = []
       fctx.setLineDash([3, 2]);
       fctx.stroke();
       fctx.setLineDash([]);
+    } else if (b.type === 'stone') {
+      // 天渠（古い石の水道橋。2026-12-19。world/heights.js）：太い石の帯（縁を暗く）
+      const line = () => { fctx.beginPath(); b.pts.forEach(([x, z], i) => { const [px, py] = toD(x, z); if (i) fctx.lineTo(px, py); else fctx.moveTo(px, py); }); };
+      fctx.lineCap = 'butt';
+      line(); fctx.strokeStyle = 'rgba(24, 22, 20, .9)'; fctx.lineWidth = (b.w + 1) * kD; fctx.stroke();
+      line(); fctx.strokeStyle = '#8f8a80'; fctx.lineWidth = b.w * kD; fctx.stroke();
+      line(); fctx.strokeStyle = 'rgba(60, 56, 50, .8)'; fctx.lineWidth = Math.max(1, b.w * kD * 0.25); fctx.stroke();   // 真ん中の歩く面
+    } else if (b.type === 'tower') {
+      // 望樓（塔）：暗い石の四角に、尖った屋根の稜線
+      fctx.save(); fctx.translate(bx, by); fctx.rotate((-b.yaw * Math.PI) / 180);
+      const w = b.w * kD, d = b.d * kD;
+      fctx.fillStyle = 'rgba(0,0,0,.4)'; fctx.fillRect(-w / 2 + 2, -d / 2 + 2, w, d);
+      fctx.fillStyle = '#5d5f66'; fctx.fillRect(-w / 2, -d / 2, w, d);
+      fctx.strokeStyle = 'rgba(20, 20, 24, .95)'; fctx.lineWidth = 1.2; fctx.strokeRect(-w / 2, -d / 2, w, d);
+      fctx.beginPath(); fctx.moveTo(-w / 2, -d / 2); fctx.lineTo(w / 2, d / 2); fctx.moveTo(w / 2, -d / 2); fctx.lineTo(-w / 2, d / 2); fctx.stroke();
+      fctx.restore();
     } else if (b.type === 'cave') {
       // 洞窟の口：印（drawMouth）は、地図を映すたびに、いつも同じ大きさで上に重ねる（2026-11-22。前はここに半径 2.4 m の黒い半円を描いていて、
       // 地図の上では 2〜3 画素しかなく、木に隠れて見えなかった）。中の通り道は描かない（中は自分で確かめる）

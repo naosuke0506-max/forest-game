@@ -6,6 +6,7 @@ import { createEnvironment } from './world/environment.js';
 import { createTimeOfDay } from './world/time-of-day.js';
 import { createLandform } from './world/landform.js';
 import { planVillages } from './world/villages.js';
+import { planHeights } from './world/heights-plan.js';
 import { createCave } from './world/cave.js';
 import { createWater } from './world/water.js';
 import { createVillage } from './world/castle.js';
@@ -146,6 +147,8 @@ async function boot() {
     land = createLandform(CONFIG.seed, { playRadius: CONFIG.world.playRadius, size: CONFIG.world.terrainSize });
     // 村 3 つ・道・橋の配置（world/villages.js）。家の下を平らにするので、地面より先に決める
     plan = planVillages(CONFIG.seed, land, { size: CONFIG.world.terrainSize, playRadius: CONFIG.world.playRadius });
+    // 三階（天渠・望樓・懸橋。world/heights-plan.js）：木・小物・草・電柱が避けるので、エリア分けより先に決める（2026-12-19）
+    plan.heights = planHeights(CONFIG.seed, land, plan);
     zones = createZones(CONFIG.seed, CONFIG.world.playRadius, land, plan);
     terrain = createTerrain(app, CONFIG, CONFIG.seed, tex.ground, zones, land, plan);
     // 川の水面と滝（world/water.js）

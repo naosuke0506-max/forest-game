@@ -67,7 +67,7 @@ function loadImage(url) {
 export function tallGrassAt(zones) {
   if (!zones) return () => 0;
   return (x, z) => {
-    if (zones.paved?.(x, z) || (zones.wet?.(x, z) ?? 0) > 0.5 || (zones.caveArea?.(x, z) ?? 0) > 0.2) return 0;
+    if (zones.paved?.(x, z) || (zones.wet?.(x, z) ?? 0) > 0.5 || (zones.caveArea?.(x, z) ?? 0) > 0.2 || zones.inTower?.(x, z)) return 0;
     const w = zones.weights(x, z);
     let d = w.mixed * DENSITY.mixed.tall + w.deep * DENSITY.deep.tall + w.prairie * DENSITY.prairie.tall + w.castle * DENSITY.castle.tall;
     if (zones.path(x, z) > 0.5) d *= zones.trackGrass?.(x, z) ?? PATH_DENSITY;   // 道の上（舗装でない路肩・林道）にも少し生える
@@ -153,6 +153,7 @@ export function createGroundCover(app, config, seed, terrain, obstacles, texture
         // 川の中には生えない（岸は少し。world/landform.js の wet）
         if (zones?.wet && rnd.next() < zones.wet(x, z) * 1.2) continue;
         if (zones?.caveArea && zones.caveArea(x, z) > 0.2) continue;   // 洞窟の中と切り通しには生えない
+        if (zones?.inTower?.(x, z)) continue;   // 望樓（塔）の中には生えない（床を突き抜けないように。2026-12-19）
         if (!obstacles.isFree(x, z, 0.25, true)) continue;
         // ところどころ薄くする（全部が同じ密度だと単調なので、ノイズでむらを付ける）
         if (fbm(x * 0.08, z * 0.08, seed + 55) < 0.35 && rnd.next() < 0.6) continue;
