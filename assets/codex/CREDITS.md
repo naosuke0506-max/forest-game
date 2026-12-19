@@ -20,5 +20,13 @@
 | 絵 | 出典 |
 |---|---|
 | shield・sword・polearm・blunt・archer・cleric・farmer・preacher・hatchet・thrall・thicket・cage・headsman（13 枚） | 利用者が ChatGPT で作った繪（2026-12-14。指示文は `docs/codex-portraits.md`。添付に上の切り抜きを使った） |
+| forkman・torchman（2 枚） | 利用者が ChatGPT で作った繪（2026-12-19。同じ形） |
 
 - 届いた繪は 1254×1254 の PNG。黒に近い所（0〜3）を真っ黒にそろえ、1024×1024・JPEG 品質 82 に縮めた（13 枚で 2.4 MB）
+
+## 名場面の繪（`scenes/`）
+
+| 絵 | 出典 |
+|---|---|
+| 英雄 18 枚・魔物 7 枚（2026-12-13） | 利用者が作った繪（ChatGPT。處刑人の 1 枚は Adobe Firefly。指示文は `docs/codex-scenes.md`） |
+| forkman・torchman（2026-12-19） | 利用者が ChatGPT で作った繪（1536×1024 の PNG を JPEG 品質 82 に） |
