@@ -213,7 +213,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     },
   });
   const woodFx = createWoodFx(app, { materials: villageMaterials, groundAt: (x, z, y) => (groundAt ? groundAt(x, z, y ?? null) : terrain.heightAt(x, z)) });
-  const combat = createCombat({ match, heightAt: terrain.heightAt, obstacles, groundAt, hiding, cover, senses, flammable, sight, soilAt, wood });
+  const combat = createCombat({ match, heightAt: terrain.heightAt, obstacles, groundAt, hiding, cover, senses, flammable, sight, soilAt, wood, waterAt: terrain.waterAt });   // waterAt：水に落ちたら傷を受けない（落ちた時の傷）
   // 親は combat の中で壊れた形にしてから知らせる（ここでは見た目だけ）。子は届いた知らせで壊れた形にする
   combat.on('woodBreak', (e) => { const it = wood.mark(e.kind, e.id, e); if (it) woodFx.burst(it, e); });
   combat.on('woodHit', (e) => {
@@ -851,8 +851,10 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const landed = (f, speed, water) => {
     sfx.plunge?.(f, speed, water);
     if (water) senses.noise(f, 'plunge');
-    if (f === me) hud.addFeed(water ? '天坑から落ち、地底の池に飛び込んだ' : '高い所から落ちた');
+    if (f === me && water) hud.addFeed('高い所から水に飛び込んだ');   // 陸に落ちて傷を受けた時は、下の fallHurt で知らせる
   };
+  // 落ちた時の傷（2026-12-19。game/combat.js の fallHurt。数は data.js の FALL.hurt）
+  combat.on('fallHurt', ({ fighter, height }) => { if (fighter === me) hud.addFeed(`${Math.round(height)} m の高さから落ちて傷を負った`); });
   player.onLand = (speed, water) => { me.y = player.position.y; landed(me, speed, water); };
   refreshStance();
   const hideView = document.getElementById('hideview');

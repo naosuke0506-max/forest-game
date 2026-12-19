@@ -2,7 +2,7 @@
 // 人間も bot も、同じ形の入力 { attack: 押している, guard: 押している } で動かす。
 // PlayCanvas に依存しない（後でオンライン化するとき、サーバーにそのまま移せるように）
 import { updateDive } from './swim.js';
-import { WEAPONS, COMBAT, DODGE, HEAVY, TECH, SHIELD_SKILLS, SHIELD_MOVES, SHIELDS, DASH_ATTACKS, DASH, SWIM, MIRACLES, REVIVE_TIME, ELEMENTS, CRITICAL, HIDE_ACTS, GUARD_BREAK, ARMOR, STAMINA_USE, ULT_BURST, ULTIMATE, PIERCE_ARROW, ULT_SPECS, ENCHANT, CREATURES, CREATURE_RULES, REACT, WOOD } from './data.js';
+import { WEAPONS, COMBAT, DODGE, HEAVY, TECH, SHIELD_SKILLS, SHIELD_MOVES, SHIELDS, DASH_ATTACKS, DASH, SWIM, MIRACLES, REVIVE_TIME, ELEMENTS, CRITICAL, HIDE_ACTS, GUARD_BREAK, ARMOR, STAMINA_USE, ULT_BURST, ULTIMATE, PIERCE_ARROW, ULT_SPECS, ENCHANT, CREATURES, CREATURE_RULES, REACT, WOOD, FALL } from './data.js';
 import { selectedMiracle, selectMiracle, cycleMiracle, miracleReady, startCool, updateMiracles } from './miracles.js';
 import { canUlt, spendUlt, ultOf } from './ultimate.js';
 import { createUltMoves } from './ult-moves.js';
@@ -54,9 +54,12 @@ export function attackStats(weaponId, heavy = false) {
  * @param {object} [opt.senses] 目（game/senses.js）
  * @param {(x: number, z: number) => ({ kind: 'grass'|'tree', x: number, z: number }|null)} [opt.flammable] 燃える物（草・木）。火炎の人が触れると火が移る
  */
-export function createCombat({ match, heightAt, obstacles, groundAt = null, hiding = null, cover = null, senses = null, flammable = null, sight = null, soilAt = null, wood = null }) {
+export function createCombat({ match, heightAt, obstacles, groundAt = null, hiding = null, cover = null, senses = null, flammable = null, sight = null, soilAt = null, wood = null, waterAt = null }) {
   const floorAt = groundAt || ((x, z) => heightAt(x, z));
   const yOf = (f) => f.y ?? heightAt(f.x, f.z);   // 足の高さ（家の二階にいれば高い）
+  /** 飛ぶ物（矢・奇跡）が (x, y, z) で物に当たるか（world/obstacles.js の blocksShot。無い入れ物＝計算の試験では、前と同じく地面から 8 m より下の物に当たる） */
+  const shotBlocked = (x, z, r, y) => obstacles.blocksShot ? obstacles.blocksShot(x, z, r, y)
+    : (obstacles.isFree?.(x, z, r) === false && y < heightAt(x, z) + 8 && y > heightAt(x, z) - 2.5);
   const projectiles = [];
   // 光壁（祓魔僧の奇跡。game/miracles.js）：{ owner, x, y, z, yaw, half, height, left（残り秒）, guard（受け止められる残りの傷）}
   const walls = [];
@@ -667,6 +670,32 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     match.eliminate(t, by && by !== t ? by : null);
   }
 
+  /**
+   * 落ちた時の傷（2026-12-19。利用者の指示。数は data.js の FALL.hurt）。毎フレーム、試合の計算をする iPad で人ごとに呼ぶ。
+   *   落ちている間（f.falling。プレイヤー・bot は game/fall.js、マルチの子は送られてくる印）は、いちばん高い足の高さを覚え、
+   *   着いたら落ちた高さで傷を受ける。深い水に落ちたら受けない（天坑の池）。倒れたら、誰にも倒されていない（自滅）
+   */
+  function fallHurt(f) {
+    if (f.falling) { const y = yOf(f); f._fallTop = f._fallTop == null ? y : Math.max(f._fallTop, y); return; }
+    if (f._fallTop == null) return;
+    const H = FALL.hurt, y = yOf(f), drop = f._fallTop - y;
+    f._fallTop = null;
+    if (!(drop > H.safe)) return;
+    let k = Math.min(1, (drop - H.safe) / (H.deadly - H.safe));
+    const w = waterAt?.(f.x, f.z);
+    if (w && w.depth > 0 && w.surface > y - 0.4) k *= Math.max(0, 1 - w.depth / H.water);   // 水に落ちた：深いほど傷が減る
+    if (k <= 0 || !f.alive || f.invuln > 0) return;
+    const amount = f.stats.maxHp * k;
+    emit('fallHurt', { fighter: f, amount, height: drop });
+    f.hitFlash = 0.25;
+    burnHurt(f, amount, null);
+    if (!f.alive || f.lying > 0 || armorOf(f) === 'super') return;
+    if (k > H.reel) {   // 強く打った：少し動けない（前から押されたように、少しだけ後ろへ）
+      const fx = f.x - Math.sin(f.yaw * DEG), fz = f.z - Math.cos(f.yaw * DEG);
+      startReact(f, k > H.stagger ? 'stagger' : 'hit_h', fx, fz);
+    }
+  }
+
   // ---- 光壁（奇跡）----
   /** (ax, az) → (bx, bz) の線が、光壁を横切るか（高さ y で）。横切る壁を返す（owner の壁は通す） */
   function wallBetween(ax, az, bx, bz, y, owner) {
@@ -853,7 +882,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     const ground = floorAt(sp.x, sp.z, sp.y);
     // 地上の木・岩には、地上を飛ぶ物だけが当たる（地下の洞窟の中では、真上の木の幹に当たらない。2026-11-21）。
     //   高さの範囲を持つ物（家具・天渠の柱と欄干など）は、その高さを飛ぶ物だけ（world/obstacles.js の blocksShot。2026-12-19）
-    const blocked = sp.y <= ground + (sp.kind === 'fireball' ? 0.3 : 0.05) || obstacles.blocksShot(sp.x, sp.z, 0.12, sp.y)
+    const blocked = sp.y <= ground + (sp.kind === 'fireball' ? 0.3 : 0.05) || shotBlocked(sp.x, sp.z, 0.12, sp.y)
       || Math.hypot(sp.x, sp.z) > match.areaRadius + 0.5;
     if (blocked) {
       if (sp.kind === 'fireball') { sp.y = Math.max(sp.y, ground + 0.3); fireballBoom(sp); }
@@ -2044,7 +2073,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     }
     // 地面や木の幹に刺さる
     // （地上の木の幹には、地上を飛ぶ矢だけが刺さる。地下の洞窟の中では刺さらない）
-    if (p.y <= floorAt(p.x, p.z, p.y) || obstacles.blocksShot(p.x, p.z, 0.05, p.y)) {
+    if (p.y <= floorAt(p.x, p.z, p.y) || shotBlocked(p.x, p.z, 0.05, p.y)) {
       p.stuck = 0.0001;
       emit('projectileStuck', { projectile: p });
     }
@@ -2308,6 +2337,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         if (f.helpless > 0) f.helpless = Math.max(0, f.helpless - dt);
         updateMiracles(f, dt);   // 奇跡の待ち時間と、加護・炎の残り（game/miracles.js）
         updateAilments(f, dt);   // 属性の溜まり・火炎・雷痺（利用者の指示 2026-11-18）
+        fallHurt(f);             // 落ちた時の傷（2026-12-19）
         if (!f.alive) continue;
         if (!f.human) blinkFighter(f, dt);   // まばたき（bot・クリーチャー。閉じている間は目で気づけない。人は自分の画面が暗くなる。game/blink.js）
         // 耕屍の技で倒れた：倒れきったら起き上がる。吹き飛ばされた（二撃目）は仰向けから（blown の終わりの腰は supine_up の始めと同じ所）、
