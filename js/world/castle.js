@@ -17,6 +17,7 @@ import { createFurnitureMotion } from '../render/furniture-motion.js';
 import { createDoors } from './doors.js';
 import { buildRoadside } from './roadside.js';
 import { buildLandmarks } from './landmarks.js';
+import { buildHeights } from './heights.js';
 import { placeVillageLife } from './village-life.js';
 import { buildPlaza } from './plaza.js';
 import { createVillageItems } from './village-items.js';
@@ -174,6 +175,10 @@ export function createVillage(app, config, terrain, obstacles, zones, floors, si
   //   家のまわりの小物・車・自転車・畑のトラクター（world/village-life.js）。模型は world/village-items.js が裏で読み込んで描く
   const landmarks = plan ? buildLandmarks(B, { app, plan, terrain, items, solid, solidLine, sight, covers, floors, doorList, houseLife, cave: land?.cave || null }) : null;
   if (landmarks) footprints.push(...landmarks.footprints);
+  // 三階（2026-12-19。利用者の指示「3階の層である建造物を橋などで地上の森以外の高いものを作りましょう」）：天渠（古い石の水道橋）・望樓（塔）3 つ・
+  //   川の上の懸橋（吊り橋）。配置は world/heights-plan.js、形は world/heights.js。同じ入れ物に貯める（描画命令は増えない）
+  const heights = plan?.heights ? buildHeights(B, { hp: plan.heights, terrain, obstacles, floors, sight, seed: config.seed }) : null;
+  if (heights) footprints.push(...heights.footprints);
   const life = plan ? placeVillageLife({ plan, terrain, land, obstacles, sight, items, solid, seed: config.seed, used: usedList, avoid: plan.specials || [] }) : null;
 
   // ---- 形にして描く（質感ごとに 1 つ） ----
@@ -227,5 +232,5 @@ export function createVillage(app, config, terrain, obstacles, zones, floors, si
       m.update();
     });
   }
-  return { houses, triangles: tris, footprints, hides, covers, insideHouse, furniture, doors, materials, roadside, landmarks, items, life, interior };   // roadside：街灯を夜に点ける（update）   // materials：村の質感（棺桶 render/coffin.js が木の質感を使う）
+  return { houses, triangles: tris, footprints, hides, covers, insideHouse, furniture, doors, materials, roadside, landmarks, heights, items, life, interior };   // roadside：街灯を夜に点ける（update）   // materials：村の質感（棺桶 render/coffin.js が木の質感を使う）
 }

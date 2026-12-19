@@ -71,12 +71,16 @@ export function createZones(seed, radius, land = null, plan = null) {
   const rocky = (x, z) => (land ? land.rocky(x, z) : 0);
   /** 洞窟の口のまわり（切り通しと岩の面）と天坑のまわり（0〜1。木・草・小物を置かない。world/cave-plan.js） */
   const caveArea = (x, z) => (land?.cave ? Math.max(land.cave.area(x, z), land.cave.skyArea(x, z)) : 0);   // 天坑のまわりも（skyArea）
+  /** 三階（天渠・望樓）の下とまわり（0〜1。木・森の小物を置かない。world/heights-plan.js。2026-12-19） */
+  const highArea = (x, z) => (plan?.heights ? plan.heights.clear(x, z) : 0);
+  /** 望樓（塔）の中か（草を生やさない） */
+  const inTower = (x, z) => !!plan?.heights?.inTower(x, z);
   /** 洞窟の中か（0〜1。y があれば岩山の上は外） */
   const caveAt = (x, z, y = null) => (land?.cave ? land.cave.inside(x, z, y) : 0);
   /** 木の多さ（中央の森を 1 とした倍率）。道の上・村の家のまわり・川と岸・洞窟には置かない。山の高い所はまばら */
   function treeDensity(x, z) {
     const w = weights(x, z);
-    return (w.mixed * 1 + w.deep * 3.2 + w.prairie * 0.06) * (1 - path(x, z)) * (1 - wet(x, z)) * (1 - 0.8 * rocky(x, z)) * (1 - caveArea(x, z));
+    return (w.mixed * 1 + w.deep * 3.2 + w.prairie * 0.06) * (1 - path(x, z)) * (1 - wet(x, z)) * (1 - 0.8 * rocky(x, z)) * (1 - caveArea(x, z)) * (1 - highArea(x, z));
   }
   /** 一番近い村（その広がりの中なら。名前を出す・村の音） */
   const villageAt = (x, z) => (plan ? plan.villageAt(x, z) : null);
@@ -84,6 +88,6 @@ export function createZones(seed, radius, land = null, plan = null) {
   const plazas = plan ? plan.wells.map((w) => w.plaza) : [];   // 村の広場（石畳の足音。audio/sfx.js）
   /** 洞窟の中の、今いる所の名前（風穴・地底洞・大空洞） */
   const caveName = (x, z) => (land?.cave ? land.cave.nameAt(x, z) : '風穴');
-  return { weights, zoneAt, path, paved, trackGrass, treeDensity, wet, rocky, caveArea, caveAt, caveName, castle, villages, villageAt, plazas, paths, centerR, sectors, blobs,
+  return { weights, zoneAt, path, paved, trackGrass, treeDensity, wet, rocky, caveArea, highArea, inTower, caveAt, caveName, castle, villages, villageAt, plazas, paths, centerR, sectors, blobs,
     cave: land?.cave || null };   // cave：洞窟の形（地下の地図。ui/minimap.js）
 }
