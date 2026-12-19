@@ -76,7 +76,7 @@
     利用者がおすすめを全部選んだ（作り直す・半径 240 m・外の崖の棚の道・地形から）。5 回に分ける：① 地形と置き直し（2026-12-19 に作った。`docs/DESIGN.md` の「マップ①：地形の作り直し」）→ ② 滝と湖 → ③ 垂冰窟と遺跡 → ④ 基地 → ⑤ 神殿・霧・色
   - **マップ①**：形は `landform.js` の `LAND`（中嶽 `peak`・北の段 `north`・天祠の山 `temple`・鏡湖 `lake`・川 `RIVER_TOP`／`RIVER_LOW`・滝 `river.falls`）。崖の縁の揺れは向きだけで決める（場所で揺らすと上れる所ができる）。
     洞窟は中の形を変えず、`cave-plan.js` の `PLACE` で回して動かした（教会と地下の間も一緒に動くので、教会は野邑）。村・道は `villages.js`（螺旋の道と `fixed` の道は揺らさない）、天渠は `heights-plan.js`（柱は川と道を避けて並べる）。
-    崖は上れない（`slope.js` の `slopeMove`＝一番急な向きで見る）。bot は崖をまたぐ所へ道をたどる（`js/game/land-route.js`。`world.route`）。bot・クリーチャーは 1 m 先が 1.6 m より下がっていれば進まない。
+    崖は上れない（`slope.js` の `slopeMove`＝一番急な向きで見る）。崖の見た目は `ground-blend.js` が急な所に岩を横から貼り、草は急な所に生えない（`ground-cover.js`）。bot は崖をまたぐ所へ道をたどる（`js/game/land-route.js`。`world.route`）。bot・クリーチャーは 1 m 先が 1.6 m より下がっていれば進まない。
     **地形・村・道を変えたら**、作業用の場所の `m6/` の `top.mjs` → `reach.py`（歩ける所を塗る）・`vil.mjs`（村・道の坂）・`walktest2.mjs`（天渠）・`routetest.mjs`（道案内）・`cavecheck.mjs`（洞窟）を回す
   - **三階：天渠と望樓**（2026-12-19。利用者の指示「3 階の層である建造物を、橋などで、地上の森以外の高いものを作りましょう」。形・名前は Claude の案）：森の上 25 m を渡る古い石の水道橋「天渠」・螺旋の段で上る塔「望樓」3 つ・川の上の崩れた所の吊り橋「懸橋」。配置は `js/world/heights-plan.js`（今の種 20261031 の時だけ）、形・床・当たり判定・視線は `js/world/heights.js`（`castle.js` が呼ぶ。村と同じ入れ物＝描画命令は増えない）。木・小物・草・電柱が避ける所は `plan.heights` の `clear`・`inTower`・`footAt`。人は止めるが矢・奇跡は通す円は `obstacles.add` の `air`、矢・奇跡が当たるかは `obstacles.blocksShot`。bot は塔を上らない（❓）。落ちた時の傷（2026-12-19。4 m まで無し・20 m で体力全部・深い水は無し）は `combat.js` の `fallHurt`（数は `data.js` の `FALL.hurt`。確かめは作業用の場所の `fall/falltest.mjs`）。直したら、作業用の場所の `l3/walktest.mjs`（計算だけ。上る・渡る・落ちない・くぐる・矢・視線）と `l3shot.js`（本物のページで撮る）を回す
 - **クリーチャーとボス**（2026-12-04）：利用者の案と Claude の案は `docs/DESIGN.md` の「クリーチャーとボス（案）」。
