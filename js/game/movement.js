@@ -3,7 +3,7 @@
 // しゃがむ・伏せると遅くなり、走れない（game/stance.js）。伏せる・起き上がる途中は動けない
 import { stanceSpeed, canRun } from './stance.js';
 import { applyWater, swimSpeed, wadeScale } from './swim.js';
-import { slopeSpeed, slopeAhead } from './slope.js';
+import { slopeMove } from './slope.js';
 import { fallStep } from './fall.js';
 import { FALL, CREATURES, COMBAT } from './data.js';
 
@@ -46,7 +46,8 @@ export function moveFighter(f, input, dt, world) {
     // 洞窟の口のまわり（口の後ろは岩山の崖。地面の高さで見ると「上れない坂」に見えてしまう）と洞窟の中では使わない
     if (world.heightAt && !f.swimming && !f.falling && !(world.cave && world.cave.patchAt(f.x, f.z))) {
       const ml = Math.hypot(mx, mz) || 1;
-      k *= slopeSpeed(slopeAhead(world.heightAt, f.x, f.z, f.y, mx / ml, mz / ml));
+      const sm = slopeMove(world.heightAt, f.x, f.z, f.y, mx / ml, mz / ml);   // 崖では上る分を取り除く（崖に沿って横へ）
+      mx = sm.dx * ml; mz = sm.dz * ml; k *= sm.k;
     }
     f.x += mx * k;
     f.z += mz * k;

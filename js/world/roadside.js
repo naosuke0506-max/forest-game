@@ -511,6 +511,11 @@ export function buildRoadside(B, o) {
     footprints.push({ type: 'bridge', x: (b.ax + b.bx) / 2, z: (b.az + b.bz) / 2, w: b.width + 0.8, d: L, yaw });
   }
 
+  // 道の脇の物（杭・電柱・街灯・標識）を、崖の棚の道（中嶽の螺旋の道。2026-12-19）の崖の上や下に立てない：
+  //   道の真ん中と、立てる所の地面の高さが 0.8 m より違う所（offGrade）・地面の傾きが崖ほど急な所（steepAt）
+  const offGrade = (x, z, px, pz) => Math.abs(H(px, pz) - H(x, z)) > 0.8;
+  const steepAt = (x, z) => Math.hypot(H(x + 0.8, z) - H(x - 0.8, z), H(x, z + 0.8) - H(x, z - 0.8)) / 1.6 > 0.7;
+
   // ================= 3. ガードレール：崖（道より 1.2 m 以上低い）・川の側・橋の前後 =================
   //   ほかの道（林道も）がつながる所の近くには置かない（入り口をふさがないように）
   const nearOtherRoad = (r, x, z) => roads.some((o) => o !== r && o.pts.some(([ox, oz]) => Math.hypot(ox - x, oz - z) < (o.paved ? halfOf(o) : o.w) + 5));
@@ -584,7 +589,7 @@ export function buildRoadside(B, o) {
         if (villageNear(x, z, 4) || plan.bridges.some((b) => b.road === r && i >= b.i0 - 3 && i <= b.i1 + 3)) continue;
         if (rails.some((q) => q.r === r && q.sd === sd && i >= q.a - 1 && i <= q.b + 1)) continue;
         const d = dirAt(r.pts, i), off = sd * (hw + 0.55), px = x + d.nx * off, pz = z + d.nz * off;
-        if (wet(px, pz) || nearHouse(px, pz, 1) || inPlaza(px, pz, 1) || onAsphalt(px, pz, r, 1.5) || land.cave.patchAt?.(px, pz)) continue;
+        if (wet(px, pz) || nearHouse(px, pz, 1) || inPlaza(px, pz, 1) || onAsphalt(px, pz, r, 1.5) || land.cave.patchAt?.(px, pz) || offGrade(x, z, px, pz)) continue;
         const y = H(px, pz), yaw = (Math.atan2(d.tx, d.tz) * 180) / Math.PI;
         box(B, 'cloth', px, y - 0.2, pz, 0.12, 0.1, 1.2, yaw, { shade: [0.9, 0.9, 0.87] });                       // 白い柱（20 cm 埋める）
         box(B, 'cloth', px, y + 0.72, pz, 0.125, 0.105, 0.24, yaw, { shade: [0.06, 0.06, 0.06], bottom: true });   // 黒い帯
@@ -604,7 +609,8 @@ export function buildRoadside(B, o) {
     for (let i = 2; i < r.pts.length - 2; i += step) {
       const [x, z] = r.pts[i], d = dirAt(r.pts, i), off = side * (hw + 1.7);
       const px = x + d.nx * off, pz = z + d.nz * off;
-      const bad = onBridge(r, i) || wet(px, pz) || inPlaza(px, pz, 1) || nearHouse(px, pz, 1.2) || land.cave.patchAt?.(px, pz) || plan.heights?.footAt(px, pz, 1.5);   // 天渠の柱・望樓の足もと（2026-12-19）
+      const bad = onBridge(r, i) || wet(px, pz) || inPlaza(px, pz, 1) || nearHouse(px, pz, 1.2) || land.cave.patchAt?.(px, pz) || plan.heights?.footAt(px, pz, 1.5)   // 天渠の柱・望樓の足もと（2026-12-19）
+        || offGrade(x, z, px, pz);   // 崖の棚の道（中嶽）の、崖の上・下（2026-12-19）
       if (bad) { if (chain.length > 1) poles.push(chain); chain = []; continue; }
       chain.push({ x: px, z: pz, y: H(px, pz), yaw: (Math.atan2(d.tx, d.tz) * 180) / Math.PI });
     }
@@ -660,7 +666,7 @@ export function buildRoadside(B, o) {
       if (!villageNear(x, z, 4) || i - last < 11) continue;   // 村の中だけ、約 22 m ごと
       const d = dirAt(r.pts, i), off = side * (hw + 0.9);
       const px = x + d.nx * off, pz = z + d.nz * off;
-      if (onBridge(r, i) || inPlaza(px, pz, 0.6) || nearHouse(px, pz, 0.8) || wet(px, pz)) continue;
+      if (onBridge(r, i) || inPlaza(px, pz, 0.6) || nearHouse(px, pz, 0.8) || wet(px, pz) || offGrade(x, z, px, pz)) continue;
       lamps.push({ x: px, z: pz, y: H(px, pz), ax: -d.nx * side, az: -d.nz * side });
       side = -side; last = i;
     }
@@ -694,7 +700,7 @@ export function buildRoadside(B, o) {
 
   // ================= 6. 道路標識（村の入り口の速度・カーブ・動物注意・譲れ） =================
   const signs = [];
-  const sign = (x, z, faceYaw, kind, h = 2.2) => signs.push({ x, z, y: H(x, z), yaw: faceYaw, kind, h });
+  const sign = (x, z, faceYaw, kind, h = 2.2) => { if (!steepAt(x, z)) signs.push({ x, z, y: H(x, z), yaw: faceYaw, kind, h }); };   // 崖の面には立てない（2026-12-19）
   roads.forEach((r, ri) => {
     if (!r.paved || r.lane) return;
     const hw = halfOf(r);

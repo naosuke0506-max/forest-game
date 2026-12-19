@@ -162,7 +162,9 @@ export function createCreatureDirector({ match, rng, plan = null, obstacles, zon
     if (zones?.wet && zones.wet(x, z) > 0.05) return null;
     if (zones?.caveArea && zones.caveArea(x, z) > 0) return null;
     if (insideHouse && insideHouse(x, z)) return null;
+    if (zones?.cliff && zones.cliff(x, z) > 0.05) return null;   // 崖の面（2026-12-19）
     const y = floor(x, z);
+    if (y > 6 && !zones?.villageAt?.(x, z)) return null;   // 盆地の底より高い所（中嶽の棚・北の段・天祠の山）は村の中だけ（2026-12-19）
     for (const h of match.fighters) {
       if (!h.alive) continue;
       const d = Math.hypot(h.x - x, h.z - z);
