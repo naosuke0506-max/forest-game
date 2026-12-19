@@ -3,6 +3,8 @@
 //   a = 0.5 → 土だけ、a = 1 → 草地だけ、a = 0 → 落ち葉と苔だけ（草地と落ち葉は同じ所では混ぜない）
 // エンジンの「色を決める部分」（diffusePS の getAlbedo）を差し替える。頂点色の RGB は今までどおり色味の調整（掛け算）
 // 草地と落ち葉の画像は起動の後に裏で読む。届くまでは土の画像で代わりにする（見た目は今までと同じ）
+// 急な斜面（崖）は、岩（mossy_rock）を横から貼る（2026-12-19。上から貼った土の画像が、崖では縦に伸びて平らな壁に見えたため）。
+//   面の向き（dVertexNormalW）で、東西を向く面は zy、南北を向く面は xy に貼って混ぜる。傾きが 0.75 くらいから混ざり始め、1.3 で岩だけ
 import * as pc from 'playcanvas';
 
 const GROUND_DIFFUSE_PS = /* glsl */ `
@@ -10,6 +12,8 @@ uniform vec3 material_diffuse;
 uniform sampler2D texture_grassMap;
 uniform sampler2D texture_litterMap;
 uniform vec2 uGroundScale;   // 土の UV に掛ける倍率（x：草地、y：落ち葉）
+uniform sampler2D texture_rockMap;
+uniform vec4 uRock;          // x：1 / 岩の画像 1 枚の大きさ（m）、y：岩を使うか（0 か 1）、zw：使わない
 void getAlbedo() {
 	dAlbedo = material_diffuse.rgb;
 	#ifdef STD_DIFFUSE_TEXTURE
@@ -39,11 +43,19 @@ export function applyGroundBlend(material, soilTile, { grassTile = 10, litterTil
   // 届くまでは土の画像で代わりにする
   material.setParameter('texture_grassMap', material.diffuseMap);
   material.setParameter('texture_litterMap', material.diffuseMap);
+  material.setParameter('texture_rockMap', material.diffuseMap);
+  material.setParameter('uRock', [1, 0, 0, 0]);
   material.update();
   return {
     setTextures(grass, litter) {
       if (grass) material.setParameter('texture_grassMap', grass);
       if (litter) material.setParameter('texture_litterMap', litter);
+    },
+    /** 崖に貼る岩の画像（rockTile：画像 1 枚の大きさ m） */
+    setRock(rock, rockTile) {
+      if (!rock) return;
+      material.setParameter('texture_rockMap', rock);
+      material.setParameter('uRock', [1 / rockTile, 1, 0, 0]);
     },
   };
 }

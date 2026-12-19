@@ -179,5 +179,7 @@ export function createTerrain(app, config, seed, textures = null, zones = null, 
     material, colorAt, uvTile: tile, analyticAt,
     /** 草地と落ち葉の画像を貼る（起動の後に裏で読んだ物） */
     setGroundTextures: (grass, litter) => blend?.setTextures(grass, litter),
+    /** 崖に横から貼る岩の画像（world/ground-blend.js。起動の時に読んだ mossy_rock。崖は高いので 1 枚 6 m にする） */
+    setCliffRock: (rock) => blend?.setRock(rock, 6),
   };
 }
