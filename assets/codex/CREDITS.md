@@ -11,6 +11,7 @@
 | shield・sword・polearm・blunt・archer・cleric | 英雄 6 人の体・マント・専用の武器（`assets/characters/`・`assets/capes/`・`assets/weapons/`） | 利用者が Tripo AI で作った模型（`assets/characters/CREDITS.md`・`assets/weapons/CREDITS.md`） |
 | farmer・preacher・thrall・hatchet・thicket・headsman | クリーチャーの体と道具（`assets/creatures/`・`assets/weapons/`） | 利用者が作った模型（`assets/creatures/CREDITS.md`） |
 | cage | 籠屍（`assets/creatures/cage.glb`） | `assets/creatures/CREDITS.md` |
+| forkman・torchman | 黑叉・紅炬の体と道具（`assets/creatures/forkman.glb`・`assets/weapons/` の四又鋤・鉈・松明。2026-12-19 に撮った） | 利用者が Tripo で作った模型（`assets/creatures/CREDITS.md`・`assets/weapons/CREDITS.md`） |
 
 ## 立ち姿の繪（`portraits/`。2026-12-14）
 
