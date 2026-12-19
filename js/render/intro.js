@@ -1,14 +1,14 @@
 // マップの紹介：相手が揃って戦場へ移ったら、操作できるようになる前に、その戦場の特徴のある所を順に映す。
 // 利用者の指示（2026-11-14）：「マッチングしたら、マップになり、いきなり操作できるのではなく、そのマップの紹介のような、
 //   そのマップの特徴的ないろんな部分を映した、スクリーンが流れてから、出現します」
-//   ・映す所は、地形の記録（world/landform.js・villages.js・cave-plan.js）から決める：盆地の全景・瀧・川邑・長い橋・風穴の口・大曠野
+//   ・映す所は、地形の記録（world/landform.js・villages.js・cave-plan.js・heights-plan.js）から決める：盆地の全景・中嶽の道・頂の村・中瀑・天渠・鏡湖・風穴の口
+//     （2026-12-19 に地形を作り直して並べ替えた。前は瀧・川邑・長い橋・大曠野）
 //   ・1 つの所を SHOT 秒、ゆっくり動くカメラで映し、名前（漢字。ふりがな付き）と短い説明を出す。暗転でつなぐ
 //   ・右上の「略」で飛ばせる（PC は Enter・スペース・Esc）
 // カメラは森のカメラ（player.camera）をそのまま動かす（この間、プレイヤーの操作と試合の計算は止まっている。main.js）
 import * as pc from 'playcanvas';
 import { ruby } from '../ui/ruby.js';
 import { MAPS } from '../game/data.js';
-import { ZONE_NAMES } from '../world/zones.js';
 
 const SHOT = 3.3;      // 1 つの所を映す長さ（秒）
 const FADE = 0.3;      // 暗転の長さ（秒。前後に 1 回ずつ）
@@ -41,33 +41,53 @@ export function createIntro({ camera, land, plan, terrain, zones = null }) {
         la: new pc.Vec3(look[0], (look[2] ?? H(look[0], look[1])) + lookLift, look[1]),   // look[2]：見る点の地面の高さを決めておくとき（洞窟の口は、上の岩山ではなく口の床）
         lb: lookTo ? new pc.Vec3(lookTo[0], H(lookTo[0], lookTo[1]) + lookLift, lookTo[1]) : null });
     };
-    // 1. 盆地の全景：南東の空から、北西の高い山の方を見下ろして回り込む
+    // 1. 盆地の全景：南東の空から、真ん中の山（中嶽）を見上げながら回り込む（2026-12-19。地形を作り直した）
     //    （周りの山より低く飛ぶ。山より高いと、地面の端の向こうに空の下半分が見えてしまう。遠くまで見えるように、霧を薄くする）
-    add(`${MAPS.forest.name}・盆地`, '山に囲まれた盆地。森・川・村・草原・地下の洞窟がある。端から端まで 350 m',
-      [100, 100], [62, 126], 30, [-25, -30], 0, null, 0.28);
-    // 2. 瀧：川の落ち口を、下流の川の上から見上げる
-    const fall = land.river?.fall;
-    if (fall) {
-      const fx = fall.x, fz = fall.z, dx = fall.dx, dz = fall.dz;   // 流れの向き
-      add('瀧', '北の崖から川が落ちる。川は泳いで渡れ、浅瀬と橋もある',
-        [fx + dx * 46 - dz * 9, fz + dz * 46 + dx * 9], [fx + dx * 30 - dz * 3, fz + dz * 30 + dx * 3], 7, [fx + dx * 3, fz + dz * 3], 6);
+    const pk = land.peak || { x: 0, z: 0, H: 0 };
+    add(`${MAPS.forest.name}・盆地`, '山に囲まれた盆地。真ん中に山がそびえ、北には段と崖。端から端まで 480 m',
+      [pk.x + 150, pk.z + 150], [pk.x + 112, pk.z + 172], 26, [pk.x, pk.z, pk.H * 0.55], 0, null, 0.28);
+    // 2. 中嶽の道：山肌を螺旋に巡る崖の棚の道を、外の空から
+    const road = land.spiralRoad?.(4);
+    if (road?.length > 8) {
+      const p = road[Math.floor(road.length * 0.32)], q = road[Math.floor(road.length * 0.32) + 2];
+      const ol = Math.hypot(p[0] - pk.x, p[1] - pk.z) || 1, ox = (p[0] - pk.x) / ol, oz = (p[1] - pk.z) / ol;   // 山から外への向き
+      const tl = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, tx = (q[0] - p[0]) / tl, tz = (q[1] - p[1]) / tl;     // 道の上る向き
+      shots.push({ name: '中嶽', note: '山肌を螺旋に巡る道を登ると、頂に村がある。崖は登れない', fog: 0.5,
+        a: new pc.Vec3(p[0] + ox * 40 - tx * 16, p[2] + 9, p[1] + oz * 40 - tz * 16), b: new pc.Vec3(p[0] + ox * 32 + tx * 10, p[2] + 13, p[1] + oz * 32 + tz * 10),
+        la: new pc.Vec3(p[0], p[2] + 3, p[1]), lb: new pc.Vec3(q[0] + tx * 14, p[2] + 7, q[1] + tz * 14) });
     }
-    // 3. 川邑：いちばん大きい村を、家並みの上から
-    const v = (plan?.villages || []).find((q) => q.id === 'river') || plan?.villages?.[0];
+    // 3. 頂の村：家並みの上を、村の真ん中を見下ろしながら回り込む
+    const v = (plan?.villages || []).find((q) => q.id === 'summit') || plan?.villages?.[0];
     if (v) {
-      // 木の梢より上（地面から 23 m）を、村の真ん中を見下ろしながら回り込む
       add(v.name, '家には扉があり、中のタンスとベッドの下に隠れられる。村は 3 つ',
-        [v.x - v.r * 0.9, v.z + v.r * 0.35], [v.x - v.r * 0.45, v.z + v.r * 0.85], 23, [v.x, v.z], 1);
+        [v.x - v.r * 0.9, v.z + v.r * 0.35], [v.x - v.r * 0.45, v.z + v.r * 0.85], 21, [v.x, v.z], 1);
     }
-    // 4. 長い橋：いちばん長い橋を、川の上から斜めに
-    const br = [...(plan?.bridges || [])].sort((p, q) => Math.hypot(q.bx - q.ax, q.bz - q.az) - Math.hypot(p.bx - p.ax, p.bz - p.az))[0];
-    if (br) {
-      const mx = (br.ax + br.bx) / 2, mz = (br.az + br.bz) / 2, len = Math.hypot(br.bx - br.ax, br.bz - br.az) || 1;
-      const tx = (br.bx - br.ax) / len, tz = (br.bz - br.az) / len, nx = -tz, nz = tx;   // 橋の向きと、川に沿う向き
-      add('長橋', '川幅の広い所に、長い木の橋が架かる',
-        [mx + nx * 30 - tx * 14, mz + nz * 30 - tz * 14], [mx + nx * 22 + tx * 6, mz + nz * 22 + tz * 6], 6.5, [mx, mz], 2.2);
+    // 4. 中瀑：北の段の縁から盆地へ落ちる滝を、下流の川の上から見上げる
+    const fall = (land.river?.falls || []).find((f) => f.id === 'mid') || land.river?.fall;
+    if (fall && land.river.levelAt) {
+      const R = land.river, at = (s) => { let k = 0; while (k < R.s.length - 1 && R.s[k] < s) k++; return R.points[k]; };
+      const c0 = at(R.sPool + 46), c1 = at(R.sPool + 30), y0 = R.levelAt(R.sPool + 46);
+      const mid = [fall.x + fall.dx * fall.run * 0.45, fall.z + fall.dz * fall.run * 0.45];
+      shots.push({ name: fall.name || '瀧', note: '北の段から川が落ちる。川と湖は泳いで渡れ、深い所は潜れる', fog: 0.6,
+        a: new pc.Vec3(c0[0], y0 + 5, c0[1]), b: new pc.Vec3(c1[0], y0 + 7, c1[1]),
+        la: new pc.Vec3(mid[0], (fall.top + fall.bottom) / 2, mid[1]), lb: null });
     }
-    // 5. 風穴：北西の岩山の口へ、道から近づく
+    // 5. 天渠：北の段と中嶽の棚をつなぐ古い水道橋を、下の森の上から見上げる
+    const hp = plan?.heights;
+    if (hp) {
+      const sm = hp.L * 0.62, [mx, mz] = hp.at(sm), side = 34;
+      const [ax, az] = hp.at(sm - 18, side), [bx, bz] = hp.at(sm + 6, side - 8);
+      shots.push({ name: '天渠', note: '森の上 40 m を渡る古い石の水道橋。塔の螺旋の段で上り下りできる', fog: 0.5,
+        a: new pc.Vec3(ax, H(ax, az) + 16, az), b: new pc.Vec3(bx, H(bx, bz) + 20, bz),
+        la: new pc.Vec3(mx, hp.T.deckY, mz), lb: null });
+    }
+    // 6. 鏡湖：南東の大きな湖を、水面の低い所から、北の湖邑の方へ渡る
+    const K = land.lake;
+    if (K) {
+      add(K.name || '湖', '南東の大きな湖。岸に村がある。深い所は潜って身を隠せる',
+        [K.x - K.ax * 0.15, K.z + K.az * 0.75], [K.x + K.ax * 0.1, K.z + K.az * 0.25], 4, [K.x + 4, K.z - K.az * 1.6], 4, null, 0.5);
+    }
+    // 7. 風穴：北西の岩山の口へ、道から近づく
     const m = land.cave?.mouths?.find((q) => q.id === 'A') || land.cave?.mouths?.[0];
     if (m) {
       // 口へ続く道の上を、歩く人の目より少し高い所で近づく（道の上には木が無い。横から寄ると、梢の中に入って何も見えない）
@@ -90,9 +110,6 @@ export function createIntro({ camera, land, plan, terrain, zones = null }) {
       add('風穴', '北西の岩山の口から、地下の洞窟へ。口は 5 つあり、奥に大空洞がある',
         back(27), back(9), 2.4, [m.x, m.z, H(m.from[0], m.from[1])], 1.7);
     }
-    // 6. 大曠野：東の草原を低く渡る
-    add(ZONE_NAMES.prairie, '東の草原。背の高い草に身を隠せる',
-      [70, 44], [104, 30], 9, [150, 4], 1);
     return shots;
   }
 

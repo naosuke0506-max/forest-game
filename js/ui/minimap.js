@@ -64,6 +64,15 @@ export function createMinimap(canvas, { areaRadius, zones = null, buildings = []
       // 山の高い所は岩の色（2026-11-14：周りの山。world/landform.js）
       const rk = zones?.rocky ? zones.rocky(x, z) : 0;
       if (rk > 0) col = col.map((c, k) => c + ([142, 136, 124][k] - c) * rk);
+      // 高さ（2026-12-19。中嶽・北の段・天祠の山）：高い所ほど明るく、10 m ごとに細い等高線（地図で高低差が分かるように）
+      if (heightAt) {
+        const h = H[i], lift = Math.min(0.32, Math.max(0, h - 4) / 160);
+        col = col.map((c) => c + (236 - c) * lift);
+        if (px < RES - 1 && py < RES - 1 && h > 4 && r < areaRadius) {
+          const b0 = Math.floor(h / 10);
+          if (b0 !== Math.floor(H[i + 1] / 10) || b0 !== Math.floor(H[i + RES] / 10)) col = col.map((c) => c * 0.8);
+        }
+      }
       col = col.map((c) => c * shade * n);
       // 川：深いほど濃い青（陰影は付けない）
       const wa = waterAt ? waterAt(x, z) : null;
