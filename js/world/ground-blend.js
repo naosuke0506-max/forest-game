@@ -24,6 +24,16 @@ void getAlbedo() {
 		float w = vVertexColor.a * 2.0 - 1.0;
 		vec3 albedo = mix(soil, grass, clamp(w, 0.0, 1.0));
 		albedo = mix(albedo, litter, clamp(-w, 0.0, 1.0));
+		// 崖：横から岩を貼る（面の上向きの成分 ny が 0.8 → 0.6 で混ざる。smoothstep の 2 つの端は小さい方を先に書く＝逆だと 0 になる GPU がある）
+		float ny = abs(dVertexNormalW.y);
+		float rk = (1.0 - smoothstep(0.6, 0.8, ny)) * uRock.y;
+		if (rk > 0.0) {
+			vec2 side = abs(dVertexNormalW.xz);
+			side /= side.x + side.y + 1e-4;
+			vec3 rx = texture2DBias(texture_rockMap, vPositionW.zy * uRock.x, {STD_TEXTURE_BIAS}).rgb;
+			vec3 rz = texture2DBias(texture_rockMap, vPositionW.xy * uRock.x, {STD_TEXTURE_BIAS}).rgb;
+			albedo = mix(albedo, (rx * side.x + rz * side.y) * 1.15, rk);
+		}
 		dAlbedo *= albedo;
 	#endif
 	#ifdef STD_DIFFUSE_VERTEX
