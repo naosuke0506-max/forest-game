@@ -533,7 +533,7 @@ export const BOT_NAMES = ['玄馬', '志乃', '伊吹', '颯', '朱音', '鐵心
  *   それ以降は、朝・昼・夕日・夜の順に繰り返す（PHASE_LOOP。長さは最初のめぐりと同じ：朝 3 分・昼 5 分・夕日 5 分・夜 10 分）。
  *   最後の 1 人になるまで刻はめぐり続ける（前の「終刻」と延長戰は無くした）。何番目の刻かは phaseAt(番号) で引く
  */
-export const AREA_RADIUS = 175;   // js/config.js の world.playRadius と同じ値（端から端まで 350m）
+export const AREA_RADIUS = 240;   // js/config.js の world.playRadius と同じ値（端から端まで 480m。2026-12-19：175 → 240）
 export const PHASES = [
   { name: '第1刻', duration: 180, radius: AREA_RADIUS, time: 'morning', note: '朝の森。息を潜め、敵を探せ' },
   { name: '第2刻', duration: 300, radius: AREA_RADIUS, time: 'day',     note: '日が高くなった' },

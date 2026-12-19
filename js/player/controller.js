@@ -5,7 +5,7 @@
 import * as pc from 'playcanvas';
 import { BODY_TURN, SWIM, FALL, LADDER } from '../game/data.js';
 import { wadeScale, diveY } from '../game/swim.js';
-import { slopeSpeed, slopeAhead } from '../game/slope.js';
+import { slopeMove } from '../game/slope.js';
 import { fallStep } from '../game/fall.js';
 
 const wrapDeg = (a) => ((a + 540) % 360) - 180;
@@ -283,10 +283,14 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
       const fx = -Math.sin(rad), fz = -Math.cos(rad);
       const rx = Math.cos(rad), rz = -Math.sin(rad);
       let k = (speed * dt) / mag;
-      const mx = fx * input.moveY + rx * input.moveX, mz = fz * input.moveY + rz * input.moveX;
-      // 坂（game/slope.js）：上りは遅く、急な下りも遅い（bot と同じ式）。泳いでいる間は関係ない
+      let mx = fx * input.moveY + rx * input.moveX, mz = fz * input.moveY + rz * input.moveX;
+      // 坂（game/slope.js）：上りは遅く、急な下りも遅い（bot と同じ式）。崖では上る分を取り除く（崖に沿って横へ）。泳いでいる間は関係ない
       // 洞窟の口のまわり（api.noSlope。口の後ろは岩山の崖で、地面の高さで見ると「上れない坂」に見えてしまう）では使わない
-      const sk = swimming || fall.falling || (api.noSlope && api.noSlope(pos.x, pos.z)) ? 1 : slopeSpeed(slopeAhead(terrain.heightAt, pos.x, pos.z, pos.y, mx / mag, mz / mag));
+      let sk = 1;
+      if (!(swimming || fall.falling || (api.noSlope && api.noSlope(pos.x, pos.z)))) {
+        const sm = slopeMove(terrain.heightAt, pos.x, pos.z, pos.y, mx / mag, mz / mag);
+        mx = sm.dx * mag; mz = sm.dz * mag; sk = sm.k;
+      }
       k *= sk;
       pos.x += mx * k;
       pos.z += mz * k;
