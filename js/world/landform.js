@@ -37,7 +37,7 @@ export const LAND = {
   // 天祠の山：神殿の台の真ん中・高さ・台の半径・崖の傾き
   temple: { name: '天祠', x: -20, z: -222, y: 104, r: 15, steep: 2.2 },
   // 鏡湖：真ん中・横と縦の半径・水面の高さ・深さ
-  lake: { name: '鏡湖', x: 110, z: 120, ax: 65, az: 52, surface: -1.0, depth: 9 },
+  lake: { name: '鏡湖', x: 122, z: 135, ax: 58, az: 46, surface: -1.0, depth: 9 },
 };
 
 // 川の道筋：天瀑の淵（北の段の上）→ 中瀑の落ち口（北の段の縁）→ 中瀑の淵（盆地）→ 南西 → 天坑のふち（最後の点は天坑の場所から決める）。
@@ -124,8 +124,9 @@ export function createLandform(seed, { playRadius, size }) {
     if (outA < 70) {
       const yT = tierY(Math.min(N.a1, Math.max(N.a0, a)));
       const rin = tierIn(a);
-      const out = Math.hypot(Math.max(0, rin - r), outA);
-      h = yT - N.steep * Math.max(0, out + tierNoise(x, z));
+      // 縁の揺れは縁の半径だけを動かす（段の上の平らな所は yT のまま）
+      const out = Math.hypot(Math.max(0, rin - r + tierNoise(x, z)), outA);
+      h = yT - N.steep * out;
       // 後ろの山：段の奥（rBack より外）から上る（上れない傾き）。頂は ridge の高さに揃える
       const rb = r - N.rBack + backNoise(x, z);
       if (rb > 0) h = Math.max(h, Math.min(N.ridge + (fbm(x * 0.02, z * 0.02, seed + 521) - 0.5) * 24, yT + N.back * rb) - N.steep * outA);
