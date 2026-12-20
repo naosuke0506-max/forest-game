@@ -13,6 +13,7 @@ import { sceneBudget } from '../core/mesh-utils.js';
 import { applyWind } from './wind.js';
 import { applyLeafClear, createLeafClear } from '../render/leaf-clear.js';
 import { WOOD } from '../game/data.js';
+import { fogVisibility } from './height-fog.js';
 
 // 木の模型：Blender（Sapling Tree Gen）で作ったもの。tools/trees_blender/ で作り直せる。
 // 各模型は「樹皮（bark）」と「葉（leaves）」の 2 つの部分を持ち、それぞれ別の画像を貼る
@@ -70,6 +71,11 @@ export async function loadTreeModels(app, quality) {
       return tex;
     }));
     const types = {};
+    // 遠くの木の板（2026-12-20。tools/trees_blender/make_impostors.py → pack_impostors.py）。読めなくても木は描ける（遠くの木が無いだけ）
+    const impostors = Promise.all([
+      fetch(`${ROOT}/impostors.json`).then((r) => r.json()),
+      textureOf('impostors.webp', false),
+    ]).then(([layout, texture]) => ({ layout, texture })).catch((err) => { console.warn('遠くの木の板:', err); return null; });
     await Promise.all(TREE_TYPES.map(async (name) => {
       const m = meta[name];
       const [lod1, bark, leaves] = await Promise.all([
@@ -79,7 +85,7 @@ export async function loadTreeModels(app, quality) {
       ]);
       types[name] = { meta: m, lod1, lod0: null, textures: { bark, leaves } };
     }));
-    return { types };
+    return { types, impostors: await impostors };
   } catch (err) {
     console.warn(err);
     window.__showError?.(`木の模型を読み込めませんでした。仮の木で続けます。\n  ${err.message}`);
@@ -106,6 +112,10 @@ const WIND = {
   sapling:   { bend: 0.080, flutter: 0.06 },
   bush:      { bend: 0.06, flutter: 0.1 },
 };
+
+// 遠くの木の板（2026-12-20）：霧を通して見える割合がこれより少ない木は描かない／板の絵の明るさに掛ける値（近くの木の明るさに合わせる）
+const BOARD_MIN = 0.015;
+const BOARD_SHADE = 0.85;
 
 // 葉の色に掛ける色（葉の房の画像は明るい黄緑なので、種類ごとに落ち着いた色にする）
 const LEAF_TINT = {
@@ -225,7 +235,7 @@ export function createModelTrees(app, config, seed, terrain, obstacles, models, 
         new pc.Quat().setFromEulerAngles(rnd.range(-1.5, 1.5), yaw, rnd.range(-1.5, 1.5)),
         new pc.Vec3(s, sy, s),
       );
-      const place = { x, z, mat };
+      const place = { x, z, mat, s, sy, y: mat.data[13] };   // s・sy・y：遠くの板の大きさと根元の高さ（2026-12-20）
       placements[name].push(place);
       // 若木は踏み分けて通れるように当たり判定を小さく、それ以外は幹の太さで
       const ob = obstacles.add(x, z, isSapling ? 0.01 : Math.max(0.15, m.trunkRadius * s), !isSapling);
@@ -281,15 +291,62 @@ export function createModelTrees(app, config, seed, terrain, obstacles, models, 
     });
   }
 
+  // 2b. 遠くの木の板（インポスター。2026-12-20）：高さで変わる霧（world/height-fog.js）で、山の斜面・北の段・見下ろした盆地の木が
+  //     描く遠さ（drawDistance）より先でも見えるようになった。その木を、カメラの方を向く 1 枚の板（2 三角形）で描く。
+  //     板の絵は近く用の形を真横から撮った物（tools/trees_blender/make_impostors.py）。種類ごとに 1 回の描画命令。影は落とさない・受けない。
+  //     霧で見える割合が BOARD_MIN より少ない木は描かない。枯れ木・若木・茂みは板にしない（細い・小さい）
+  const imp = models.impostors;
+  if (imp) {
+    const L = imp.layout;
+    const mat = new pc.StandardMaterial();
+    mat.diffuseMap = imp.texture;
+    mat.diffuse = new pc.Color(BOARD_SHADE, BOARD_SHADE, BOARD_SHADE);
+    mat.opacityMap = imp.texture;
+    mat.opacityMapChannel = 'a';
+    mat.alphaTest = 0.35;
+    mat.alphaToCoverage = !!config.quality.antialias;
+    mat.useMetalness = true;
+    mat.metalness = 0;
+    mat.gloss = 0.1;
+    mat.cull = pc.CULLFACE_NONE;   // 左右を反転した板も描く
+    mat.update();
+    // 板の向き：カメラの方（+Z）と上の間。太陽を背にした木は明るく、太陽の方の木は暗い
+    const ny = 0.55, nz = Math.sqrt(1 - ny * ny);
+    const worldBox = new pc.BoundingBox(new pc.Vec3(0, 40, 0), new pc.Vec3(w.terrainSize / 2, 90, w.terrainSize / 2));
+    for (const g of groups) {
+      const t = L.types[g.name];
+      if (!t) continue;
+      const u0 = t.col / L.cols, u1 = (t.col + 1) / L.cols;
+      const mesh = new pc.Mesh(device);
+      mesh.setPositions([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]);
+      mesh.setNormals([0, ny, nz, 0, ny, nz, 0, ny, nz, 0, ny, nz]);
+      mesh.setUvs(0, [u0, 1, u1, 1, u1, 0, u0, 0]);   // 画像の上の行が v = 0
+      mesh.setIndices([0, 1, 2, 0, 2, 3]);
+      mesh.update();
+      const data = new Float32Array(g.list.length * 16);
+      const vb = new pc.VertexBuffer(device, pc.VertexFormat.getDefaultInstancingFormat(device), g.list.length, { data, usage: pc.BUFFER_DYNAMIC });
+      const mi = new pc.MeshInstance(mesh, mat);
+      mi.setInstancing(vb);
+      mi.instancingCount = 0;
+      mi.setCustomAabb(worldBox);
+      const e = new pc.Entity(`${g.name}-board`);
+      e.addComponent('render', { meshInstances: [mi], castShadows: false, receiveShadows: false });
+      app.root.addChild(e);
+      g.board = { mi, vb, data, span: t.span, bottom: t.bottom, mid: models.types[g.name].meta.height * 0.6 };
+    }
+  }
+  const board2 = Math.pow(config.atmosphere.farClip, 2);
+  let boards = 0;   // 今描いている板の数（確認用）
+
   // 3. 距離で振り分ける
-  let lastX = Infinity, lastZ = Infinity, lastYaw = Infinity, timer = 0, forceUpdate = true;
+  let lastX = Infinity, lastY = Infinity, lastZ = Infinity, lastYaw = Infinity, timer = 0, forceUpdate = true;
   // 描かない木：見える遠さ（霧でほぼ見えなくなる所）より遠い木と、カメラの後ろの木（影が届く近さより遠いもの）
   let drawDist2 = Math.pow(config.world.drawDistance ?? config.atmosphere.farClip, 2);
   const keep2 = Math.pow(config.quality.shadowDistance + 8, 2);
   const cosView = Math.cos((72 * Math.PI) / 180);
   const MAX_NEAR = 30;   // 精細な形で描く木は、近い順に最大 30 本（深い森で増えすぎないように）
   let ddList = new Float32Array(256);
-  function assign(cx, cz, fx, fz) {
+  function assign(cx, cz, fx, fz, cy = 0) {
     // 精細な形にする距離：lodDistance と、「近い順に 30 本目」の距離の、近い方
     let d2 = lodDistance * lodDistance, nd = 0;
     for (const g of groups) {
@@ -304,12 +361,28 @@ export function createModelTrees(app, config, seed, terrain, obstacles, models, 
     }
     if (nd > MAX_NEAR) d2 = ddList.subarray(0, nd).sort()[MAX_NEAR - 1];
     let tris = 0;
+    boards = 0;
     for (const g of groups) {
-      let nNear = 0, nFar = 0;
+      let nNear = 0, nFar = 0, nBoard = 0;
+      const B = g.board;
       for (const p of g.list) {
         if (p.gone) continue;   // 倒れて消えた木（切り株だけ残る）
         const dx = p.x - cx, dz = p.z - cz, dd = dx * dx + dz * dz;
-        if (dd > drawDist2 || dd > g.maxDist2) continue;
+        if (dd > drawDist2 || dd > g.maxDist2) {
+          // 描く遠さより先：霧を通して見える木だけ、板で描く
+          if (!B || dd > board2 || dd <= drawDist2) continue;
+          const d = Math.sqrt(dd);
+          if ((dx * fx + dz * fz) / d < cosView - 8 / d) continue;
+          if (fogVisibility(d, cy, p.y + B.mid * p.sy) < BOARD_MIN) continue;
+          const sn = -dx / d, c = -dz / d;   // 板の表（+Z）をカメラへ
+          const a = B.span * p.s * ((Math.floor(p.x * 7.3 + p.z * 3.1) & 1) ? 1 : -1), b = B.span * p.sy;   // 半分の木は左右を反転
+          const o = (nBoard++) * 16, m = B.data;
+          m[o] = c * a; m[o + 1] = 0; m[o + 2] = -sn * a; m[o + 3] = 0;
+          m[o + 4] = 0; m[o + 5] = b; m[o + 6] = 0; m[o + 7] = 0;
+          m[o + 8] = sn; m[o + 9] = 0; m[o + 10] = c; m[o + 11] = 0;
+          m[o + 12] = p.x; m[o + 13] = p.y + B.bottom * p.sy; m[o + 14] = p.z; m[o + 15] = 1;
+          continue;
+        }
         if (dd > keep2 && (dx * fx + dz * fz) / Math.sqrt(dd) < cosView - 8 / Math.sqrt(dd)) continue;
         if (g.near && dd < d2) g.near.data.set(p.mat.data, (nNear++) * 16);
         else g.far.data.set(p.mat.data, (nFar++) * 16);
@@ -320,7 +393,12 @@ export function createModelTrees(app, config, seed, terrain, obstacles, models, 
         g.near.mi.instancingCount = nNear;
         if (nNear) g.near.vb.unlock(0, nNear * 64);
       }
-      tris += nFar * g.tris.lod1 + nNear * g.tris.lod0;
+      if (B) {
+        B.mi.instancingCount = nBoard;
+        if (nBoard) B.vb.unlock(0, nBoard * 64);
+        boards += nBoard;
+      }
+      tris += nFar * g.tris.lod1 + nNear * g.tris.lod0 + nBoard * 2;
     }
     treeTriangles = tris;
   }
@@ -442,17 +520,18 @@ export function createModelTrees(app, config, seed, terrain, obstacles, models, 
     update(dt, camPos, camFwd = null) {
       timer += dt;
       animate(dt);
-      const moved = Math.hypot(camPos.x - lastX, camPos.z - lastZ) > 2;
+      const moved = Math.hypot(camPos.x - lastX, camPos.z - lastZ) > 2 || Math.abs(camPos.y - lastY) > 2;   // 上下（塔・崖の棚）でも霧の見え方が変わる
       const yaw = camFwd ? Math.atan2(camFwd.x, camFwd.z) : 0;
       const turned = Math.abs(((yaw - lastYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI) > 0.15;
       if (!forceUpdate && !moved && !turned && timer < 0.5) return;
       timer = 0;
       forceUpdate = false;
       lastX = camPos.x;
+      lastY = camPos.y;
       lastZ = camPos.z;
       lastYaw = yaw;
       const fl = camFwd ? Math.hypot(camFwd.x, camFwd.z) || 1 : 1;
-      assign(camPos.x, camPos.z, camFwd ? camFwd.x / fl : 0, camFwd ? camFwd.z / fl : 1);
+      assign(camPos.x, camPos.z, camFwd ? camFwd.x / fl : 0, camFwd ? camFwd.z / fl : 1, camPos.y);
       sceneBudget.triangles += treeTriangles - counted;
       counted = treeTriangles;
     },
@@ -466,6 +545,8 @@ export function createModelTrees(app, config, seed, terrain, obstacles, models, 
     /** 削れた木を、打たれた向きへ小さく揺らす */
     shake(t, dx = 0, dz = 1) { if (!t.fallen) startMove(t, 'shake', dx, dz); },
     fellable,   // 切り倒せる木（game/wood.js）
+    /** 今描いている遠くの木の板の数（確認用） */
+    get boards() { return boards; },
     counts: Object.fromEntries(groups.map((g) => [g.name, g.list.length])),
     placements, // 確認用（自動テストから木の位置を読むため）
     canopies,   // 葉の広がり（だいたいの球）。太陽のまぶしさを葉がさえぎるかの判定に使う

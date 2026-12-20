@@ -4,10 +4,13 @@ import { createApp } from './core/app.js';
 import { createTerrain } from './world/terrain.js';
 import { createEnvironment } from './world/environment.js';
 import { createTimeOfDay } from './world/time-of-day.js';
+import { installHeightFog } from './world/height-fog.js';
 import { createLandform } from './world/landform.js';
 import { planVillages } from './world/villages.js';
 import { planHeights } from './world/heights-plan.js';
+import { planRuins } from './world/ruins-plan.js';
 import { createCave } from './world/cave.js';
+import { createSpire } from './world/spire.js';
 import { createWater } from './world/water.js';
 import { createVillage } from './world/castle.js';
 import { createFloors } from './world/floors.js';
@@ -93,6 +96,7 @@ const titleScreen = createLobby({
 async function boot() {
   const canvas = document.getElementById('app');
   const { app } = await createApp(canvas, CONFIG.quality);
+  installHeightFog(app.graphicsDevice);   // 高さで濃さが変わる霧（2026-12-20）：材質の shader が作られる前に、エンジンの霧の部品を差し替える
   // 題の画面の背景（時の輪）：森を読み込む間も動かして見せる（先に描き始める）
   titleScene = createTitleScene(app, CONFIG);
   titleScene.setActive(true);
@@ -132,7 +136,7 @@ async function boot() {
   ]);
 
   // 世界を組み立てる（置く順番が大事：木 → 岩 → 草。草は木や岩を避けて生える）。訓練場では、平らな場と壁だけ（world/arena.js）
-  let land, plan = null, zones = null, terrain, water, trees = null, props = null, village, cave, groundCover = null, obstacles, floors, sight, arenaWorld = null;
+  let land, plan = null, zones = null, terrain, water, trees = null, props = null, village, cave, spire = null, groundCover = null, obstacles, floors, sight, arenaWorld = null;
   const env = createEnvironment(app, CONFIG, sky);
   const wind = createWind(app, CONFIG);
   if (arena) {
@@ -144,11 +148,13 @@ async function boot() {
     arenaWorld.register({ sight });
   } else {
     // 地形の形（周りの山・川と谷・盆地の丘。world/landform.js）と、エリア分け（森・北西の深い森・東の大草原・南西の村・道）
-    land = createLandform(CONFIG.seed, { playRadius: CONFIG.world.playRadius, size: CONFIG.world.terrainSize });
+    land = createLandform(CONFIG.seed, { playRadius: CONFIG.world.playRadius, size: CONFIG.world.terrainSize, seg: CONFIG.world.terrainSegments });
     // 村 3 つ・道・橋の配置（world/villages.js）。家の下を平らにするので、地面より先に決める
     plan = planVillages(CONFIG.seed, land, { size: CONFIG.world.terrainSize, playRadius: CONFIG.world.playRadius });
     // 三階（天渠・望樓・懸橋。world/heights-plan.js）：木・小物・草・電柱が避けるので、エリア分けより先に決める（2026-12-19）
     plan.heights = planHeights(CONFIG.seed, land, plan);
+    // 古蹟（北の段の参道・石柱・古祠・石橋。world/ruins-plan.js）：木・小物・草が避けるので、エリア分けより先に決める（2026-12-20）
+    plan.ruins = planRuins(CONFIG.seed, land);
     zones = createZones(CONFIG.seed, CONFIG.world.playRadius, land, plan);
     terrain = createTerrain(app, CONFIG, CONFIG.seed, tex.ground, zones, land, plan);
     terrain.setCliffRock(tex.rock?.diffuse);   // 崖は岩を横から貼る（2026-12-19）
@@ -162,7 +168,7 @@ async function boot() {
       : (createTrees(app, CONFIG, CONFIG.seed, terrain, obstacles, tex.bark), null);
     // 森の小物（岩・切り株・落ち枝・シダ・草）：Poly Haven の模型。読み込めなかったときは仮の岩と草
     if (propTypes) {
-      props = createProps(app, CONFIG, CONFIG.seed, terrain, obstacles, propTypes, zones, { fixed: [...land.cave.mouthRocks(), ...land.cave.skyRocks()] });   // 洞窟の口と天坑のふちの岩（world/cave-plan.js）
+      props = createProps(app, CONFIG, CONFIG.seed, terrain, obstacles, propTypes, zones, { fixed: [...land.cave.mouthRocks(), ...land.cave.skyRocks(), ...(land.spring?.rocks() || [])] });   // 洞窟の口と天坑のふちの岩（world/cave-plan.js）・湧泉の岩（world/landform.js）
     } else {
       createRocks(app, CONFIG, CONFIG.seed, terrain, obstacles, tex.rock);
       createGrass(app, CONFIG, CONFIG.seed, terrain, obstacles);
@@ -182,6 +188,9 @@ async function boot() {
     // 洞窟（world/cave.js。配置は world/cave-plan.js）：北西の岩山（風穴）の口から、マップの地下へ広がる。
     // 床・壁・天井の殻と、口の岩の面・口のまわりの細かい地面を作り、中の床と壁の当たり判定を登録する
     cave = createCave(app, land, { obstacles, floors, rockTex: tex.rock, seed: CONFIG.seed, terrain, waterMat: water.pondMaterial });   // waterMat：天坑の下の池の水面
+    // 垂冰窟（2026-12-20。world/spire.js。形は world/spire-plan.js）：北の段の縦穴と裂け目の岩の壁・細かい地面・底の池・凍った岩の針。
+    //   石段と古蹟の石は村の入れ物（world/ruins.js。createVillage が作る）
+    spire = createSpire(app, land, { obstacles, terrain, sight, rockTex: tex.rock, waterMat: water.lakeMaterial, seed: CONFIG.seed });
     // 地面を覆う草（自分の周りだけ。短い草・穂・白い花・大草原の背の高い草）
     groundCover = grassTex ? createGroundCover(app, CONFIG, CONFIG.seed, terrain, obstacles, grassTex, zones) : null;
   }
@@ -245,7 +254,7 @@ async function boot() {
   const timeOfDay = createTimeOfDay(app, env, CONFIG, player.camera);
   // 太陽（月）が直接見えるか：地面の起伏・建物と物（bot の目と同じ形。家・教会・岩・車・木の幹など）・木の葉で調べる（2026-11-22）
   const skyOcclusion = createSkyOcclusion({
-    canopies: trees?.canopies || [], trunks: trees?.trunks || [], heightAt: terrain.heightAt, sight, reach: CONFIG.atmosphere.farClip,
+    canopies: trees?.canopies || [], trunks: trees?.trunks || [], heightAt: terrain.heightAt, sight, reach: CONFIG.atmosphere.sightReach,
   });
   const sunGlare = createSunGlare(player.camera, env.sun, timeOfDay, { occlusion: skyOcclusion });
   // 太陽と月の円盤・木漏れ日の光の筋、空気の中の塵・舞い落ちる葉・蛍
@@ -256,7 +265,7 @@ async function boot() {
   // 環境音（風・葉・鳥・虫・カラス）。音は試合を始めるボタンを押したときから出る（iPad の決まり）。
   // 録音の音のファイルは、今のうちに裏で取りに行く
   loadSounds();
-  const ambience = createAmbience({ timeOfDay, wind, zones, land, fall: water.fall });
+  const ambience = createAmbience({ timeOfDay, wind, zones, land, falls: water.falls || [] });   // 滝の音は 4 つとも（2026-12-20）
   let indoorK = 0;
   const touchLayer = document.getElementById('touch-layer');
   const input = createInput(touchLayer, document.getElementById('stick'), CONFIG);
@@ -275,7 +284,7 @@ async function boot() {
   const IDLE = { attack: false, left: false, dodge: false, use: false, moveX: 0, moveY: 0 };
 
   // 今どこか：lobby（題の画面・大廳）→ intro（マップの紹介）→ coffin（棺桶の中）→ play（試合）。教練と ?intro=0 は lobby から play へ
-  let stage = 'lobby', session = null, deepK = 0, caveK = 0, lampK = 0;
+  let stage = 'lobby', session = null, deepK = 0, caveK = 0, spireK = 0, lampK = 0;
   app.on('update', (dt) => {
     // 題の画面・大廳にいる間は、その 3D だけを動かす（森は描かず、動かさない。森の音も止める）
     const lobbyOn = hall.active || titleScene.active || stage === 'lobby';
@@ -312,12 +321,15 @@ async function boot() {
     cave.update(dt, cp, Math.max(inCave, caveK), 1 - lampK);   // 近くの洞窟の殻だけ描く。天坑の光の筋は昼ほど濃い
     // 洞窟の中は霧も薄くする（霧の色は明るいので、奥が明るく光って見えてしまう）。塵・落ち葉・光の筋・太陽のまぶしさは出さない
     // マップの紹介の間は、遠くまで見えるように霧を薄くする（render/intro.js の fog）
-    timeOfDay.setLocal({ fog: (1 + 1.3 * deepK) * (1 - 0.85 * caveK) * (stage === 'intro' ? intro.fog : 1), light: (1 - 0.35 * deepK) * (1 - 0.5 * caveK), sun: 1 - 0.7 * caveK, fx: 1 - caveK });
+    // 垂冰窟の縦穴の中は、深いほど空と太陽の光が弱い（上は空へ開いているので、洞窟より明るい。world/spire-plan.js の dark）。霧は少しだけ薄く
+    spireK += ((land.spire?.dark(cp.x, cp.y, cp.z) ?? 0) - spireK) * Math.min(1, dt * 2);
+    const darkK = Math.max(caveK, spireK);
+    timeOfDay.setLocal({ fog: (1 + 1.3 * deepK) * (1 - 0.85 * caveK) * (1 - 0.4 * spireK) * (stage === 'intro' ? intro.fog : 1), light: (1 - 0.35 * deepK) * (1 - 0.5 * darkK), sun: 1 - 0.7 * darkK, fx: 1 - caveK });
     trees?.setDrawDistance?.(CONFIG.world.drawDistance * (1 - 0.45 * deepK));
     timeOfDay.update(dt);
     sunGlare.update(dt);
     skyLights.update(dt);
-    water.update(dt);   // 川のさざ波・滝の筋を流す
+    water.update(dt, player.camera);   // 川のさざ波・滝の筋を流し、滝壺のしぶきをカメラへ向ける
     air.update(dt);
     // 音：聞く人の位置と向き。家の中では外の音がこもる
     const inside = Math.max(village?.insideHouse?.(cp.x, cp.z) && player.position.y > terrain.heightAt(cp.x, cp.z) + 0.25 ? 1 : 0, caveK);   // 家の中・洞窟の中は外の音がこもる
@@ -338,7 +350,7 @@ async function boot() {
   }
 
   // 確認用（自動テストから状態を読むため）
-  window.__forest = { app, player, obstacles, terrain, trees, props, wind, timeOfDay, zones, groundCover, village, skyLights, skyOcclusion, air, floors, sight, land, water, plan, cave, intro, coffins, arena: arenaWorld,
+  window.__forest = { app, player, obstacles, terrain, trees, props, wind, timeOfDay, zones, groundCover, village, skyLights, skyOcclusion, air, floors, sight, land, water, plan, cave, spire, intro, coffins, arena: arenaWorld,
     get stage() { return stage; } };
 
   // 設定のうち森に関わる分（視点）。変わるたびに反映する

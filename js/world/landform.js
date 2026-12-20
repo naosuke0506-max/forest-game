@@ -15,6 +15,7 @@
 //   地下の洞窟（world/cave-plan.js）は、前の形のまま、回して西へ動かした（天坑が盆地の西に来るように）
 import { fbm } from '../core/random.js';
 import { createCavePlan } from './cave-plan.js';
+import { createSpirePlan } from './spire-plan.js';
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -44,6 +45,10 @@ export const LAND = {
 // LIPS：滝（落ち口の点・落ちる先の点）。その間（gap）は川床を掘らず、水面も描かない（滝の幕が覆う。world/water.js）
 const RIVER_TOP = [[-16, -183], [-20, -172], [-25, -162], [-27.4, -156.4]];     // 北の段の上の流れ（天瀑の淵 → 中瀑の落ち口）
 const RIVER_LOW = [[-24, -137], [-40, -128], [-62, -116], [-84, -98], [-100, -72], [-109, -44], [-110, -26]];   // 盆地の川（中瀑の淵 → 天坑の手前）
+// 湧泉（2026-12-20。マップ②。場所・形は Claude の案）：天坑へ落ちた水が地下を通り、鏡湖の南の山すその岩の割れ目から湧き出る（という見立て）。
+// 割れ目から落ちる小さな滝（src → 泉の池）→ 泉の池（pool。歩ける円の縁）→ 小川（BROOK。幅 4 m・浅い）→ 鏡湖。割れ目は歩ける円の外（さわれない）
+const SPRING = { name: '湧泉', src: [93.4, 226.4], top: 5.6, pool: [94.2, 215.2], poolR: 4.6, poolDepth: 1.3, surface: -0.55, width: 4, depth: 0.55, mound: 0.9 };
+const BROOK = [[94.2, 215.2], [94.9, 208], [94.5, 200], [95.3, 192], [96.2, 185], [96.8, 177]];
 const STEP = 1.5;          // 川の線を区切る長さ（m）
 const REACH = 64;          // 川から離れて谷の形が届く遠さ（m）
 const CELL = 8;            // 近くの川の区切りを探すための升目（m）
@@ -88,9 +93,9 @@ function spiralHeight(P, x, z, noise) {
 
 /**
  * @param {number} seed 種
- * @param {{ playRadius: number, size: number }} o playRadius：歩ける範囲の半径、size：地面の一辺
+ * @param {{ playRadius: number, size: number, seg?: number }} o playRadius：歩ける範囲の半径、size：地面の一辺、seg：地面の網の分割数（垂冰窟のまわりで網を抜く升）
  */
-export function createLandform(seed, { playRadius, size }) {
+export function createLandform(seed, { playRadius, size, seg = 256 }) {
   const half = size / 2;
   const P = LAND.peak, N = LAND.north, T = LAND.temple, K = LAND.lake;
 
@@ -254,11 +259,65 @@ export function createLandform(seed, { playRadius, size }) {
     return bd <= REACH ? { d: bd, s: bs } : null;
   }
 
-  /** 地面の高さ（村を平らにする前）：形に、川の谷と川床を掘り、洞窟の口の前の切り通しを掘る */
-  function heightAt(x, z) {
-    return cave.carve(x, z, riverHeight(x, z));
+  // ---- 湧泉の泉の池と小川（2026-12-20）：水面は池の高さから湖の高さへまっすぐ下がる ----
+  const SP = SPRING;
+  const brookPts = sampleSpline(BROOK, 1);
+  const brookS = new Float32Array(brookPts.length);
+  for (let i = 1; i < brookPts.length; i++) brookS[i] = brookS[i - 1] + Math.hypot(brookPts[i][0] - brookPts[i - 1][0], brookPts[i][1] - brookPts[i - 1][1]);
+  const brookLen = brookS[brookS.length - 1];
+  const BB = [Infinity, -Infinity, Infinity, -Infinity];   // 小川と池のまわり 12 m の四角（この外は調べない）
+  for (const [x, z] of [...brookPts, SP.pool]) { BB[0] = Math.min(BB[0], x - 12); BB[1] = Math.max(BB[1], x + 12); BB[2] = Math.min(BB[2], z - 12); BB[3] = Math.max(BB[3], z + 12); }
+  const outBB = (x, z) => x < BB[0] || x > BB[1] || z < BB[2] || z > BB[3];
+  const brookLevel = (s) => lerp(SP.surface, K.surface, Math.min(1, Math.max(0, s / (brookLen - 9))));   // 湖の岸の 9 m 手前で湖の高さになる（岸の低い所で水面が浮かない）
+  /** 小川の線に一番近い所：{ d, s } */
+  function brookNear(x, z) {
+    let bd = Infinity, bs = 0;
+    for (let i = 0; i < brookPts.length - 1; i++) {
+      const ax = brookPts[i][0], az = brookPts[i][1], dx = brookPts[i + 1][0] - ax, dz = brookPts[i + 1][1] - az;
+      const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      const d = Math.hypot(ax + dx * t - x, az + dz * t - z);
+      if (d < bd) { bd = d; bs = brookS[i] + t * (brookS[i + 1] - brookS[i]); }
+    }
+    return { d: bd, s: bs };
   }
+  /** 泉の池と小川の水：{ surface, hw, d, s, brook: true } か null */
+  function brookWater(x, z) {
+    if (outBB(x, z)) return null;
+    const dp = Math.hypot(x - SP.pool[0], z - SP.pool[1]);
+    if (dp < SP.poolR + 0.4) return { surface: SP.surface, hw: SP.poolR, d: dp, s: 0, brook: true };
+    const q = brookNear(x, z);
+    return q.d <= SP.width / 2 + 0.5 ? { surface: brookLevel(q.s), hw: SP.width / 2, d: q.d, s: q.s, brook: true } : null;
+  }
+  /**
+   * 泉の池と小川を掘る：池・川床（真ん中ほど深い）と、岸から元の地面へ戻る斜面。
+   * 湖の南は湖の水面とほとんど同じ高さの低い所なので、泉のまわりと小川の上の方の地面を少し盛ってから掘る（湧いた水が運んだ砂の高まり。
+   * 盛らないと、池の水面のほうが岸より高くなる）。山の斜面（地面が 1 m より高い所）は盛らない
+   */
+  function brookCarve(x, z, h) {
+    if (outBB(x, z)) return h;
+    const dp = Math.hypot(x - SP.pool[0], z - SP.pool[1]);
+    const q = brookNear(x, z);
+    const raise = Math.max(1 - smooth(SP.poolR, SP.poolR + 11, dp), 0.7 * (1 - smooth(SP.width / 2 + 1, SP.width / 2 + 7, q.d)) * (1 - smooth(0.45, 0.85, q.s / brookLen)));
+    h += SP.mound * raise * (1 - smooth(0.4, 1.6, h));
+    const cut = (d, hw, V, depth, reach) => {
+      if (d < hw) return Math.min(h, V - depth * (1 - (d / hw) ** 2));
+      const bank = V + 0.15 + (d - hw) * 0.35;
+      return h < bank ? h : bank + (h - bank) * smooth(hw, hw + reach, d);
+    };
+    if (dp < SP.poolR + 6) h = cut(dp, SP.poolR, SP.surface, SP.poolDepth, 5);
+    if (q.d < SP.width / 2 + 5) h = cut(q.d, SP.width / 2, brookLevel(q.s), SP.depth, 4);
+    return h;
+  }
+
+  /** 地面の高さ（村を平らにする前）：形に、川の谷と川床を掘り、洞窟の口の前の切り通しと、垂冰窟の縦穴と裂け目を掘る */
+  function heightAt(x, z) {
+    return spire.carve(x, z, cave.carve(x, z, riverHeight(x, z)));
+  }
+  /** 川の谷と川床、泉の池と小川を掘った高さ */
   function riverHeight(x, z) {
+    return brookCarve(x, z, riverValley(x, z));
+  }
+  function riverValley(x, z) {
     const h0 = natural(x, z) + cave.hill(x, z);
     const q = nearest(x, z);
     if (!q || inGap(q.s)) return h0;
@@ -286,7 +345,7 @@ export function createLandform(seed, { playRadius, size }) {
       const hw = widthAt(q.s) / 2;
       if (q.d <= hw + 0.6 && Math.hypot(x - sky.x, z - sky.z) > sky.r + 0.3) return { surface: levelAt(q.s), hw, d: q.d, s: q.s };
     }
-    return lakeWater(x, z);
+    return lakeWater(x, z) ?? brookWater(x, z) ?? spire.water(x, z);
   }
 
   /** 水辺の度合い（0〜1）：水の中と岸の 2〜4 m は 1、そこから 8 m で 0（木・草・小物を置かない、川原の色） */
@@ -295,9 +354,16 @@ export function createLandform(seed, { playRadius, size }) {
     const q = nearest(x, z);
     if (q) w = 1 - smooth(widthAt(q.s) / 2 + 2, widthAt(q.s) / 2 + 10, q.d);
     if (Math.abs(x - K.x) < K.ax * 1.6 && Math.abs(z - K.z) < K.az * 1.6) w = Math.max(w, 1 - smooth(1.04, 1.2, lakeD(x, z)));
+    if (!outBB(x, z)) {   // 泉の池と小川（2026-12-20）
+      w = Math.max(w, 1 - smooth(SP.poolR + 1.5, SP.poolR + 6, Math.hypot(x - SP.pool[0], z - SP.pool[1])));
+      w = Math.max(w, 1 - smooth(SP.width / 2 + 1.2, SP.width / 2 + 5, brookNear(x, z).d));
+    }
     return w;
   }
   cave.settle(riverHeight);   // 洞窟の床の高さを決め、形を升目に焼く（上の地面と川床の高さが要る）
+  // 垂冰窟（2026-12-20。world/spire-plan.js）：北の段の東に開いた縦穴と、盆地の崖のふもとからの裂け目。
+  //   壁の上の高さ（掘る前の地面）は、川と洞窟の口を掘った後の高さ（洞窟の床を決めた後で作る）
+  const spire = createSpirePlan(seed, (x, z) => cave.carve(x, z, riverHeight(x, z)), { size, seg });
 
   /** 崖の度合い（0〜1）：中嶽・北の段・天祠の山の崖の面（傾きから。木を置かない・岩の色） */
   function cliff(x, z) {
@@ -325,19 +391,51 @@ export function createLandform(seed, { playRadius, size }) {
     const yTop = 88, dSpring = T.r + (T.y - yTop) / T.steep;                    // 湧き口：神殿の台の縁から崖を下った所
     const sx = T.x + (ux / ul) * dSpring, sz = T.z + (uz / ul) * dSpring;
     const run = Math.hypot(p0[0] - sx, p0[1] - sz);
-    falls.push({ id: 'sky', name: '天瀑', x: sx, z: sz, dx: ux / ul, dz: uz / ul, run, width: 6.5, top: yTop, bottom: levelAt(0), poolS: 2 });
-    // 落瀑：川の終わり（天坑のふち）から穴の中へ、地下の池の水面まで
+    // spring：川から落ちるのではなく、崖の割れ目から湧き出る（幕の上の端をぼかす。world/water.js）
+    falls.push({ id: 'sky', name: '天瀑', x: sx, z: sz, dx: ux / ul, dz: uz / ul, run, width: 6.5, top: yTop, bottom: levelAt(0), poolS: 2, spring: true });
+    // 落瀑：川の終わり（天坑のふち）から穴の中へ、地下の池の水面まで（2026-12-20：前は池の水面より 1.5 m 下まで垂れていた）
     const e = S[n - 1];
     falls.push({ id: 'sink', name: '落瀑', x: e[0], z: e[1], dx: sdx / sl, dz: sdz / sl, run: sky.r * 0.9, width: Math.min(widthAt(length), sky.r * 1.5),
-      top: levelAt(length), bottom: sky.pondY ?? levelAt(length) - 20, toCave: true });
+      top: levelAt(length), bottom: cave.sky.surface ?? levelAt(length) - 20, toCave: true });   // cave.sky は呼ぶたびの写し（池の水面は settle の後に決まる）
+    // 湧泉（2026-12-20）：山すその岩の割れ目から泉の池へ。幕の下の端が池の縁から 1.2 m 内に落ちるように、前へ出る分（run）を決める。
+    // bulge：落ちながら崖から離れる分（m。前の滝はみな 2.6）
+    const qx = SP.pool[0] - SP.src[0], qz = SP.pool[1] - SP.src[1], ql = Math.hypot(qx, qz), bulge = 2.2;
+    falls.push({ id: 'spring', name: SP.name, x: SP.src[0], z: SP.src[1], dx: qx / ql, dz: qz / ql, run: ql - (SP.poolR - 1.2) + 0.3 - bulge, bulge,
+      width: 2.2, top: SP.top, bottom: SP.surface, spring: true, small: true });
+  }
+
+  /**
+   * 湧泉のまわりの岩（world/props.js が置く。形は cave-plan.js の mouthRocks と同じ）：割れ目の両脇とひさしの大岩・滝の脇の岩・池の縁の岩。
+   * 割れ目と幕の上の端を岩で囲み、ただの斜面から水が出ているように見えないように
+   */
+  function springRocks() {
+    const out = [], f = falls.find((q) => q.id === 'spring'), nx = -f.dz, nz = f.dx;
+    let k = 0;
+    const r = () => { k++; return (Math.sin(k * 127.1 + 311.7) * 43758.5453) % 1 * 0.5 + 0.5; };   // 決まった並びの 0〜1（種に依らない）
+    const put = (id, fwd, side, scale, o = {}) => {
+      const x = f.x + f.dx * fwd + nx * side, z = f.z + f.dz * fwd + nz * side;
+      out.push({ id, x, z, scale, yaw: o.yaw ?? r() * 360, pitch: o.pitch ?? (r() - 0.5) * 30, roll: o.roll ?? (r() - 0.5) * 30, sink: o.sink ?? 0.32, r: o.r ?? 0, vi: o.vi ?? Math.floor(r() * 8) });
+    };
+    const face = (Math.atan2(f.dx, f.dz) * 180) / Math.PI;
+    // 割れ目の両脇：縦に起こした大岩（間 2.6 m が割れ目）。その上にかぶさる大岩（ひさし）
+    for (const sd of [-1, 1]) put('rock_large', 0.4, sd * 2.5, 1.9, { yaw: face + sd * 12, pitch: 70, roll: sd * 8, sink: 0.25 });
+    put('rock_large', -0.6, 0.2, 2.1, { yaw: face + 90, pitch: 12, roll: 0, sink: 0.2 });
+    // 滝の脇（斜面）：中くらいの岩
+    for (const sd of [-1, 1]) for (const t of [0.35, 0.65]) put('rock_medium', f.run * t + 1.2, sd * (2.0 + r() * 0.6), 0.9 + r() * 0.4, { sink: 0.4 });
+    // 池の縁：低い岩（人を止める。池へは北から入れる）
+    const pw = Math.hypot(SP.pool[0] - f.x, SP.pool[1] - f.z);
+    for (const a of [-1.15, -0.55, 0.55, 1.15]) put('rock_medium', pw - Math.cos(a) * (SP.poolR + 0.6), Math.sin(a) * (SP.poolR + 0.6), 0.75 + r() * 0.35, { sink: 0.4, r: 0.55 });
+    return out;
   }
 
   return {
-    heightAt, natural, mountain, nearest, waterLevel, wet, rocky, cliff, cave,
+    heightAt, natural, mountain, nearest, waterLevel, wet, rocky, cliff, cave, spire,
     /** 洞窟の口の前の切り通しを掘る前の高さ（岩山の上の高さ） */
     uncarved: (x, z) => riverHeight(x, z),
     river: { points: S, s: sAt, length, sLip, sPool, inGap, fords: [], levelAt, widthAt, depthAt, fall: falls[0], falls },
     lake: { ...K, at: lakeWater, d: lakeD },
+    /** 湧泉（2026-12-20）：泉の池（pool・poolR・surface）・小川の線（points）と水面の高さ（levelAt）・まわりの岩（rocks） */
+    spring: { ...SP, points: brookPts, s: brookS, length: brookLen, levelAt: brookLevel, near: (x, z) => (outBB(x, z) ? null : brookNear(x, z)), rocks: springRocks },
     peak: P, north: N, temple: T,
     /** 北の段の高さと縁（中なら { y, edge（縁の半径）}） */
     tierAt(x, z) { const a = angOf(x, z); if (a < N.a0 || a > N.a1) return null; return { y: tierY(a), edge: tierIn(a), a }; },

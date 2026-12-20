@@ -73,11 +73,24 @@
 - **マップの完成（案）**（2026-12-19。利用者の指示「四階構造・遺跡・神殿・軍事基地・山・氷柱の洞窟の遺跡・夜は霧でダークファンタジーに」）：Claude の案（盆地は残し、まわりの山を歩ける高地にして半径 175 → 230 m・
   地下／地上／台地／頂の四階・高さで濃さが変わる霧・5 回に分ける）を `docs/DESIGN.md` の「マップの完成：四階とダークファンタジーの霧（案）」と claude.ai の Artifact「森のマップ完成の案」に書いた。利用者の返事待ち。
   2 回目の案（2026-12-19。利用者の指示「真ん中に山を作り、螺旋階段のような地面で登ると村」「洞窟の螺旋の山道で神殿・遺跡・軍事施設へ」「神殿から地上・地下へ滝」「大きな湖」「もっと高低差を」）：地形を作り直し、真ん中の山「中嶽」（62 m・頂の村）・北の神殿 104 m・遺跡の台地 43 m・軍の基地・湖・滝 3 つ。`docs/DESIGN.md` の「2 回目の案：真ん中の螺旋の山・滝・湖」と同じ Artifact。試しの地形と Blender の絵は作業用の場所の `m4/`（`proto.py`・`render_proto.py`）。
-    利用者がおすすめを全部選んだ（作り直す・半径 240 m・外の崖の棚の道・地形から）。5 回に分ける：① 地形と置き直し（2026-12-19 に作った。`docs/DESIGN.md` の「マップ①：地形の作り直し」）→ ② 滝と湖 → ③ 垂冰窟と遺跡 → ④ 基地 → ⑤ 神殿・霧・色
+    利用者がおすすめを全部選んだ（作り直す・半径 240 m・外の崖の棚の道・地形から）。5 回に分ける：① 地形と置き直し（2026-12-19 に作った。`docs/DESIGN.md` の「マップ①：地形の作り直し」）→ ② 滝と湖（2026-12-20 に作った）→ ③ 垂冰窟と遺跡（2026-12-20 に作った。地下の川はまだ）→ ④ 基地 → ⑤ 神殿・霧・色
   - **マップ①**：形は `landform.js` の `LAND`（中嶽 `peak`・北の段 `north`・天祠の山 `temple`・鏡湖 `lake`・川 `RIVER_TOP`／`RIVER_LOW`・滝 `river.falls`）。崖の縁の揺れは向きだけで決める（場所で揺らすと上れる所ができる）。
     洞窟は中の形を変えず、`cave-plan.js` の `PLACE` で回して動かした（教会と地下の間も一緒に動くので、教会は野邑）。村・道は `villages.js`（螺旋の道と `fixed` の道は揺らさない）、天渠は `heights-plan.js`（柱は川と道を避けて並べる）。
     崖は上れない（`slope.js` の `slopeMove`＝一番急な向きで見る）。崖の見た目は `ground-blend.js` が急な所に岩を横から貼り、草は急な所に生えない（`ground-cover.js`）。bot は崖をまたぐ所へ道をたどる（`js/game/land-route.js`。`world.route`）。bot・クリーチャーは 1 m 先が 1.6 m より下がっていれば進まない。
     **地形・村・道を変えたら**、作業用の場所の `m6/` の `top.mjs` → `reach.py`（歩ける所を塗る）・`vil.mjs`（村・道の坂）・`walktest2.mjs`（天渠）・`routetest.mjs`（道案内）・`cavecheck.mjs`（洞窟）を回す
+  - **霧**（2026-12-20。利用者の指示「霧を先に作り直してください」）：高い所ほど薄い霧は `js/world/height-fog.js`（エンジンの endPS の addFog を差し替える。起動の最初に `main.js` が呼ぶ。
+    PlayCanvas を上げたら、console に「高さの霧：エンジンの部品が変わったので、前の霧のまま」が出ていないか見る）。時刻ごとの高さは `time-of-day.js` の `fogH`、描く遠さは `config.js` の `farClip`（560 m）。
+    125 m より先の木は板（`trees.js` の「遠くの木の板」。絵は `tools/trees_blender/make_impostors.py` → `pack_impostors.py`。木を作り直したら撮り直す）。
+    確かめは作業用の場所の `foglab/`（柱で霧の計算だけ）と `fogshot.js`（盆地・湖の岸・頂・懸橋・北の段・平地を時刻ごとに撮る）
+  - **マップ②：滝と湖**（2026-12-20。`docs/DESIGN.md` の「マップ②：滝と湖」）：水の見た目は `js/world/water.js`（川・小川・湖の水面は岸の浅い所ほど透ける＝頂点の色の a・
+    滝の幕は奥と手前の 2 枚＝筋の絵の縦は落ち始めてからの秒・しぶきはカメラを向く板を毎フレーム並べ直す・滝壺の泡）、滝と湖の岸の音は `ambience.js`（`water.falls` の大きさと届く遠さ）。
+    湧泉（泉の池と小川）の形は `landform.js` の `SPRING`・`BROOK`（`land.spring`。岩は `springRocks`）。透ける物の描く順番は `calculateSortDistance`（幕 → 泡 → しぶき）。
+    **描画の部品（render）に付ける形に見える範囲の箱を決めるときは `entity.render.customAabb` に渡す**（形の `setCustomAabb` は部品が付ける時に消す。2026-12-20：しぶきが描かれなかった）。
+    水を直す時は、作業用の場所の `wflive.js`（本物のページを 1 回開き、`live_cmd.json` の番号を変えるたびに water.js を読み込み直して撮る）が速い。前と同じ所を撮るのは `wfshot.js`
+  - **マップ③：垂冰窟と古蹟**（2026-12-20。`docs/DESIGN.md` の「マップ③：垂冰窟と古蹟」）：縦穴・裂け目・池・石段の線は `js/world/spire-plan.js`（`land.spire`。`landform.js` が作り、`heightAt` を削る）、
+    岩の壁・細かい地面・池・針は `js/world/spire.js`、石段と古蹟の石は `js/world/ruins.js`（村の入れ物。切り石 `ashlar`・敷石 `flags` は大廳の画像の使い回し）、古蹟の配置は `js/world/ruins-plan.js`（`plan.ruins`）。
+    地面の網は縦穴のまわりだけ抜いて細かく作り直す（`terrain.js` の `patched`・`hole`）。石段の床は扇の面（`floors.addSurface`。前の 5° ごとの坂は、すき間から落ちた）。針の姿は案 A（❓）。
+    直したら、作業用の場所の `m6/spwalk.mjs`（計算だけ 18 項目）と `spshot3.js`（本物のページで撮る。撮る時だけ `player.camera.camera.nearClip = 1.3` で手元の武器を写さない）を回す
   - **三階：天渠と望樓**（2026-12-19。利用者の指示「3 階の層である建造物を、橋などで、地上の森以外の高いものを作りましょう」。形・名前は Claude の案）：森の上 25 m を渡る古い石の水道橋「天渠」・螺旋の段で上る塔「望樓」3 つ・川の上の崩れた所の吊り橋「懸橋」。配置は `js/world/heights-plan.js`（今の種 20261031 の時だけ）、形・床・当たり判定・視線は `js/world/heights.js`（`castle.js` が呼ぶ。村と同じ入れ物＝描画命令は増えない）。木・小物・草・電柱が避ける所は `plan.heights` の `clear`・`inTower`・`footAt`。人は止めるが矢・奇跡は通す円は `obstacles.add` の `air`、矢・奇跡が当たるかは `obstacles.blocksShot`。bot は塔を上らない（❓）。落ちた時の傷（2026-12-19。4 m まで無し・20 m で体力全部・深い水は無し）は `combat.js` の `fallHurt`（数は `data.js` の `FALL.hurt`。確かめは作業用の場所の `fall/falltest.mjs`）。直したら、作業用の場所の `l3/walktest.mjs`（計算だけ。上る・渡る・落ちない・くぐる・矢・視線）と `l3shot.js`（本物のページで撮る）を回す
 - **クリーチャーとボス**（2026-12-04）：利用者の案と Claude の案は `docs/DESIGN.md` の「クリーチャーとボス（案）」。
   模型は、利用者が ChatGPT で作った絵をそのまま Tripo に上げて作る（Tripo の指示文は要らない。利用者の指示）

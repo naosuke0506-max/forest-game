@@ -1,0 +1,27 @@
+{
+ "tile": 256,
+ "cols": 4,
+ "rows": 1,
+ "types": {
+  "fir": {
+   "col": 0,
+   "span": 18.607,
+   "bottom": -0.186
+  },
+  "red_pine": {
+   "col": 1,
+   "span": 19.018,
+   "bottom": -0.19
+  },
+  "broadleaf": {
+   "col": 2,
+   "span": 17.615,
+   "bottom": -0.176
+  },
+  "birch": {
+   "col": 3,
+   "span": 19.333,
+   "bottom": -0.193
+  }
+ }
+}

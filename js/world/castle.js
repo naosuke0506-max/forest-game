@@ -18,6 +18,7 @@ import { createDoors } from './doors.js';
 import { buildRoadside } from './roadside.js';
 import { buildLandmarks } from './landmarks.js';
 import { buildHeights } from './heights.js';
+import { buildRuins } from './ruins.js';
 import { placeVillageLife } from './village-life.js';
 import { buildPlaza } from './plaza.js';
 import { createVillageItems } from './village-items.js';
@@ -179,6 +180,9 @@ export function createVillage(app, config, terrain, obstacles, zones, floors, si
   //   川の上の懸橋（吊り橋）。配置は world/heights-plan.js、形は world/heights.js。同じ入れ物に貯める（描画命令は増えない）
   const heights = plan?.heights ? buildHeights(B, { hp: plan.heights, terrain, obstacles, floors, sight, seed: config.seed }) : null;
   if (heights) footprints.push(...heights.footprints);
+  // 垂冰窟の石段と古蹟（2026-12-20。マップの完成の ③。world/ruins.js。縦穴の形は world/spire-plan.js、岩の壁は world/spire.js）。同じ入れ物に貯める
+  const ruins = land?.spire ? buildRuins(B, { land, rp: plan?.ruins, terrain, obstacles, floors, sight, seed: config.seed }) : null;
+  if (ruins) footprints.push(...ruins.footprints);
   const life = plan ? placeVillageLife({ plan, terrain, land, obstacles, sight, items, solid, seed: config.seed, used: usedList, avoid: plan.specials || [] }) : null;
 
   // ---- 形にして描く（質感ごとに 1 つ） ----
@@ -232,5 +236,5 @@ export function createVillage(app, config, terrain, obstacles, zones, floors, si
       m.update();
     });
   }
-  return { houses, triangles: tris, footprints, hides, covers, insideHouse, furniture, doors, materials, roadside, landmarks, heights, items, life, interior };   // roadside：街灯を夜に点ける（update）   // materials：村の質感（棺桶 render/coffin.js が木の質感を使う）
+  return { houses, triangles: tris, footprints, hides, covers, insideHouse, furniture, doors, materials, roadside, landmarks, heights, ruins, items, life, interior };   // roadside：街灯を夜に点ける（update）   // materials：村の質感（棺桶 render/coffin.js が木の質感を使う）
 }

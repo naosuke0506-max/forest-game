@@ -4,7 +4,8 @@
 // エンジンの「色を決める部分」（diffusePS の getAlbedo）を差し替える。頂点色の RGB は今までどおり色味の調整（掛け算）
 // 草地と落ち葉の画像は起動の後に裏で読む。届くまでは土の画像で代わりにする（見た目は今までと同じ）
 // 急な斜面（崖）は、岩（mossy_rock）を横から貼る（2026-12-19。上から貼った土の画像が、崖では縦に伸びて平らな壁に見えたため）。
-//   面の向き（dVertexNormalW）で、東西を向く面は zy、南北を向く面は xy に貼って混ぜる。傾きが 0.75 くらいから混ざり始め、1.3 で岩だけ
+//   面の向き（dVertexNormalW）で、東西を向く面は zy、南北を向く面は xy に貼って混ぜる。傾きが 0.75 くらいから混ざり始め、1.3 で岩だけ。
+//   遠く（50〜140 m 先から）は 5 倍の大きさの岩も混ぜて、繰り返しの横縞を消す（2026-12-20）
 import * as pc from 'playcanvas';
 
 const GROUND_DIFFUSE_PS = /* glsl */ `
@@ -32,7 +33,16 @@ void getAlbedo() {
 			side /= side.x + side.y + 1e-4;
 			vec3 rx = texture2DBias(texture_rockMap, vPositionW.zy * uRock.x, {STD_TEXTURE_BIAS}).rgb;
 			vec3 rz = texture2DBias(texture_rockMap, vPositionW.xy * uRock.x, {STD_TEXTURE_BIAS}).rgb;
-			albedo = mix(albedo, (rx * side.x + rz * side.y) * 1.15, rk);
+			vec3 rock = rx * side.x + rz * side.y;
+			// 遠くの崖（2026-12-20。霧が薄くなって外の崖が遠くから見えるようになった）：同じ模様の繰り返しが横縞に見えるので、
+			// 50〜140 m 先から、5 倍の大きさで貼った岩を混ぜる
+			float rFar = smoothstep(50.0, 140.0, length(vPositionW - view_position));
+			if (rFar > 0.0) {
+				vec3 qx = texture2DBias(texture_rockMap, vPositionW.zy * uRock.x * 0.21 + 0.37, {STD_TEXTURE_BIAS}).rgb;
+				vec3 qz = texture2DBias(texture_rockMap, vPositionW.xy * uRock.x * 0.21 + 0.61, {STD_TEXTURE_BIAS}).rgb;
+				rock = mix(rock, qx * side.x + qz * side.y, rFar * 0.65);
+			}
+			albedo = mix(albedo, rock * 1.15, rk);
 		}
 		dAlbedo *= albedo;
 	#endif

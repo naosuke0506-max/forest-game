@@ -1,7 +1,7 @@
 // マップの紹介：相手が揃って戦場へ移ったら、操作できるようになる前に、その戦場の特徴のある所を順に映す。
 // 利用者の指示（2026-11-14）：「マッチングしたら、マップになり、いきなり操作できるのではなく、そのマップの紹介のような、
 //   そのマップの特徴的ないろんな部分を映した、スクリーンが流れてから、出現します」
-//   ・映す所は、地形の記録（world/landform.js・villages.js・cave-plan.js・heights-plan.js）から決める：盆地の全景・中嶽の道・頂の村・中瀑・天渠・鏡湖・風穴の口
+//   ・映す所は、地形の記録（world/landform.js・villages.js・cave-plan.js・heights-plan.js）から決める：盆地の全景・中嶽の道・頂の村・中瀑・垂冰窟・天渠・鏡湖・風穴の口
 //     （2026-12-19 に地形を作り直して並べ替えた。前は瀧・川邑・長い橋・大曠野）
 //   ・1 つの所を SHOT 秒、ゆっくり動くカメラで映し、名前（漢字。ふりがな付き）と短い説明を出す。暗転でつなぐ
 //   ・右上の「略」で飛ばせる（PC は Enter・スペース・Esc）
@@ -71,6 +71,14 @@ export function createIntro({ camera, land, plan, terrain, zones = null }) {
       shots.push({ name: fall.name || '瀧', note: '北の段から川が落ちる。川と湖は泳いで渡れ、深い所は潜れる', fog: 0.6,
         a: new pc.Vec3(c0[0], y0 + 5, c0[1]), b: new pc.Vec3(c1[0], y0 + 7, c1[1]),
         la: new pc.Vec3(mid[0], (fall.top + fall.bottom) / 2, mid[1]), lb: null });
+    }
+    // 4b. 垂冰窟：北の崖の中の凍った縦穴を、盆地の側の空から覗き込む（2026-12-20。world/spire-plan.js）
+    const SP = land.spire;
+    if (SP) {
+      const l = Math.hypot(SP.x, SP.z) || 1, ox = -SP.x / l, oz = -SP.z / l;   // 縦穴から盆地の真ん中への向き
+      shots.push({ name: '垂冰窟', note: '北の崖の裂け目から入る凍った縦穴。壁に沿った石段で、台地の古蹟へ上れる', fog: 0.45,
+        a: new pc.Vec3(SP.x + ox * 46 - oz * 10, 58, SP.z + oz * 46 + ox * 10), b: new pc.Vec3(SP.x + ox * 28 + oz * 6, 54, SP.z + oz * 28 - ox * 6),
+        la: new pc.Vec3(SP.x, 12, SP.z), lb: new pc.Vec3(SP.x - ox * 4, 8, SP.z - oz * 4) });
     }
     // 5. 天渠：北の段と中嶽の棚をつなぐ古い水道橋を、下の森の上から見上げる
     const hp = plan?.heights;
