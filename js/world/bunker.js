@@ -770,6 +770,7 @@ export function createBunker(app, land, { terrain, lamps = [] }) {
     // 面の 2 つの軸（n に直角）
     const a0 = Math.abs(n[1]) > 0.9 ? [1, 0, 0] : v3.norm(v3.cross(n, [0, 1, 0])), b0 = v3.norm(v3.cross(n, a0));
     const k = L.kind === 'screen' ? 0.5 : 1;
+    if (L.pool) { quad(q, L.p, [L.size, 0, 0], [0, 0, L.size], col.map((c) => c * 0.3)); continue; }   // 照らされた地面（廢營の投光器の下）
     // 明るい芯と、まわりのぼんやりした光
     quad(q, v3.add(L.p, v3.mul(n, 0.02)), v3.mul(a0, L.size * 0.35), v3.mul(b0, L.size * 0.35), col.map((c) => c * 1.6 * k));
     quad(q, v3.add(L.p, v3.mul(n, 0.04)), v3.mul(a0, L.size * 1.3), v3.mul(b0, L.size * 1.3), col.map((c) => c * 0.35 * k));
@@ -795,7 +796,7 @@ export function createBunker(app, land, { terrain, lamps = [] }) {
   }
   // 本物の光（影なし）：縦坑舎の上の赤い灯（遠くから見える）は光の板だけ
   const POOL = 4, REACH = 24;
-  const sources = lamps.filter((L) => !L.beacon && !L.blink && !L.flood && L.kind !== 'screen' && L.size >= 0.25);
+  const sources = lamps.filter((L) => !L.beacon && !L.blink && !L.flood && !L.pool && L.kind !== 'screen' && L.size >= 0.25);
   const pool = [];
   for (let i = 0; i < POOL; i++) {
     const e = new pc.Entity(`bunker-light-${i}`);

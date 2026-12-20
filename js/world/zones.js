@@ -38,7 +38,7 @@ export function createZones(seed, radius, land = null, plan = null) {
   const paths = plan ? plan.roads.map((r) => r.pts.map(([x, z]) => ({ x, z }))) : [];
 
   /** 道の上か（1 = 道の真ん中、0 = 道ではない） */
-  const path = (x, z) => (plan ? plan.pathAt(x, z) : 0);
+  const path = (x, z) => Math.max(plan ? plan.pathAt(x, z) : 0, plan?.base ? plan.base.yard(x, z) : 0);   // 廢營の踏み固めた土（2026-12-20）も
   const paved = (x, z) => (plan?.pavedAt ? plan.pavedAt(x, z) : 0) || (plan?.ruins?.paved(x, z) ? 1 : 0) || (plan?.base?.paved(x, z) ? 1 : 0);   // 舗装（アスファルトと広場の石畳）の上か。草を生やさない（2026-11-22）
   // 林道の上の草の多さ（2026-11-22）：2 本の轍（真ん中から 0.45〜1.05 m）はほぼ無し、轍の間の筋は多め。林道の外は null（今までどおり）
   const trackGrass = (x, z) => {

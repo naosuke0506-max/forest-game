@@ -87,11 +87,14 @@ export function planBase(land) {
     const lx = dx * Math.cos(ya) - dz * Math.sin(ya), lz = dx * Math.sin(ya) + dz * Math.cos(ya);
     return Math.abs(lx) <= B.hut.r + 0.3 + m && Math.abs(lz) <= B.hut.len / 2 + 0.3 + m;
   });
-  /** 草を生やさない所（道・発着場・兵舎の下・塔の下） */
+  // 縦坑舎（地下壕の上の丸い建物。world/bunker-plan.js）のまわりのコンクリート
+  const K = land.bunker, houseR = K.house.r + K.house.wall + 1.3;
+  /** 草を生やさない所（道・発着場・兵舎の下・塔の下・縦坑舎のまわり） */
   const paved = (x, z) => {
     const [a, r] = polar(x, z);
     if (a < B.a0 - 1 || a > B.a1 + 5 || r < 150 || r > 205) return false;
     if (roadDist(x, z) < B.roadW + 0.2 || inPad(x, z, 0.3) || inHut(x, z)) return true;
+    if (Math.hypot(x - K.S.x, z - K.S.z) < houseR) return true;
     return towers.some((t) => Math.hypot(x - t.x, z - t.z) < 2.8);
   };
   /** 木・森の小物を置かない度合い（0〜1）：基地の中と、門の外の車止めのまわり */
@@ -108,8 +111,25 @@ export function planBase(land) {
   };
   /** 基地の中か（地図の名前など） */
   const inside = (x, z) => clear(x, z) > 0.5;
+  /** 踏み固めた土と砂利の度合い（0〜1。zones.path に足す＝地面の色が土・草がまばら・足音が土）：基地の中はまだらに、道・建物のまわりは濃く */
+  const yard = (x, z) => {
+    const [a, r] = polar(x, z);
+    if (a < B.a0 - 2 || a > B.a1 + 6 || r < 150 || r > 206) return 0;
+    const e = edge(Math.min(B.a1 + 4, Math.max(B.a0 - 1, a)));
+    const da = Math.max(B.a0 + 0.3 - a, a - (B.a1 - 0.3), 0) * DEG * r, dr = Math.max(e + 3.5 - r, r - (B.rOut - 2), 0);
+    const k = 1 - smooth(0, 4, Math.hypot(da, dr));
+    if (k <= 0) return Math.max(0, 1 - smooth(B.roadW + 0.5, B.roadW + 3, roadDist(x, z))) * 0.8;
+    // まだら：2 つの波を重ねた模様（0〜1）。草の島が残る
+    const n = 0.5 + 0.25 * Math.sin(x * 0.19 + Math.sin(z * 0.13) * 2.1) + 0.25 * Math.cos(z * 0.23 + Math.sin(x * 0.11) * 1.7);
+    let y = k * (0.25 + 0.6 * smooth(0.35, 0.75, n));
+    // 道・発着場・兵舎・縦坑舎・塔のまわりは濃く
+    const near = Math.min(roadDist(x, z) - B.roadW, Math.hypot(x - K.S.x, z - K.S.z) - houseR, Math.hypot(x - padC.x, z - padC.z) - B.pad.half * 1.2,
+      ...huts.map((h) => Math.hypot(x - h.x, z - h.z) - B.hut.len / 2), ...towers.map((t) => Math.hypot(x - t.x, z - t.z) - 3));
+    y = Math.max(y, k * (1 - smooth(0.5, 4.5, near)) * 0.9);
+    return Math.min(1, y);
+  };
   return {
-    ...B, P, polar, edge, at, towers, huts, fencePosts, road, roadDist, paved, clear, inside, inPad, padC,
+    ...B, P, polar, edge, at, towers, huts, fencePosts, road, roadDist, paved, clear, inside, yard, inPad, padC,
     mastAt: at(B.mast.a, B.mast.r), shedAt: at(B.shed.a, B.shed.r, 180), boothAt: at(B.booth.a, B.booth.r, -90),
   };
 }

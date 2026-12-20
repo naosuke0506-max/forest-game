@@ -339,7 +339,7 @@ async function boot() {
     // 地下壕の中（world/bunker-plan.js の dark）：岩とコンクリートの下なので、空と太陽の光はほとんど届かない（中は点いたままの灯りで照らす）。霧も薄く
     bunkerK += ((land.bunker?.dark(cp.x, cp.y, cp.z) ?? 0) - bunkerK) * Math.min(1, dt * 2);
     bunker?.update(dt, cp.x, cp.y, cp.z, lampK);
-    baseFx?.update(dt, lampK);
+    baseFx?.update(dt, lampK, cp);
     const shutK = Math.max(caveK, bunkerK);
     timeOfDay.setLocal({ fog: (1 + 1.3 * deepK) * (1 - 0.85 * shutK) * (1 - 0.4 * spireK) * (stage === 'intro' ? intro.fog : 1), light: (1 - 0.35 * deepK) * (1 - Math.max(0.5 * darkK, 0.6 * bunkerK)), sun: 1 - Math.max(0.7 * darkK, 0.92 * bunkerK), fx: 1 - shutK });
     trees?.setDrawDistance?.(CONFIG.world.drawDistance * (1 - 0.45 * deepK));

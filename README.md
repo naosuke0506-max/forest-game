@@ -432,7 +432,7 @@ docs/codex-portraits.md  圖鑑の立ち姿の繪を ChatGPT で作るときの�
 tools/fetch_polyhaven_hall.py, tools/process_hall_props.mjs  大廳の質感と小物を取り込んで軽くする道具（開発用）
 tools/fetch_polyhaven_models.py  Poly Haven の模型を取り込む道具（開発用）
 tools/fetch_polyhaven_modern.py 現代の村の質感（アスファルト・コンクリート）と小物の模型を取り込む道具（開発用）
-assets/village/          現代の村の小物（Poly Haven の模型を軽くした GLB）と、乗り物と給油機（vehicles.glb。Blender で作った）。出典は CREDITS.md
+assets/village/          現代の村の小物（Poly Haven の模型を軽くした GLB）と、乗り物と給油機（vehicles.glb。Blender で作った）・廢營の軍の車（military.glb）。出典は CREDITS.md
 tools/process_village_props.mjs  村の小物を軽くする道具（開発用）
 tools/make_vehicles.py, tools/process_vehicles.mjs  車 3 種・トラクター・自転車・給油機を Blender で作り、軽くする道具（開発用）
 tools/music/build_title.py 題の曲「歷代」を、時代の曲のサビと切り替えの音で組み立て、時刻表を書き出す道具（開発用。beats.py・sfxinfo.py・mix_genshi.py と使う。手順は頭の注釈）
@@ -523,6 +523,10 @@ js/
   world/spire.js         垂冰窟の見た目（岩の壁・ふちと底の細かい地面・底の池・凍った岩の針と氷柱）と、針の当たり判定・視線
   world/ruins-plan.js    古蹟の配置（石段の門から西の川まで：参道・石柱・古祠・石碑・石橋）。木・小物・草が避ける所（clear・paved）も決める
   world/ruins.js         垂冰窟の石段（段・欄干・石橋・門）と古蹟の形（村の入れ物に貯める）と、床・当たり判定・視線
+  world/bunker-plan.js   地下壕の計算（崖のふもとの切り通しと扉・通路・部屋 5 つ・縦穴の螺旋の階段・縦坑舎の床と壁・暗さ・カメラが出てよい所）。PlayCanvas に依存しない
+  world/bunker.js        地下壕の形（村の入れ物に貯める。扉・通路・部屋の家具・発電機・階段・手すり・縦坑舎）と、切り通しの細かい地面・灯り（地上の廢營の灯りも一緒。点滅・夜だけ点く物）
+  world/base-plan.js     廢營の配置（北東の台地の上：金網の線・門・見張り塔・兵舎・電波塔・発着場・道・土嚢・車止め・軍の車）。木・小物・草が避ける所（clear・paved）も決める
+  world/base.js          廢營の形（村の入れ物に貯める）と、床（塔の階段・兵舎）・当たり判定・視線。金網と鉄条網の透ける板・夜の探照灯の光の筋
   world/village-life.js  村の暮らしの物を置く所を決める（家のまわりの小物・止めた車・自転車・畑のトラクター。当たり判定と bot の目）
   world/village-items.js 村の小物（近くだけインスタンシングで描く）と乗り物（場所ごとに 2 つの形へ焼き込む）を読み込んで描く
   world/house-life.js    家の中の「人が消えた直後」：点いたままの灯り・テレビ・熾火と、夜の窓の灯り（光の板と、近くだけ本物の光）
@@ -649,6 +653,13 @@ blender -b --python tools/make_talisman.py -- assets/weapons/seiin.glb source_mo
 ```
 blender -b --python tools/make_vehicles.py -- <作業用の場所>/vehicles.glb [見本の絵のフォルダ]
 cd tools && npm ci && node process_vehicles.mjs <作業用の場所>/vehicles.glb ../assets/village/vehicles.glb
+```
+
+廢營の軍の車（トラック・ジープ）は、同じ道具を `SET=military` で動かして `assets/village/military.glb` に置きます（2026-12-20）。
+
+```
+SET=military blender -b --python tools/make_vehicles.py -- <作業用の場所>/military.glb
+cd tools && node process_vehicles.mjs <作業用の場所>/military.glb ../assets/village/military.glb
 ```
 
 ## キャラの模型を作り直す（開発用）

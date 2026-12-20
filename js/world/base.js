@@ -204,10 +204,13 @@ export function buildBase(B, { base: BP, terrain, obstacles, floors, sight = nul
     // 小屋の中の電球と、探照灯（前の左の角の台）
     lamps.push({ p: F.at(0, FL + T.roof - 0.1, 0), n: [0, -1, 0], kind: 'amber', size: 0.35, flicker: false });
     {
-      const sp = F.at(-hc + 0.35, FL + wallH, hc - 0.35);
-      prism(B, 'steel', [sp[0], sp[1] + 0.25, sp[2]], UP, 0.5, 0.06, 6, DARK);
-      const head = F.at(-hc + 0.35, FL + wallH + 0.62, hc - 0.35), fwd = F.dir(0, 1);
-      prism(B, 'steel', head, fwd, 0.55, 0.26, 10, DARK, { capShade: [0.9, 0.9, 0.8] });
+      // 前の左の角の柱の上（目の高さより上に置き、小屋の中から外を見るのをふさがない）
+      const sp = F.at(-hc + 0.2, FL + wallH, hc - 0.2);
+      prism(B, 'steel', [sp[0], sp[1] + 0.45, sp[2]], UP, 0.9, 0.05, 6, DARK);
+      const head = F.at(-hc + 0.2, FL + wallH + 1.05, hc - 0.2), fwd = F.dir(0, 1);
+      prism(B, 'steel', v3.add(head, v3.mul(fwd, -0.08)), fwd, 0.42, 0.19, 14, DARK);
+      prism(B, 'steel', v3.add(head, v3.mul(fwd, 0.15)), fwd, 0.05, 0.22, 14, GREY, { capShade: [1.0, 0.98, 0.9] });   // 前の縁とガラス
+      rod('steel', F.at(-hc + 0.2 - 0.2, FL + wallH + 0.9, hc - 0.2), F.at(-hc + 0.2 + 0.2, FL + wallH + 0.9, hc - 0.2), 0.03, DARK, 4);   // 支えの腕
       beams.push({ p: v3.add(head, v3.mul(fwd, 0.3)), yaw: t.yaw, sweep: 32, phase: t.a * 0.37 });
     }
     // 床（小屋）と当たり判定（低い壁・戸口を空ける）
@@ -254,7 +257,7 @@ export function buildBase(B, { base: BP, terrain, obstacles, floors, sight = nul
     const F = frameOf(h, h.yaw), R = HU.r, KN = HU.knee, L = HU.len, hl = L / 2;
     const prof = [];   // 横の切り口（x, y）：右の下 → 右の壁の上 → 弧 → 左の壁の上 → 左の下
     prof.push([R, 0], [R, KN]);
-    const NA = 28;
+    const NA = 64;   // 波板の筋（1 本 16 cm ほど）
     for (let i = 1; i < NA; i++) { const a = (Math.PI * i) / NA; prof.push([R * Math.cos(a), KN + R * Math.sin(a)]); }
     prof.push([-R, KN], [-R, 0]);
     // 外の面と中の面（波板：辺ごとに明るさを交互に）。長さの向きは 4 つに分けて、錆の斑
@@ -268,9 +271,9 @@ export function buildBase(B, { base: BP, terrain, obstacles, floors, sight = nul
         const n = v3.add(v3.mul(F.dir(1, 0), nLoc[0]), [0, nLoc[1], 0]);
         for (let k = 0; k < NZ; k++) {
           const za = -hl + (L * k) / NZ, zb = za + L / NZ;
-          const rust = side > 0 ? 0.82 + 0.18 * Math.sin(j * 1.7 + k * 2.3 + hi) : 0.6;
-          const c = (j % 2 ? 0.9 : 1.0) * rust;
-          const col = side > 0 ? [OLIVE[0] * c * 1.1, OLIVE[1] * c * 1.1, OLIVE[2] * c * 1.1] : [0.45 * c, 0.44 * c, 0.4 * c];
+          const rust = side > 0 ? 0.86 + 0.14 * Math.sin(j * 0.19 + k * 2.3 + hi * 1.7) : 0.6;   // 錆の斑は大きく（筋ごとに変えると縞に見えた）
+          const c = (j % 2 ? 0.74 : 1.0) * rust;
+          const col = side > 0 ? [OLIVE[0] * c * 0.85, OLIVE[1] * c * 0.85, OLIVE[2] * c * 0.85] : [0.45 * c, 0.44 * c, 0.4 * c];
           const b0 = v.length;
           for (const [x, y, z] of [[x0, y0, za], [x1, y1, za], [x1, y1, zb], [x0, y0, zb]]) v.push({ p: F.at(x, y, z), n, uv: [j * 0.3, z], c: col });
           idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
@@ -325,7 +328,9 @@ export function buildBase(B, { base: BP, terrain, obstacles, floors, sight = nul
       for (const [cx, cz] of [[-0.42, -0.95], [0.42, -0.95], [-0.42, 0.95], [0.42, 0.95]]) lbox(F, 'steel', x + cx, 0.15, z + cz, 0.05, 1.75, 0.05, OLIVE);
       for (const y of [0.55, 1.45]) {
         lbox(F, 'steel', x, 0.15 + y, z, 0.9, 0.05, 1.95, OLIVE);
-        lbox(F, 'cloth', x, 0.2 + y, z, 0.84, 0.12, 1.85, [0.3, 0.33, 0.22]);
+        lbox(F, 'cloth', x, 0.2 + y, z, 0.84, 0.12, 1.85, [0.5, 0.48, 0.42]);                           // 敷布団
+        lbox(F, 'cloth', x, 0.32 + y, z - 0.72, 0.6, 0.1, 0.32, [0.78, 0.77, 0.72]);                  // 枕
+        if (rnd() < 0.75) lbox(F, 'cloth', x + (rnd() - 0.5) * 0.08, 0.32 + y, z + 0.25, 0.86, 0.05, 1.2, [0.24, 0.27, 0.18], (rnd() - 0.5) * 12);   // 毛布（めくれたまま）
       }
       const c = F.at(x, 0, z);
       obstacles.add(c[0], c[2], 0.6, true, { y0: h.y - 1, y1: h.y + 2 });
@@ -508,6 +513,8 @@ export function buildBase(B, { base: BP, terrain, obstacles, floors, sight = nul
       lbox(F, 'steel', s * 0.6, 7.25, 0.1, 0.5, 0.3, 0.2, DARK, 0);
       lamps.push({ p: F.at(s * 0.6, 7.35, 0.25), n: v3.norm(v3.add(F.dir(0, 1), [0, -0.6, 0])), kind: 'cold', size: 0.7, flicker: false, night: true, flood: true });
     }
+    // 照らされた地面（光の板を地面に寝かせる。本物の光は使わない）
+    { const g = F.at(0, 0, 5.5); lamps.push({ p: [g[0], H(g[0], g[2]) + 0.12, g[2]], n: UP, kind: 'cold', size: 8.5, night: true, pool: true }); }
     obstacles.add(c.x, c.z, 0.2, true, { y0: y - 1, y1: y + 7.6 });
     sight?.addCyl(c.x, c.z, 0.1, y, y + 7.6);
   }
@@ -564,7 +571,7 @@ function linkTextures(device) {
   };
   const mesh = make(256, 256, (g, S) => {
     // 網：1 m に 7 つほどの菱形
-    g.lineWidth = 3;
+    g.lineWidth = 1.6;
     const n = 14, d = S / n;
     for (let i = -n; i <= 2 * n; i++) {
       g.beginPath(); g.moveTo(i * d, 0); g.lineTo(i * d + S, S); g.stroke();
@@ -572,11 +579,11 @@ function linkTextures(device) {
     }
   }, 'chain-link');
   const wire = make(256, 128, (g, W, Hh) => {
-    // 鉄条網：重なった輪と、棘
-    g.lineWidth = 3;
-    for (let k = -1; k < 6; k++) { g.beginPath(); g.ellipse(W * (0.1 + k * 0.2), Hh * 0.5, W * 0.15, Hh * 0.42, 0.35, 0, Math.PI * 2); g.stroke(); }
-    g.lineWidth = 2;
-    for (let k = 0; k < 20; k++) { const x = (k / 20) * W, y = Hh * (0.5 + Math.sin(k * 2.1) * 0.36); g.beginPath(); g.moveTo(x - 5, y - 5); g.lineTo(x + 5, y + 5); g.moveTo(x - 5, y + 5); g.lineTo(x + 5, y - 5); g.stroke(); }
+    // 鉄条網：重なった輪（1 枚に 9 つ）と、小さな棘
+    g.lineWidth = 1.8;
+    for (let k = -1; k < 10; k++) { g.beginPath(); g.ellipse(W * (0.055 + k * 0.111), Hh * 0.5, W * 0.075, Hh * 0.42, 0.3, 0, Math.PI * 2); g.stroke(); }
+    g.lineWidth = 1.2;
+    for (let k = 0; k < 36; k++) { const x = (k / 36) * W, y = Hh * (0.5 + Math.sin(k * 2.1) * 0.38); g.beginPath(); g.moveTo(x - 3, y - 3); g.lineTo(x + 3, y + 3); g.moveTo(x - 3, y + 3); g.lineTo(x + 3, y - 3); g.stroke(); }
   }, 'razor-wire', true);
   return { mesh, wire };
 }
@@ -597,11 +604,11 @@ export function createBaseFx(app, built) {
     if (!g.indices.length) continue;
     const uvs = g.uvs.map((x, i) => x * (i % 2 ? vs : us));
     const m = new pc.StandardMaterial();
-    m.diffuse = new pc.Color(0.62, 0.63, 0.64);
+    m.diffuse = new pc.Color(0.46, 0.47, 0.47);
     m.diffuseMap = tex[kind];
     m.opacityMap = tex[kind]; m.opacityMapChannel = 'a';
-    m.alphaTest = 0.4;
-    m.useMetalness = true; m.metalness = 0.6; m.gloss = 0.45;
+    m.alphaTest = 0.35;
+    m.useMetalness = true; m.metalness = 0.35; m.gloss = 0.4;
     m.cull = pc.CULLFACE_NONE;
     m.update();
     const e = new pc.Entity(`base-${kind}`);
@@ -616,11 +623,11 @@ export function createBaseFx(app, built) {
     const SIDES = 16, LEN = 70, R0 = 0.24, R1 = 7.5;
     const pos = [], col = [], uv = [], idx = [];
     for (let j = 0; j <= 6; j++) {
-      const k = j / 6, z = LEN * k * k, r = lerp(R0, R1, k * k), a = Math.pow(1 - k, 1.6) * 0.55;
+      const k = j / 6, z = LEN * k * k, r = lerp(R0, R1, k * k), a = Math.pow(1 - k, 1.6) * 0.4;
       for (let i = 0; i <= SIDES; i++) {
         const t = (i / SIDES) * Math.PI * 2;
         pos.push(Math.cos(t) * r, Math.sin(t) * r, z);
-        col.push(1.0 * a, 0.96 * a, 0.86 * a, 1);
+        col.push(0.22 * a, 0.21 * a, 0.19 * a, 1);   // 薄く（加算で重なるので、明るいと白い棒に見えた。2026-12-20）
         uv.push(0.5, 0.5);
       }
     }
@@ -652,11 +659,14 @@ export function createBaseFx(app, built) {
   let t = 0, k = 0;
   return {
     entities: ents, triangles: tris + beamTris * built.beams.length,
-    /** night：夜の度合い（0〜1。main.js の lampK） */
-    update(dt, night) {
+    /** night：夜の度合い（0〜1。main.js の lampK）・cp：カメラの位置（灯のすぐそばでは光の筋を薄くする＝筒の中を見通すと白く重なる） */
+    update(dt, night, cp = null) {
       t += dt;
-      const want = night > 0.05;
-      if (k !== night) { k = night; beamMat.emissiveIntensity = night; beamMat.update(); }
+      let near = 1;
+      if (cp) for (const q of beams) near = Math.min(near, Math.min(1, Math.max(0, (Math.hypot(q.b.p[0] - cp.x, q.b.p[1] - cp.y, q.b.p[2] - cp.z) - 2) / 10)));
+      const v = night * (0.1 + 0.9 * near);
+      const want = v > 0.05;
+      if (Math.abs(k - v) > 0.01) { k = v; beamMat.emissiveIntensity = v; beamMat.update(); }
       for (const q of beams) {
         q.e.enabled = want;
         if (!want) continue;
