@@ -143,7 +143,7 @@ export function createArenaWorld(app, config, tex) {
       entity: root, heightAt: flat, normalAt: () => [0, 1, 0], waterAt: () => null, riverAt: () => null, land: null,
       material: floorMat, colorAt: () => [0.9, 0.84, 0.72], uvTile: 2.4, analyticAt: flat, setGroundTextures() {},
     },
-    water: { update() {}, pondMaterial: null, fall: null },
+    water: { update() {}, pondMaterial: null, fall: null, falls: [] },
     village: { footprints: [], insideHouse: () => false, hides: [], covers: [], furniture: null, houses: [], materials: null, doors: null,
       landmarks: null, roadside: null, interior: null, items: null },
     cave: { update() {}, footprints: [] },

@@ -1,10 +1,20 @@
 // 川の水面と滝（見た目だけ。形は world/landform.js）。利用者の指示（2026-11-14）：マップを自然に（川・谷・山）
 //   水面：川の線に沿った 1 つの形。幅は川の幅より少し広く（岸の土の下へ入れて、水際の継ぎ目を隠す）。水面の高さは下流ほど低い。
 //         さざ波の絵（作った法線の絵）を流れの向きへ流す。空を映し、少し透ける。描画命令 1 つ
+//         2026-12-20：岸の浅い所ほど透ける（頂点ごとに水の深さを測る）。湧泉の泉の池と小川も同じ形に入れた（描画命令は増えない）
 //   湖（鏡湖。2026-12-19）：岸の形に合わせた 1 枚の水面。ほとんど流れない。描画命令 1 つ
-//   滝（2026-12-19 から 3 つ：天瀑・中瀑・落瀑）：落ち口から滝壺へ垂れる白い幕（筋の絵を下へ流す。3 つで描画命令 1 つ）と、滝壺の泡の輪（滝ごとに 1 つ）
+//         2026-12-20：深さで色と透け方を変える（岸の浅い所は底が透けて明るく、深い所は暗い青緑）
+//   滝（2026-12-19 から 3 つ、2026-12-20 から湧泉を足して 4 つ）：2026-12-20 に作り直した（マップ②。前は灰色の 1 枚の板に見えた）
+//     幕：奥（青みのある灰色の水の体）と手前（白い筋）の 2 枚。筋の絵の縦の並びを「落ち始めてからの秒」にしたので、下ほど速く長く流れる。
+//         川から落ちる滝は、落ち口でつやのある水の色から白へ変わる。横の端と下の端は薄く。4 つの滝・2 枚で描画命令 1 つ
+//     しぶき：滝壺から湧いて昇りながら広がる霧の玉（カメラを向く板。毎フレーム並べ直す。描画命令 1 つ）
+//     滝壺の泡：渦を巻きながら外へ流れる泡（丸い形に巻いた絵をずらす。描画命令 1 つ）
+//     前は光って見えるように自分で光らせていたので、夜や洞窟の中で白く光る板に見えた。今は光を受けて明るくなる（ごく弱く自分で光る）
 import * as pc from 'playcanvas';
 import { sceneBudget } from '../core/mesh-utils.js';
+
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
 
 /** 繰り返しても継ぎ目の出ない、さざ波の法線の絵（周期の合う波を重ねて作る） */
 function rippleNormals(device, size = 128) {
@@ -37,138 +47,225 @@ function rippleNormals(device, size = 128) {
   return t;
 }
 
-/** 滝の幕の絵：縦の白い筋（上下につながる）。白の濃さは透け具合 */
-function streakTexture(device) {
-  const W = 64, H = 128;
-  const c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  const g = c.getContext('2d');
-  g.clearRect(0, 0, W, H);
-  g.fillStyle = 'rgba(255,255,255,0.32)';   // 下地：薄い白（筋の間も水の幕に見えるように）
-  g.fillRect(0, 0, W, H);
-  let seed = 3;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 90; i++) {
-    const x = rnd() * W, w = 0.6 + rnd() * 2.2, y = rnd() * H, len = 20 + rnd() * 60, a = 0.25 + rnd() * 0.55;
-    for (const oy of [0, -H, H]) {   // 上下につながるように、はみ出た分を反対側にも描く
-      const grad = g.createLinearGradient(0, y + oy, 0, y + oy + len);
-      grad.addColorStop(0, 'rgba(255,255,255,0)'); grad.addColorStop(0.3, `rgba(255,255,255,${a})`); grad.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = grad; g.fillRect(x, y + oy, w, len);
-    }
+/** 絵を描く道具：はみ出た分を反対側にも描く（上下・左右につながる絵になる） */
+function wrapDraw(W, H, x, y, w, h, draw) {
+  for (const ox of [-W, 0, W]) for (const oy of [-H, 0, H]) {
+    if (x + ox < W && x + ox + w > 0 && y + oy < H && y + oy + h > 0) draw(x + ox, y + oy);
   }
-  const t = new pc.Texture(device, { name: 'water-streak', width: W, height: H, format: pc.PIXELFORMAT_RGBA8, mipmaps: true,
-    minFilter: pc.FILTER_LINEAR_MIPMAP_LINEAR, magFilter: pc.FILTER_LINEAR, addressU: pc.ADDRESS_REPEAT, addressV: pc.ADDRESS_REPEAT });
+}
+function canvasTexture(device, name, c, repeat = true) {
+  const t = new pc.Texture(device, { name, width: c.width, height: c.height, format: pc.PIXELFORMAT_RGBA8, mipmaps: true,
+    minFilter: pc.FILTER_LINEAR_MIPMAP_LINEAR, magFilter: pc.FILTER_LINEAR,
+    addressU: repeat ? pc.ADDRESS_REPEAT : pc.ADDRESS_CLAMP_TO_EDGE, addressV: repeat ? pc.ADDRESS_REPEAT : pc.ADDRESS_CLAMP_TO_EDGE });
   t.setSource(c);
   return t;
 }
+const seeded = (s) => () => ((s = (s * 16807) % 2147483647) / 2147483647);
+/** 縦長のぼけた楕円（白。a は濃さ） */
+function blob(g, cx, cy, rw, rh, a) {
+  g.save(); g.translate(cx, cy); g.scale(1, rh / rw);
+  const gr = g.createRadialGradient(0, 0, 0, 0, 0, rw);
+  gr.addColorStop(0, `rgba(255,255,255,${a})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(0, 0, rw, 0, Math.PI * 2); g.fill(); g.restore();
+}
 
-/** 滝壺の泡の絵：まだらな白い輪 */
+/**
+ * 滝の幕の絵（2026-12-20 に作り直した）：白の濃さが透け具合（色は頂点の色）。上下・左右につながる。
+ * 下地（横にゆっくり濃さが変わる）＋水の塊（縦長のまだら）＋筋（細い縦の線。長さ・濃さがまちまち）
+ */
+function curtainTexture(device) {
+  const W = 128, H = 256;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const rnd = seeded(3);
+  const p1 = rnd() * 6.28, p2 = rnd() * 6.28;
+  for (let x = 0; x < W; x++) {
+    const v = 0.5 + 0.3 * Math.sin((x / W) * Math.PI * 2 * 3 + p1) + 0.2 * Math.sin((x / W) * Math.PI * 2 * 7 + p2);
+    g.fillStyle = `rgba(255,255,255,${(0.28 + 0.26 * v).toFixed(3)})`;
+    g.fillRect(x, 0, 1, H);
+  }
+  for (let i = 0; i < 80; i++) {
+    const x = rnd() * W, y = rnd() * H, rw = 2 + rnd() * 7, rh = 10 + rnd() * 34, a = (0.1 + rnd() * 0.25).toFixed(3);
+    wrapDraw(W, H, x - rw, y - rh, rw * 2, rh * 2, (px, py) => blob(g, px + rw, py + rh, rw, rh, a));
+  }
+  for (let i = 0; i < 170; i++) {
+    const x = rnd() * W, w = 0.5 + rnd() * 2, y = rnd() * H, len = 30 + rnd() * 170, a = 0.2 + rnd() * 0.6;
+    wrapDraw(W, H, x, y, w, len, (px, py) => {
+      const gr = g.createLinearGradient(0, py, 0, py + len);
+      gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.25, `rgba(255,255,255,${a.toFixed(3)})`);
+      gr.addColorStop(0.7, `rgba(255,255,255,${(a * 0.7).toFixed(3)})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(px, py, w, len);
+    });
+  }
+  return canvasTexture(device, 'water-curtain', c);
+}
+
+/** しぶきの霧の玉の絵：まわりほど薄い、でこぼこの丸 */
+function puffTexture(device) {
+  const S = 64;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const rnd = seeded(5);
+  for (let i = 0; i < 14; i++) {
+    const a = rnd() * Math.PI * 2, r = rnd() * S * 0.13, rr = S * (0.15 + rnd() * 0.15);
+    blob(g, S / 2 + Math.cos(a) * r, S / 2 + Math.sin(a) * r, rr, rr, (0.16 + rnd() * 0.12).toFixed(3));
+  }
+  return canvasTexture(device, 'water-mist', c, false);
+}
+
+/** 滝壺の泡の絵：まだらな泡（上下・左右につながる。丸い形に巻いて使う＝縦が外へ、横が回る向き） */
 function foamTexture(device) {
   const S = 128;
   const c = document.createElement('canvas');
   c.width = c.height = S;
   const g = c.getContext('2d');
-  g.clearRect(0, 0, S, S);
-  let seed = 11;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 420; i++) {
-    const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * 0.48 * S, x = S / 2 + Math.cos(a) * r, y = S / 2 + Math.sin(a) * r;
-    const fade = 1 - r / (0.48 * S);
-    g.fillStyle = `rgba(255,255,255,${(0.08 + rnd() * 0.25) * fade})`;
-    g.beginPath(); g.arc(x, y, 1.5 + rnd() * 5 * (0.4 + fade), 0, Math.PI * 2); g.fill();
+  const rnd = seeded(11);
+  for (let i = 0; i < 520; i++) {
+    const x = rnd() * S, y = rnd() * S, rw = 1 + rnd() * 3.5, rh = rw * (1 + rnd() * 2.2), a = (0.12 + rnd() * 0.4).toFixed(3);
+    wrapDraw(S, S, x - rw, y - rh, rw * 2, rh * 2, (px, py) => blob(g, px + rw, py + rh, rw, rh, a));
   }
-  const t = new pc.Texture(device, { name: 'water-foam', width: S, height: S, format: pc.PIXELFORMAT_RGBA8, mipmaps: true,
-    minFilter: pc.FILTER_LINEAR_MIPMAP_LINEAR, magFilter: pc.FILTER_LINEAR });
-  t.setSource(c);
-  return t;
+  return canvasTexture(device, 'water-foam', c);
 }
 
-const meshOf = (device, positions, normals, uvs, indices) => {
+const meshOf = (device, positions, normals, uvs, indices, colors = null) => {
   const m = new pc.Mesh(device);
-  m.setPositions(positions); m.setNormals(normals); m.setUvs(0, uvs); m.setIndices(indices);
+  m.setPositions(positions); m.setNormals(normals); m.setUvs(0, uvs); if (colors) m.setColors(colors); m.setIndices(indices);
   m.update(pc.PRIMITIVE_TRIANGLES);
   return m;
 };
 
+/** 線（[x, z] の並びと、線に沿った長さ s の並び）の、長さ s の所の点と向き */
+function along(pts, sArr) {
+  const n = pts.length;
+  return (s) => {
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (sArr[m] <= s) lo = m; else hi = m; }
+    const t = Math.min(1, Math.max(0, (s - sArr[lo]) / ((sArr[hi] - sArr[lo]) || 1)));
+    const tx = pts[hi][0] - pts[lo][0], tz = pts[hi][1] - pts[lo][1], tl = Math.hypot(tx, tz) || 1;
+    return { x: lerp(pts[lo][0], pts[hi][0], t), z: lerp(pts[lo][1], pts[hi][1], t), tx: tx / tl, tz: tz / tl };
+  };
+}
+
 /**
  * @param {object} land world/landform.js
+ * @param {object} [terrain] world/terrain.js（描かれる地面の高さで水の深さを測る。無ければ計算の高さ）
  */
-export function createWater(app, land) {
+export function createWater(app, land, terrain = null) {
   const device = app.graphicsDevice;
   const R = land.river;
-  const P = R.points, S = R.s;
+  const groundAt = terrain?.heightAt ?? land.heightAt;
   let tris = 0;
+  const FALLS = R.falls || [R.fall];
+  /** 滝の幕の、上から t（0〜1）の所の前への出（m）：崖の傾きの分（run）と、落ちながら崖から離れる分（bulge） */
+  const outAt = (f, t) => -0.3 + (f.toCave ? 0 : f.run) * t + (f.bulge ?? 2.6) * Math.sin(t * Math.PI * 0.5) ** 0.7;
 
-  // ---- 水面 ----
+  // ---- 水面（川・泉の池・小川）：1 つの形。頂点の色の濃さ（a）で透け具合を決める ----
+  const pos = [], nor = [], uv = [], col = [], idx = [];
   const ACROSS = [-1, -0.55, 0, 0.55, 1];
-  const pos = [], nor = [], uv = [], idx = [];
-  const stride = 2;   // 川の線の区切り 2 つごと（約 3 m）に、横に並べた 5 点
-  // 中瀑の落ち口から淵までの間（滝の間）は水面を描かない：そこは滝の幕が覆う（2026-12-19。前は 8 m 落ちる所の 3 m だけ）
-  const gap = (s) => s > R.sLip - 0.4 && s < R.sPool + 0.2;
-  let rows = 0;
-  const keep = [];
-  for (let i = 0; i < P.length; i += stride) {
-    if (gap(S[i])) continue;
-    const j0 = Math.max(0, i - 1), j1 = Math.min(P.length - 1, i + 1);
-    let tx = P[j1][0] - P[j0][0], tz = P[j1][1] - P[j0][1];
-    const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-    const nx = -tz, nz = tx;                          // 流れに直角（左）
-    const s = S[i], hw = R.widthAt(s) / 2 + 2.2, y = R.levelAt(s);
-    for (const a of ACROSS) {
-      pos.push(P[i][0] + nx * hw * a, y, P[i][1] + nz * hw * a);
-      nor.push(0, 1, 0);
-      uv.push(a * hw / 3, s / 3);                     // 絵 1 枚が 3 m 四方（大きいと、まだらな模様に見える）
+  /** 岸の浅い所ほど透ける（底が見える）：水の深さ（m）→ 濃さ */
+  const shallowA = (depth) => 0.5 + 0.42 * smooth(0, 1.4, depth);
+  /** 線に沿った帯の水面を足す（samples：並べる長さの所。skip で描かない所は切る） */
+  function strip(at, samples, halfAt, levelAt, skip) {
+    let prev = -1;
+    for (const s of samples) {
+      const p = at(s);
+      if (skip(s, p)) { prev = -1; continue; }
+      const nx = -p.tz, nz = p.tx, hw = halfAt(s), y = levelAt(s), base = pos.length / 3;
+      for (const a of ACROSS) {
+        const x = p.x + nx * hw * a, z = p.z + nz * hw * a;
+        pos.push(x, y, z); nor.push(0, 1, 0); uv.push(a * hw / 3, s / 3);   // 絵 1 枚が 3 m 四方（大きいと、まだらな模様に見える）
+        col.push(1, 1, 1, shallowA(y - groundAt(x, z)));
+      }
+      if (prev >= 0) for (let k = 0; k < ACROSS.length - 1; k++) { const a = prev + k, b = a + 1, c = base + k, d = c + 1; idx.push(a, c, b, b, c, d); }
+      prev = base;
     }
-    keep.push(i);
-    rows++;
   }
-  const W = ACROSS.length;
-  for (let r = 0; r < rows - 1; r++) for (let k = 0; k < W - 1; k++) {
-    if (keep[r + 1] - keep[r] > stride) continue;   // 滝の所はつながない
-    const a = r * W + k, b = a + 1, c = a + W, d = c + 1;
-    idx.push(a, c, b, b, c, d);
+  // 川：約 3 m ごと。中瀑の落ち口から淵までの間（滝の間）は描かない（滝の幕が覆う）。
+  // 落ち口の手前 1.8 m で切り、そこから先は幕の「落ち口の手前の段」が水面を続ける。落ち口に近いほど幅の余り（岸の土の下へ入れる分）を減らす
+  // （2026-12-20：前は余りの分の水面が崖の外へはみ出し、滝の上に青緑の三角が見えた）
+  {
+    // 天坑のふち（川の終わり）も同じ：終わりの 1.8 m 手前で切り、その先は落瀑の幕が続ける
+    const at = along(R.points, R.s), L = R.length - 1.8, samples = [];
+    for (let s = 0; s < L; s += 3) samples.push(s);
+    samples.push(R.sLip - 1.8, R.sPool + 0.2, L);
+    samples.sort((a, b) => a - b);
+    const lipGap = (s) => s > R.sLip - 1.8 + 1e-3 && s < R.sPool + 0.2 - 1e-3;
+    const extra = (s) => 0.6 + 1.6 * smooth(0, 6, Math.min(Math.abs(R.sLip - 1.8 - s), Math.abs(L - s)));
+    strip(at, samples, (s) => R.widthAt(s) / 2 + extra(s), R.levelAt, (s) => lipGap(s));
+  }
+  // 湧泉の泉の池（丸）と小川（湖の水面に入る所から先は描かない＝湖の水面と重ねない）
+  const SP = land.spring;
+  if (SP) {
+    const at = along(SP.points, SP.s), samples = [];
+    for (let s = SP.poolR - 0.8; s < SP.length; s += 2) samples.push(s);
+    strip(at, samples, () => SP.width / 2 + 0.9, SP.levelAt, (s, p) => land.lake.d(p.x, p.z) < 1.08);
+    const SEG = 20, RR = SP.poolR + 0.9, c0 = pos.length / 3;
+    pos.push(SP.pool[0], SP.surface, SP.pool[1]); nor.push(0, 1, 0); uv.push(SP.pool[0] / 3, SP.pool[1] / 3); col.push(1, 1, 1, shallowA(SP.poolDepth));
+    for (let k = 0; k < SEG; k++) {
+      const a = (k / SEG) * Math.PI * 2;
+      for (const f of [0.55, 1]) {
+        const x = SP.pool[0] + Math.cos(a) * RR * f, z = SP.pool[1] + Math.sin(a) * RR * f;
+        pos.push(x, SP.surface, z); nor.push(0, 1, 0); uv.push(x / 3, z / 3); col.push(1, 1, 1, shallowA(SP.surface - groundAt(x, z)));
+      }
+    }
+    const at2 = (k, r) => c0 + 1 + (k % SEG) * 2 + r;
+    for (let k = 0; k < SEG; k++) {
+      idx.push(c0, at2(k + 1, 0), at2(k, 0));
+      idx.push(at2(k, 0), at2(k + 1, 0), at2(k, 1), at2(k + 1, 0), at2(k + 1, 1), at2(k, 1));
+    }
   }
   tris += idx.length / 3;
   const ripple = rippleNormals(device);
   const mat = new pc.StandardMaterial();
   // 色：緑がかった青。斜めから見ると空を映す（2026-11-14：最初は黒っぽく、波が荒く見えたので明るく・穏やかに）。
   // 同じ日の利用者の指示「川の中が見えやすいので、見えづらく」：透け具合を 0.7 → 0.92 にして、川床や泳ぐ人がほとんど見えないようにした
-  // （濁りのある川。透けない分、色そのものが見えるので少し明るい色にした）
+  // （濁りのある川。透けない分、色そのものが見えるので少し明るい色にした）。2026-12-20 から、深い所は 0.92 のまま、岸の浅い所だけ透ける（頂点の色の a）
   mat.diffuse = new pc.Color(0.15, 0.25, 0.24);
   mat.useMetalness = true; mat.metalness = 0; mat.gloss = 0.93;
   mat.normalMap = ripple; mat.bumpiness = 0.22;
   mat.normalDetailMap = ripple; mat.normalDetailMapTiling = new pc.Vec2(2.7, 2.3); mat.normalDetailMapBumpiness = 0.18;
-  mat.opacity = 0.92;
+  mat.opacity = 1;
+  mat.opacityVertexColor = true; mat.opacityVertexColorChannel = 'a';
   mat.blendType = pc.BLEND_NORMAL;
   mat.depthWrite = false;
   mat.cull = pc.CULLFACE_NONE;
   mat.update();
   // 天坑の下の池（地下。world/cave.js）：同じさざ波で、暗く・空を映さない（洞窟の中で空の明るさを映すと、明るい水色の板に見えたため。2026-11-22）。
-  // 日の光（太陽の向きの光）のてかりだけが残る
+  // 日の光（太陽の向きの光）のてかりだけが残る。池の形には頂点の色が無いので、頂点の色は使わない
   const pondMat = mat.clone();
+  pondMat.opacityVertexColor = false;
   pondMat.diffuse = new pc.Color(0.09, 0.14, 0.15);
   pondMat.emissive = new pc.Color(0.02, 0.034, 0.04);   // 真っ黒な穴に見えないよう、ごく弱く
   pondMat.useSkybox = false;
   pondMat.opacity = 0.95;
   pondMat.update();
   const surf = new pc.Entity('river');
-  surf.addComponent('render', { meshInstances: [new pc.MeshInstance(meshOf(device, pos, nor, uv, idx), mat)], castShadows: false, receiveShadows: true });
+  surf.addComponent('render', { meshInstances: [new pc.MeshInstance(meshOf(device, pos, nor, uv, idx, col), mat)], castShadows: false, receiveShadows: true });
   app.root.addChild(surf);
 
-  // ---- 湖（鏡湖。2026-12-19）：向きごとに岸（水の外になる所）まで伸ばした扇の形。水の色は川と同じで、さざ波はゆっくり漂う ----
+  // ---- 湖（鏡湖。2026-12-19）：向きごとに岸（水の外になる所）まで伸ばした扇の形。さざ波はゆっくり漂う ----
+  // 2026-12-20：頂点ごとに水の深さを測り、岸の浅い所は明るく透け（底の砂や泥が見える）、深い所は暗い青緑で透けない。岸の近くは輪を細かく
   const lakeMat = mat.clone();
+  lakeMat.diffuse = new pc.Color(0.19, 0.29, 0.27);
+  lakeMat.diffuseVertexColor = true; lakeMat.diffuseVertexColorChannel = 'rgb';
   lakeMat.update();
   const K = land.lake;
   if (K) {
-    const lp = [], ln = [], lu = [], li = [], SEG = 72, RINGS = [0.45, 0.8, 1];
-    lp.push(K.x, K.surface, K.z); ln.push(0, 1, 0); lu.push(K.x / 3, K.z / 3);
+    const lp = [], ln = [], lu = [], lc = [], li = [], SEG = 96, RINGS = [0.3, 0.55, 0.74, 0.86, 0.93, 0.97, 1];
+    const lakeCol = (x, z) => {
+      const d = K.surface - groundAt(x, z), k = smooth(0.2, 3.5, d);
+      lc.push(lerp(1, 0.52, k), lerp(1, 0.66, k), lerp(0.94, 0.74, k), 0.42 + 0.54 * smooth(0, 2.2, d));
+    };
+    lp.push(K.x, K.surface, K.z); ln.push(0, 1, 0); lu.push(K.x / 3, K.z / 3); lakeCol(K.x, K.z);
     for (let k = 0; k < SEG; k++) {
       const a = (k / SEG) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
       let u = 0.6;
       while (u < 1.6 && K.d(K.x + K.ax * u * ca, K.z + K.az * u * sa) < 1.12) u += 0.01;   // 岸の少し外（土の下）まで
       for (const f of RINGS) {
         const x = K.x + K.ax * u * f * ca, z = K.z + K.az * u * f * sa;
-        lp.push(x, K.surface, z); ln.push(0, 1, 0); lu.push(x / 3, z / 3);
+        lp.push(x, K.surface, z); ln.push(0, 1, 0); lu.push(x / 3, z / 3); lakeCol(x, z);
       }
     }
     const NR = RINGS.length, at = (k, r) => 1 + (k % SEG) * NR + r;
@@ -178,88 +275,203 @@ export function createWater(app, land) {
     }
     tris += li.length / 3;
     const e = new pc.Entity('lake');
-    e.addComponent('render', { meshInstances: [new pc.MeshInstance(meshOf(device, lp, ln, lu, li), lakeMat)], castShadows: false, receiveShadows: true });
+    e.addComponent('render', { meshInstances: [new pc.MeshInstance(meshOf(device, lp, ln, lu, li, lc), lakeMat)], castShadows: false, receiveShadows: true });
     app.root.addChild(e);
   }
 
-  // ---- 滝の幕（2026-12-19 から 3 つを 1 つの形に）：落ち口の少し手前から、滝壺の水面まで。崖に沿って前へ出ながら垂れる ----
-  //   崖の上から下りる滝（天瀑・中瀑）は、崖の傾きの分（run）だけ前へ進む。天坑へ落ちる滝（落瀑）は縦穴の壁に沿って真下へ
-  const FALLS = R.falls || [R.fall];
-  const F = FALLS[0];
+  // ---- 滝の幕（2026-12-20 に作り直した）：奥と手前の 2 枚。4 つの滝で 1 つの形 ----
+  // 筋の絵の縦の並び（v）は「落ち口から落ち始めてからの秒 × k」。絵を一定の速さで流すと、下ほど速く・筋が長く伸びて見える（本物の滝の水は落ちるほど速い）。
+  // 奥の幕は流す速さと k が同じ（本当の速さ）、手前の幕は k が小さいので 1.7 倍速く流れる
+  const G = 9.8, V0 = 1.6;   // 重さの加速（m/秒²）・落ち口での水の速さ（m/秒）
+  const fallTime = (d) => (Math.sqrt(V0 * V0 + 2 * G * Math.max(0, d)) - V0) / G;
+  const SCROLL = 0.5;
+  const LAYERS = [
+    { off: 0, k: SCROLL, u: 1, us: 0, rgb: [0.64, 0.72, 0.75], a: 0.9, wide: 1 },        // 奥：水の体（少し青みのある灰色）
+    { off: 0.4, k: 0.3, u: 1.6, us: 0.37, rgb: [1, 1, 1], a: 0.8, wide: 1.06 },          // 手前：白い筋としぶき
+  ];
+  const GLASS = [0.3, 0.42, 0.42];   // 落ち口のつやのある水の色（川の水の色に近い）
+  const COLS = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1];
   const fallMat = new pc.StandardMaterial();
-  fallMat.diffuse = new pc.Color(0.85, 0.89, 0.92);
-  fallMat.emissive = new pc.Color(0.45, 0.48, 0.52);
-  const streak = streakTexture(device);
-  fallMat.opacityMap = streak; fallMat.opacityMapChannel = 'a';
-  fallMat.diffuseMap = streak;
+  fallMat.diffuse = new pc.Color(1, 1, 1);
+  fallMat.diffuseVertexColor = true; fallMat.diffuseVertexColorChannel = 'rgb';
+  fallMat.emissive = new pc.Color(0.05, 0.055, 0.06);   // 影の中・洞窟の中で真っ黒にならない分だけ（前は 0.45 で、夜に光る板に見えた）
+  fallMat.useMetalness = true; fallMat.metalness = 0; fallMat.gloss = 0.45;
+  const curtain = curtainTexture(device);
+  fallMat.opacityMap = curtain; fallMat.opacityMapChannel = 'a';
+  fallMat.opacityVertexColor = true; fallMat.opacityVertexColorChannel = 'a';
   fallMat.blendType = pc.BLEND_NORMAL;
   fallMat.depthWrite = false;
   fallMat.cull = pc.CULLFACE_NONE;
   fallMat.update();
-  /** 滝の幕の、上から t（0〜1）の所の前への出（m） */
-  const outAt = (f, t) => -0.3 + (f.toCave ? 0 : f.run) * t + 2.6 * Math.sin(t * Math.PI * 0.5) ** 0.7;
+  let fallMI = null;
   {
-    const fp = [], fn = [], fu = [], fi = [];
+    const fp = [], fn = [], fu = [], fc = [], fi = [];
     for (const f of FALLS) {
       const nx = -f.dz, nz = f.dx, hw = f.width / 2 + 0.6, drop = f.top - f.bottom;
-      const ROWS = Math.max(10, Math.ceil(drop / 3)), base = fp.length / 3;
-      for (let r = 0; r <= ROWS; r++) {
-        const t = r / ROWS;
-        const out = outAt(f, t);
-        const y = f.top + 0.05 + (f.bottom - f.top - 0.05) * t;
-        for (const a of [-1, -0.5, 0, 0.5, 1]) {
-          fp.push(f.x + f.dx * out + nx * hw * a * (1 + t * 0.25), y, f.z + f.dz * out + nz * hw * a * (1 + t * 0.25));
-          fn.push(f.dx, 0, f.dz);
-          fu.push(a * 1.3, (t * drop) / 3.6);          // 筋の絵 1 枚が縦 3.6 m（高い滝ほど筋が多い）
+      const ROWS = Math.max(10, Math.ceil(drop / 2));
+      const lip = !f.spring;   // 川から落ちる滝：川の水面から折れ曲がって落ちる。湧き出る滝：上の端をぼかす
+      for (const L of LAYERS) {
+        const rows = [];
+        if (lip && !L.off) rows.push(-1);   // 落ち口の手前の段（川の水面の続き。川の水面は落ち口の 1.8 m 手前で切ってある）
+        for (let r = 0; r <= ROWS; r++) rows.push((r / ROWS) ** 1.25);   // 上ほど細かく（落ち口の曲がり）
+        const base = fp.length / 3;
+        for (const t of rows) {
+          const tt = Math.max(0, t);
+          const out = t < 0 ? -2.0 : outAt(f, t) + L.off * smooth(0.02, 0.2, t);
+          const y = t < 0 ? f.top + 0.02 : f.top - 0.05 + (f.bottom - f.top + 0.05) * t;
+          const spread = (1 + tt * 0.28) * L.wide;
+          const glass = lip ? 1 - smooth(0.015, 0.1, tt) : 0;                    // 落ち口のつやのある水
+          const fade = (f.spring ? smooth(0, 0.14, tt) : 1)                     // 湧き出る所
+            * (1 - 0.55 * smooth(0.8, 1, tt))                                    // 下の端（しぶきが覆う）
+            * (L.off ? smooth(0.03, 0.16, tt) : 1);                              // 手前の白い筋は、落ちてから出る
+          const rgb = L.rgb.map((c, j) => lerp(c, GLASS[j], glass));
+          const v = fallTime(f.top - y) * L.k;
+          for (const a of COLS) {
+            const o = out + (1 - a * a) * Math.min(0.45, drop / 60);            // 真ん中ほど少し前へ（水の厚み）
+            fp.push(f.x + f.dx * o + nx * hw * a * spread, y, f.z + f.dz * o + nz * hw * a * spread);
+            fn.push(f.dx, 0, f.dz);
+            fu.push((a * hw * spread / 4) * L.u + L.us, v);                     // 絵 1 枚が横 4 m
+            fc.push(rgb[0], rgb[1], rgb[2], L.a * fade * (1 - smooth(0.6, 1, Math.abs(a))));   // 横の端は薄く
+          }
         }
+        const n = rows.length, C = COLS.length;
+        for (let r = 0; r < n - 1; r++) for (let k = 0; k < C - 1; k++) { const a = base + r * C + k; fi.push(a, a + C, a + 1, a + 1, a + C, a + C + 1); }
       }
-      for (let r = 0; r < ROWS; r++) for (let k = 0; k < 4; k++) { const a = base + r * 5 + k; fi.push(a, a + 5, a + 1, a + 1, a + 5, a + 6); }
     }
     tris += fi.length / 3;
+    fallMI = new pc.MeshInstance(meshOf(device, fp, fn, fu, fi, fc), fallMat);
     const e = new pc.Entity('waterfall');
-    e.addComponent('render', { meshInstances: [new pc.MeshInstance(meshOf(device, fp, fn, fu, fi), fallMat)], castShadows: false, receiveShadows: false });
+    e.addComponent('render', { meshInstances: [fallMI], castShadows: false, receiveShadows: false });
     app.root.addChild(e);
   }
 
-  // ---- 滝壺の泡：滝ごとに、滝の下の水面にゆっくり回る白い輪 ----
+  // 滝壺（幕の下の端の前）：しぶき・泡・音の出どころ
+  const pools = FALLS.map((f) => {
+    const o = outAt(f, 1) + 0.5;
+    return { f, x: f.x + f.dx * o, y: f.bottom, z: f.z + f.dz * o };
+  });
+  /** カメラからいちばん近い滝壺までの距離（透ける物を描く順番。幕 → 泡 → しぶきの順に、手前へ重ねる） */
+  const nearPool = (cam) => {
+    let best = Infinity;
+    for (const p of pools) best = Math.min(best, Math.hypot(cam.x - p.x, cam.y - p.y, cam.z - p.z));
+    return best;
+  };
+  fallMI.calculateSortDistance = (mi, cam) => nearPool(cam) + 1.5;
+
+  // ---- 滝壺の泡（2026-12-20 に作り直した）：丸い形に巻いた泡の絵を、回る向き（横）と外へ（縦）ずらす。4 つの滝で 1 つの形 ----
   const foamMat = new pc.StandardMaterial();
-  const foamTex = foamTexture(device);
   foamMat.diffuse = new pc.Color(0.9, 0.93, 0.95);
-  foamMat.emissive = new pc.Color(0.25, 0.27, 0.3);
-  foamMat.opacityMap = foamTex; foamMat.opacityMapChannel = 'a';
+  foamMat.emissive = new pc.Color(0.04, 0.045, 0.05);
+  foamMat.opacityMap = foamTexture(device); foamMat.opacityMapChannel = 'a';
+  foamMat.opacityVertexColor = true; foamMat.opacityVertexColorChannel = 'a';
   foamMat.blendType = pc.BLEND_NORMAL;
   foamMat.depthWrite = false;
   foamMat.update();
-  const foams = [];
   {
-    const fp = [], fn = [], fu = [], fi = [], SEG = 20;
-    fp.push(0, 0, 0); fn.push(0, 1, 0); fu.push(0.5, 0.5);
-    for (let k = 0; k <= SEG; k++) {
-      const a = (k / SEG) * Math.PI * 2;
-      fp.push(Math.cos(a), 0, Math.sin(a)); fn.push(0, 1, 0); fu.push(0.5 + Math.cos(a) * 0.5, 0.5 + Math.sin(a) * 0.5);
-      if (k) fi.push(0, k + 1, k);
+    const fp = [], fn = [], fu = [], fc = [], fi = [], SEG = 24, RINGS = [0, 0.18, 0.42, 0.7, 1], ALPHA = [0.95, 0.9, 0.72, 0.35, 0];
+    for (const p of pools) {
+      const f = p.f, Rf = f.small ? 2 : f.toCave ? f.width * 0.8 : f.width * 1.05, base = fp.length / 3;
+      for (let j = 0; j < RINGS.length; j++) for (let k = 0; k <= SEG; k++) {
+        const a = (k / SEG) * Math.PI * 2;
+        fp.push(p.x + Math.cos(a) * Rf * RINGS[j], p.y + 0.04, p.z + Math.sin(a) * Rf * RINGS[j]);
+        fn.push(0, 1, 0); fu.push((k / SEG) * 3, (RINGS[j] * Rf) / 2.2); fc.push(1, 1, 1, ALPHA[j]);
+      }
+      for (let j = 0; j < RINGS.length - 1; j++) for (let k = 0; k < SEG; k++) {
+        const a = base + j * (SEG + 1) + k, b = a + 1, c = a + SEG + 1, d = c + 1;
+        fi.push(a, c, b, b, c, d);
+      }
     }
-    const mesh = meshOf(device, fp, fn, fu, fi);
-    for (const f of FALLS) {
-      tris += fi.length / 3;
-      const foam = new pc.Entity('waterfall-foam');
-      foam.addComponent('render', { meshInstances: [new pc.MeshInstance(mesh, foamMat)], castShadows: false, receiveShadows: false });
-      const out = outAt(f, 1) + 0.6;
-      foam.setPosition(f.x + f.dx * out, f.bottom + 0.04, f.z + f.dz * out);
-      foam.setLocalScale(f.width * 0.95, 1, f.width * 0.95);
-      app.root.addChild(foam);
-      foams.push(foam);
+    tris += fi.length / 3;
+    const mi = new pc.MeshInstance(meshOf(device, fp, fn, fu, fi, fc), foamMat);
+    mi.calculateSortDistance = (m, cam) => nearPool(cam) + 0.8;
+    const e = new pc.Entity('waterfall-foam');
+    e.addComponent('render', { meshInstances: [mi], castShadows: false, receiveShadows: false });
+    app.root.addChild(e);
+  }
+
+  // ---- しぶき（2026-12-20）：滝壺から湧いて、昇りながら広がって消える霧の玉。カメラを向く板を毎フレーム並べ直す ----
+  const mistMat = new pc.StandardMaterial();
+  mistMat.diffuse = new pc.Color(0.92, 0.95, 0.97);
+  mistMat.emissive = new pc.Color(0.04, 0.045, 0.05);
+  mistMat.opacityMap = puffTexture(device); mistMat.opacityMapChannel = 'a';
+  mistMat.opacityVertexColor = true; mistMat.opacityVertexColorChannel = 'a';
+  mistMat.blendType = pc.BLEND_NORMAL;
+  mistMat.depthWrite = false;
+  mistMat.cull = pc.CULLFACE_NONE;
+  mistMat.update();
+  const puffs = [];
+  {
+    const rp = seeded(17);
+    for (const p of pools) {
+      const f = p.f, drop = f.top - f.bottom;
+      const S = Math.min(1.4, Math.max(0.45, Math.sqrt(drop / 40) * (f.width / 6.5)));   // 霧の玉の大きさ（高く広い滝ほど大きい）
+      const n = f.small ? 6 : f.toCave ? 10 : 16;
+      for (let i = 0; i < n; i++) puffs.push({ p, S, ph: i / n + rp() * 0.2, life: 3 + rp() * 2.5, lat: (rp() - 0.5) * 2, fwd: rp(), rise: 0.6 + rp() * 0.8, hw: f.width / 2 + 0.6 });
     }
+  }
+  const NP = puffs.length;
+  const mp = new Float32Array(NP * 12), mc = new Float32Array(NP * 16), mn = [], mu = [], mIdx = [];
+  for (let i = 0; i < NP; i++) {
+    mn.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);   // 上向き：空と日の光で明るさが決まる（夜は暗い）
+    mu.push(0, 0, 1, 0, 1, 1, 0, 1);
+    const b = i * 4;
+    mIdx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+  const mistMesh = new pc.Mesh(device);
+  mistMesh.setPositions(mp); mistMesh.setNormals(mn); mistMesh.setUvs(0, mu); mistMesh.setColors(mc); mistMesh.setIndices(mIdx);
+  mistMesh.update(pc.PRIMITIVE_TRIANGLES);
+  const mistMI = new pc.MeshInstance(mistMesh, mistMat);
+  {
+    const box = new pc.BoundingBox();
+    pools.forEach((p, i) => {
+      const b = new pc.BoundingBox(new pc.Vec3(p.x, p.y + 6, p.z), new pc.Vec3(14, 12, 14));
+      if (i) box.add(b); else box.copy(b);
+    });
+    mistMI.setCustomAabb(box);
+  }
+  mistMI.calculateSortDistance = (m, cam) => nearPool(cam);
+  const mistEnt = new pc.Entity('waterfall-mist');
+  mistEnt.addComponent('render', { meshInstances: [mistMI], castShadows: false, receiveShadows: false });
+  app.root.addChild(mistEnt);
+  tris += NP * 2;
+  const MIST_FAR = 320;   // これより遠い滝壺のしぶきは動かさない（見えても小さい）
+  function updateMist(time, cam) {
+    const cp = cam.getPosition();
+    if (nearPool(cp) > MIST_FAR) { mistEnt.enabled = false; return; }
+    mistEnt.enabled = true;
+    const Rv = cam.right, Uv = cam.up;
+    for (let i = 0; i < NP; i++) {
+      const q = puffs[i], p = q.p, f = p.f;
+      const age = (time / q.life + q.ph) % 1;
+      const fwd = 0.2 + q.fwd * 2.2 * q.S + age * 3.2 * q.S;
+      const lat = q.lat * q.hw * (0.7 + age * 0.5);
+      const x = p.x + f.dx * fwd - f.dz * lat, z = p.z + f.dz * fwd + f.dx * lat;
+      const y = p.y + 0.4 * q.S + age * q.rise * 3.5 * q.S;
+      const sz = q.S * (1.6 + age * 3.4);
+      const a = 0.42 * Math.sin(Math.PI * age) ** 1.3;
+      const o = i * 12;
+      const rx = Rv.x * sz, ry = Rv.y * sz, rz = Rv.z * sz, ux = Uv.x * sz, uy = Uv.y * sz, uz = Uv.z * sz;
+      mp[o] = x - rx - ux; mp[o + 1] = y - ry - uy; mp[o + 2] = z - rz - uz;
+      mp[o + 3] = x + rx - ux; mp[o + 4] = y + ry - uy; mp[o + 5] = z + rz - uz;
+      mp[o + 6] = x + rx + ux; mp[o + 7] = y + ry + uy; mp[o + 8] = z + rz + uz;
+      mp[o + 9] = x - rx + ux; mp[o + 10] = y - ry + uy; mp[o + 11] = z - rz + uz;
+      for (let k = 0; k < 4; k++) { const c = i * 16 + k * 4; mc[c] = 1; mc[c + 1] = 1; mc[c + 2] = 1; mc[c + 3] = a; }
+    }
+    mistMesh.setPositions(mp); mistMesh.setColors(mc);
+    mistMesh.update(pc.PRIMITIVE_TRIANGLES, false);
   }
   sceneBudget.triangles += tris;
 
-  let t = 0, foamYaw = 0;
+  // 滝の音の出どころ（audio/ambience.js）：滝壺の少し上。loud：大きさ・reach：届く遠さ（m）
+  const SOUND = { mid: [1, 140], sky: [1, 170], sink: [0.8, 90], spring: [0.3, 40] };
+  let t = 0;
   return {
-    /** 滝の位置（音の出どころ。audio/ambience.js）：いちばん大きい中瀑。falls は 3 つとも */
-    fall: { x: F.x, y: (F.top + F.bottom) / 2, z: F.z },
-    falls: FALLS.map((f) => ({ id: f.id, x: f.x + f.dx * outAt(f, 0.5), y: (f.top + f.bottom) / 2, z: f.z + f.dz * outAt(f, 0.5) })),
-    /** 毎フレーム：さざ波と滝の筋を流す */
-    update(dt) {
+    /** 滝の位置（いちばん大きい中瀑。前の版の音の出どころ） */
+    fall: { x: pools[0].x, y: (FALLS[0].top + FALLS[0].bottom) / 2, z: pools[0].z },
+    /** 4 つの滝の音の出どころ { id, x, y, z, loud, reach } */
+    falls: pools.map((p) => ({ id: p.f.id, x: p.x, y: p.y + Math.min(8, (p.f.top - p.f.bottom) * 0.25), z: p.z, loud: (SOUND[p.f.id] || [0.5, 60])[0], reach: (SOUND[p.f.id] || [0.5, 60])[1] })),
+    /** 毎フレーム：さざ波と滝の筋を流し、しぶきを動かす。camera：カメラの物（しぶきの板をカメラへ向ける。無ければ動かさない） */
+    update(dt, camera = null) {
       t += dt;
       mat.normalMapOffset.set(0, -t * 0.16);
       mat.normalDetailMapOffset.set(t * 0.02, -t * 0.26);
@@ -270,11 +482,11 @@ export function createWater(app, land) {
       pondMat.normalMapOffset.set(t * 0.03, t * 0.02);   // 池はほとんど流れない
       pondMat.normalDetailMapOffset.set(-t * 0.02, t * 0.03);
       pondMat.update();
-      fallMat.diffuseMapOffset.set(0, -t * 1.1);
-      fallMat.opacityMapOffset.set(0, -t * 1.1);
+      fallMat.opacityMapOffset.set(0, -t * SCROLL);
       fallMat.update();
-      foamYaw += dt * 9;
-      foams.forEach((e, i) => e.setLocalEulerAngles(0, foamYaw * (i % 2 ? -1 : 1), 0));
+      foamMat.opacityMapOffset.set(t * 0.02, -t * 0.22);   // 回りながら外へ
+      foamMat.update();
+      if (camera) updateMist(t, camera);
     },
     triangles: tris,
     /** 天坑の下の池の水面の材質（world/cave.js） */

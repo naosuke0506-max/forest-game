@@ -164,7 +164,7 @@ async function boot() {
       : (createTrees(app, CONFIG, CONFIG.seed, terrain, obstacles, tex.bark), null);
     // 森の小物（岩・切り株・落ち枝・シダ・草）：Poly Haven の模型。読み込めなかったときは仮の岩と草
     if (propTypes) {
-      props = createProps(app, CONFIG, CONFIG.seed, terrain, obstacles, propTypes, zones, { fixed: [...land.cave.mouthRocks(), ...land.cave.skyRocks()] });   // 洞窟の口と天坑のふちの岩（world/cave-plan.js）
+      props = createProps(app, CONFIG, CONFIG.seed, terrain, obstacles, propTypes, zones, { fixed: [...land.cave.mouthRocks(), ...land.cave.skyRocks(), ...(land.spring?.rocks() || [])] });   // 洞窟の口と天坑のふちの岩（world/cave-plan.js）・湧泉の岩（world/landform.js）
     } else {
       createRocks(app, CONFIG, CONFIG.seed, terrain, obstacles, tex.rock);
       createGrass(app, CONFIG, CONFIG.seed, terrain, obstacles);
@@ -258,7 +258,7 @@ async function boot() {
   // 環境音（風・葉・鳥・虫・カラス）。音は試合を始めるボタンを押したときから出る（iPad の決まり）。
   // 録音の音のファイルは、今のうちに裏で取りに行く
   loadSounds();
-  const ambience = createAmbience({ timeOfDay, wind, zones, land, fall: water.fall });
+  const ambience = createAmbience({ timeOfDay, wind, zones, land, falls: water.falls || [] });   // 滝の音は 4 つとも（2026-12-20）
   let indoorK = 0;
   const touchLayer = document.getElementById('touch-layer');
   const input = createInput(touchLayer, document.getElementById('stick'), CONFIG);
@@ -319,7 +319,7 @@ async function boot() {
     timeOfDay.update(dt);
     sunGlare.update(dt);
     skyLights.update(dt);
-    water.update(dt);   // 川のさざ波・滝の筋を流す
+    water.update(dt, player.camera);   // 川のさざ波・滝の筋を流し、滝壺のしぶきをカメラへ向ける
     air.update(dt);
     // 音：聞く人の位置と向き。家の中では外の音がこもる
     const inside = Math.max(village?.insideHouse?.(cp.x, cp.z) && player.position.y > terrain.heightAt(cp.x, cp.z) + 0.25 ? 1 : 0, caveK);   // 家の中・洞窟の中は外の音がこもる
