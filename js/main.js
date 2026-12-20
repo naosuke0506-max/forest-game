@@ -4,6 +4,7 @@ import { createApp } from './core/app.js';
 import { createTerrain } from './world/terrain.js';
 import { createEnvironment } from './world/environment.js';
 import { createTimeOfDay } from './world/time-of-day.js';
+import { installHeightFog } from './world/height-fog.js';
 import { createLandform } from './world/landform.js';
 import { planVillages } from './world/villages.js';
 import { planHeights } from './world/heights-plan.js';
@@ -93,6 +94,7 @@ const titleScreen = createLobby({
 async function boot() {
   const canvas = document.getElementById('app');
   const { app } = await createApp(canvas, CONFIG.quality);
+  installHeightFog(app.graphicsDevice);   // 高さで濃さが変わる霧（2026-12-20）：材質の shader が作られる前に、エンジンの霧の部品を差し替える
   // 題の画面の背景（時の輪）：森を読み込む間も動かして見せる（先に描き始める）
   titleScene = createTitleScene(app, CONFIG);
   titleScene.setActive(true);
@@ -245,7 +247,7 @@ async function boot() {
   const timeOfDay = createTimeOfDay(app, env, CONFIG, player.camera);
   // 太陽（月）が直接見えるか：地面の起伏・建物と物（bot の目と同じ形。家・教会・岩・車・木の幹など）・木の葉で調べる（2026-11-22）
   const skyOcclusion = createSkyOcclusion({
-    canopies: trees?.canopies || [], trunks: trees?.trunks || [], heightAt: terrain.heightAt, sight, reach: CONFIG.atmosphere.farClip,
+    canopies: trees?.canopies || [], trunks: trees?.trunks || [], heightAt: terrain.heightAt, sight, reach: CONFIG.atmosphere.sightReach,
   });
   const sunGlare = createSunGlare(player.camera, env.sun, timeOfDay, { occlusion: skyOcclusion });
   // 太陽と月の円盤・木漏れ日の光の筋、空気の中の塵・舞い落ちる葉・蛍

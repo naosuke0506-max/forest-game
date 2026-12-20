@@ -3,6 +3,7 @@
 // 写真ごとに明るさがばらばらなので、「昼の何割の明るさにするか（level）」でそろえる
 import * as pc from 'playcanvas';
 import { loadSky, prepareSky, toSrgbColor } from './sky.js';
+import { setHeightFog, fogVisibility } from './height-fog.js';
 
 /**
  * sky：空の写真の名前（assets/sky/<名前>_*）
@@ -12,6 +13,8 @@ import { loadSky, prepareSky, toSrgbColor } from './sky.js';
  * glare・glareColor：太陽（夜は月）を見たときのまぶしさの強さと色（render/sun-glare.js）
  * minElevation：太陽の高さの下限（度）。地平線すれすれだと地面がほぼ照らされないため
  * fogDensity：霧の濃さ、fogMax：霧の色の明るさの上限（朝焼け・夕焼けの地平線は明るすぎて、霧が白く飛ぶため）
+ * fogH：高さで変わる霧（world/height-fog.js。2026-12-20）。base：霧の底（m。これより下は前と同じ濃さ）、H：濃さが e 分の 1（約 37%）になる高さ（m）、
+ *   haze：どんなに高くても残る靄の割合。朝は谷に低く溜まる朝霧（H が小さい）、昼は高くまで薄く、夜は低い所に濃く（山と塔が霧の上に浮かぶ）
  * exposure：画面全体の明るさ
  * fx：雰囲気の飾りの強さ（0〜1。render/sky-lights.js と render/air-particles.js が使う）
  *   sun：太陽の円盤、moon：月の円盤、shafts：木漏れ日の光の筋、dust：光に舞う塵、leaves：舞い落ちる葉、fireflies：蛍
@@ -19,15 +22,19 @@ import { loadSky, prepareSky, toSrgbColor } from './sky.js';
  */
 export const TIMES = {
   morning: { name: '黎明',   sky: 'qwantani_sunrise', level: 0.55, sun: 0.6,  sunWhite: 0.45, minElevation: 12, fogDensity: 0.014, fogMax: 0.42, exposure: 1.0,
+             fogH: { base: 3, H: 8, haze: 0.1 },
              glare: 0.6,  glareColor: [1.0, 0.86, 0.7],
              fx: { sun: 1, moon: 0, shafts: 1, dust: 1, leaves: 0.8, fireflies: 0, birds: 1, insects: 0, crows: 0 } },
   day:     { name: '白晝',   sky: 'kloofendal_48d',   level: 1.05, sun: 1.6,  sunColor: [1.0, 0.96, 0.88], minElevation: 0, fogDensity: 0.012, fogMax: 1, exposure: 1.08,
+             fogH: { base: 3, H: 18, haze: 0.08 },
              glare: 1.0,  glareColor: [1.0, 0.98, 0.92],
              fx: { sun: 1, moon: 0, shafts: 0.6, dust: 0.7, leaves: 1, fireflies: 0, birds: 0, insects: 0, crows: 0.8 } },
   dusk:    { name: '黃昏',   sky: 'kloppenheim_06',   level: 0.09, sun: 0.8,  sunWhite: 0.1,  minElevation: 7,  fogDensity: 0.015, fogMax: 0.22, exposure: 1.1,
+             fogH: { base: 3, H: 13, haze: 0.1 },
              glare: 0.8,  glareColor: [1.0, 0.58, 0.28],
              fx: { sun: 1, moon: 0, shafts: 1, dust: 0.9, leaves: 0.8, fireflies: 0.35, birds: 0, insects: 0, crows: 1 } },
   night:   { name: '丑三',   sky: 'kloppenheim_02',   level: 0.06, sun: 0.22, sunWhite: 0,    minElevation: 25, fogDensity: 0.02,  fogMax: 1,    exposure: 1.5,
+             fogH: { base: 3, H: 9, haze: 0.12 },
              glare: 0,    glareColor: [0.7, 0.8, 1.0],   // 月はまぶしくしない
              fx: { sun: 0, moon: 1, shafts: 0, dust: 0, leaves: 0.3, fireflies: 1, birds: 0, insects: 1, crows: 0.6 } },
 };
@@ -83,6 +90,7 @@ export function createTimeOfDay(app, base, config, camera = null) {
       photoDir,
       fog: [fog.r, fog.g, fog.b],
       fogDensity: t.fogDensity,
+      fogH: { ...t.fogH },
       exposure: t.exposure,
       fx: { ...t.fx },
     };
@@ -162,6 +170,7 @@ export function createTimeOfDay(app, base, config, camera = null) {
     base.sun.light.color = color.set(s.sunColor[0], s.sunColor[1], s.sunColor[2]);
     scene.fog.color = fog.set(s.fog[0], s.fog[1], s.fog[2]);
     scene.fog.density = s.fogDensity * local.fog;
+    setHeightFog(s.fogH, scene.fog.density);
     scene.exposure = s.exposure;
     lastState = s;
     glare.strength = s.glare * local.fx;
@@ -179,6 +188,7 @@ export function createTimeOfDay(app, base, config, camera = null) {
     photoDir: a.photoDir.map((v, i) => lerp(v, b.photoDir[i], t)),
     fog: a.fog.map((v, i) => lerp(v, b.fog[i], t)),
     fogDensity: lerp(a.fogDensity, b.fogDensity, t),
+    fogH: { base: lerp(a.fogH.base, b.fogH.base, t), H: lerp(a.fogH.H, b.fogH.H, t), haze: lerp(a.fogH.haze, b.fogH.haze, t) },
     exposure: lerp(a.exposure, b.exposure, t),
     glare: lerp(a.glare, b.glare, t),
     glareColor: a.glareColor.map((v, i) => lerp(v, b.glareColor[i], t)),
@@ -197,6 +207,10 @@ export function createTimeOfDay(app, base, config, camera = null) {
     fx,
     /** 写真の中の太陽（深夜は月）の向き（単位ベクトル）。太陽・月の円盤を描く向き */
     skyDir,
+    /**
+     * 高さ y0 のカメラから dist m 先・高さ y1 の所が、霧を通して何割見えるか（0〜1。今の霧の濃さと高さで。world/height-fog.js）
+     */
+    fogVisibility,
     /** 時間帯を変える。seconds：変わるのにかける時間（0 ならすぐ） */
     set(key, seconds = 6) {
       if (!TIMES[key]) return;

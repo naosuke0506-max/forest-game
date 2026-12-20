@@ -55,7 +55,8 @@ export function createSkyOcclusion({ canopies = [], trunks = [], fence = null, h
     // 地面の起伏：線の上を何か所か調べ、地面より下を通るなら見えない
     if (heightAt) {
       // 近くは細かく、遠くは粗く、周りの山の向こうまで（2026-11-14：外周の柵の代わりに山が太陽をさえぎる）
-      for (let t = 4; t <= 240; t += t < 90 ? 6 : 15) {
+      // 2026-12-20：高い山・北の段が遠くから見えるようになったので、400 m 先まで
+      for (let t = 4; t <= 400; t += t < 90 ? 6 : t < 240 ? 15 : 20) {
         if (oy + dy * t < heightAt(ox + dx * t, oz + dz * t)) return false;
       }
     }
