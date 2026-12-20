@@ -15,6 +15,7 @@
 //   地下の洞窟（world/cave-plan.js）は、前の形のまま、回して西へ動かした（天坑が盆地の西に来るように）
 import { fbm } from '../core/random.js';
 import { createCavePlan } from './cave-plan.js';
+import { createSpirePlan } from './spire-plan.js';
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -92,9 +93,9 @@ function spiralHeight(P, x, z, noise) {
 
 /**
  * @param {number} seed 種
- * @param {{ playRadius: number, size: number }} o playRadius：歩ける範囲の半径、size：地面の一辺
+ * @param {{ playRadius: number, size: number, seg?: number }} o playRadius：歩ける範囲の半径、size：地面の一辺、seg：地面の網の分割数（垂冰窟のまわりで網を抜く升）
  */
-export function createLandform(seed, { playRadius, size }) {
+export function createLandform(seed, { playRadius, size, seg = 256 }) {
   const half = size / 2;
   const P = LAND.peak, N = LAND.north, T = LAND.temple, K = LAND.lake;
 
@@ -308,9 +309,9 @@ export function createLandform(seed, { playRadius, size }) {
     return h;
   }
 
-  /** 地面の高さ（村を平らにする前）：形に、川の谷と川床を掘り、洞窟の口の前の切り通しを掘る */
+  /** 地面の高さ（村を平らにする前）：形に、川の谷と川床を掘り、洞窟の口の前の切り通しと、垂冰窟の縦穴と裂け目を掘る */
   function heightAt(x, z) {
-    return cave.carve(x, z, riverHeight(x, z));
+    return spire.carve(x, z, cave.carve(x, z, riverHeight(x, z)));
   }
   /** 川の谷と川床、泉の池と小川を掘った高さ */
   function riverHeight(x, z) {
@@ -344,7 +345,7 @@ export function createLandform(seed, { playRadius, size }) {
       const hw = widthAt(q.s) / 2;
       if (q.d <= hw + 0.6 && Math.hypot(x - sky.x, z - sky.z) > sky.r + 0.3) return { surface: levelAt(q.s), hw, d: q.d, s: q.s };
     }
-    return lakeWater(x, z) ?? brookWater(x, z);
+    return lakeWater(x, z) ?? brookWater(x, z) ?? spire.water(x, z);
   }
 
   /** 水辺の度合い（0〜1）：水の中と岸の 2〜4 m は 1、そこから 8 m で 0（木・草・小物を置かない、川原の色） */
@@ -360,6 +361,9 @@ export function createLandform(seed, { playRadius, size }) {
     return w;
   }
   cave.settle(riverHeight);   // 洞窟の床の高さを決め、形を升目に焼く（上の地面と川床の高さが要る）
+  // 垂冰窟（2026-12-20。world/spire-plan.js）：北の段の東に開いた縦穴と、盆地の崖のふもとからの裂け目。
+  //   壁の上の高さ（掘る前の地面）は、川と洞窟の口を掘った後の高さ（洞窟の床を決めた後で作る）
+  const spire = createSpirePlan(seed, (x, z) => cave.carve(x, z, riverHeight(x, z)), { size, seg });
 
   /** 崖の度合い（0〜1）：中嶽・北の段・天祠の山の崖の面（傾きから。木を置かない・岩の色） */
   function cliff(x, z) {
@@ -425,7 +429,7 @@ export function createLandform(seed, { playRadius, size }) {
   }
 
   return {
-    heightAt, natural, mountain, nearest, waterLevel, wet, rocky, cliff, cave,
+    heightAt, natural, mountain, nearest, waterLevel, wet, rocky, cliff, cave, spire,
     /** 洞窟の口の前の切り通しを掘る前の高さ（岩山の上の高さ） */
     uncarved: (x, z) => riverHeight(x, z),
     river: { points: S, s: sAt, length, sLip, sPool, inGap, fords: [], levelAt, widthAt, depthAt, fall: falls[0], falls },
