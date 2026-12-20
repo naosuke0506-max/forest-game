@@ -200,6 +200,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     if (terrain.waterAt?.(x, z)) return false;
     if (insideHouse && insideHouse(x, z)) return false;
     if (plan?.pavedAt && plan.pavedAt(x, z) > 0.3) return false;
+    if (plan?.ruins?.paved(x, z)) return false;   // 古蹟の石畳（2026-12-20）
     const h = terrain.heightAt(x, z);
     if (y != null && Math.abs(y - h) > 0.5) return false;
     if (y == null && groundAt && Math.abs(groundAt(x, z) - h) > 0.5) return false;   // 橋・床の上

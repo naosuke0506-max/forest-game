@@ -181,7 +181,7 @@ export function createVillage(app, config, terrain, obstacles, zones, floors, si
   const heights = plan?.heights ? buildHeights(B, { hp: plan.heights, terrain, obstacles, floors, sight, seed: config.seed }) : null;
   if (heights) footprints.push(...heights.footprints);
   // 垂冰窟の石段と古蹟（2026-12-20。マップの完成の ③。world/ruins.js。縦穴の形は world/spire-plan.js、岩の壁は world/spire.js）。同じ入れ物に貯める
-  const ruins = land?.spire ? buildRuins(B, { land, terrain, obstacles, floors, sight, seed: config.seed }) : null;
+  const ruins = land?.spire ? buildRuins(B, { land, rp: plan?.ruins, terrain, obstacles, floors, sight, seed: config.seed }) : null;
   if (ruins) footprints.push(...ruins.footprints);
   const life = plan ? placeVillageLife({ plan, terrain, land, obstacles, sight, items, solid, seed: config.seed, used: usedList, avoid: plan.specials || [] }) : null;
 

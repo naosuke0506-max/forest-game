@@ -39,7 +39,7 @@ export function createZones(seed, radius, land = null, plan = null) {
 
   /** 道の上か（1 = 道の真ん中、0 = 道ではない） */
   const path = (x, z) => (plan ? plan.pathAt(x, z) : 0);
-  const paved = (x, z) => (plan?.pavedAt ? plan.pavedAt(x, z) : 0);   // 舗装（アスファルトと広場の石畳）の上か。草を生やさない（2026-11-22）
+  const paved = (x, z) => (plan?.pavedAt ? plan.pavedAt(x, z) : 0) || (plan?.ruins?.paved(x, z) ? 1 : 0);   // 舗装（アスファルトと広場の石畳）の上か。草を生やさない（2026-11-22）
   // 林道の上の草の多さ（2026-11-22）：2 本の轍（真ん中から 0.45〜1.05 m）はほぼ無し、轍の間の筋は多め。林道の外は null（今までどおり）
   const trackGrass = (x, z) => {
     const l = plan?.trackAt ? plan.trackAt(x, z) : null;
@@ -74,7 +74,7 @@ export function createZones(seed, radius, land = null, plan = null) {
   // 天坑のまわり（skyArea）と、垂冰窟の縦穴・裂け目の中とふち（world/spire-plan.js の area。2026-12-20）も
   const caveArea = (x, z) => (land?.cave ? Math.max(land.cave.area(x, z), land.cave.skyArea(x, z), land.spire?.area(x, z) ?? 0) : 0);
   /** 三階（天渠・望樓）の下とまわり（0〜1。木・森の小物を置かない。world/heights-plan.js。2026-12-19） */
-  const highArea = (x, z) => (plan?.heights ? plan.heights.clear(x, z) : 0);
+  const highArea = (x, z) => Math.max(plan?.heights ? plan.heights.clear(x, z) : 0, plan?.ruins ? plan.ruins.clear(x, z) : 0);   // 古蹟のまわり（2026-12-20）も
   /** 望樓（塔）の中か（草を生やさない） */
   const inTower = (x, z) => !!plan?.heights?.inTower(x, z);
   /** 洞窟の中か（0〜1。y があれば岩山の上は外） */

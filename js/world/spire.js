@@ -215,34 +215,43 @@ export function createSpire(app, land, { obstacles, terrain, sight = null, rockT
   }
 
   // ---- 凍った岩の針 ----
-  const ndl = { positions: [], uvs: [], colors: [], indices: [] };
+  const ndl = { positions: [], colors: [], indices: [] };   // 画像を貼らないので uv は無い
   const v3n = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
-  /** 針：根元 b、向き d（長さ 1）、長さ L、根元の半径 r。bend：曲がり（横へ m）。frost：根元からどこまで氷か（0〜1） */
-  function needle(b, d, L, r, { bend = 0, sides = 6, iceFrom = 0.35, dark = 1 } = {}) {
+  /**
+   * 針：根元 b、向き d（長さ 1）、長さ L、根元の半径 r。bend：曲がり（横へ m）。iceFrom：根元からどこで氷に変わるか（0〜1）。
+   * 結晶のように角ばった面（面ごとに頂点を分ける＝面ごとの向きで光る）。面ごとに太さを変えて、同じ形が並ばないようにする（2026-12-20：前はなめらかな円錐で、灰色の作り物に見えた）
+   */
+  function needle(b, d, L, r, { bend = 0, sides = 5, iceFrom = 0.35, dark = 1 } = {}) {
     d = v3n(d);
     const t0 = v3n(Math.abs(d[1]) < 0.9 ? [d[2], 0, -d[0]] : [1, 0, 0]);
     const t1 = [d[1] * t0[2] - d[2] * t0[1], d[2] * t0[0] - d[0] * t0[2], d[0] * t0[1] - d[1] * t0[0]];
-    const tw = rnd() * 6.28, rings = [0, 0.22, 0.48, 0.74], base = ndl.positions.length / 3;
-    for (const f of rings) {
-      const rr = r * Math.pow(1 - f, 1.25) * (1 + 0.12 * Math.sin(f * 9 + tw)), bo = bend * f * f;
+    const tw = rnd() * 6.28, rings = [0, 0.2, 0.45, 0.7, 0.88];
+    const jit = Array.from({ length: sides }, () => 0.7 + 0.55 * rnd());
+    const facet = Array.from({ length: sides }, () => 0.62 + 0.38 * rnd());
+    const R = rings.map((f) => {
+      const rr = r * Math.pow(1 - f, 1.5) * (1 + 0.1 * Math.sin(f * 9 + tw)), bo = bend * f * f, a0 = tw + f * 0.9;
       const c = [b[0] + d[0] * L * f + t0[0] * bo, b[1] + d[1] * L * f + t0[1] * bo, b[2] + d[2] * L * f + t0[2] * bo];
-      const ice = smooth(iceFrom - 0.15, iceFrom + 0.3, f);
-      for (let i = 0; i < sides; i++) {
-        const a = tw + (i / sides) * Math.PI * 2 + (i % 2) * 0.18, rk = rr * (i % 2 ? 0.82 : 1);
-        ndl.positions.push(c[0] + (t0[0] * Math.cos(a) + t1[0] * Math.sin(a)) * rk, c[1] + (t0[1] * Math.cos(a) + t1[1] * Math.sin(a)) * rk, c[2] + (t0[2] * Math.cos(a) + t1[2] * Math.sin(a)) * rk);
-        ndl.uvs.push(i / sides * 2, f * L / 2);
-        const sh = (i % 2 ? 0.82 : 1) * dark;
-        ndl.colors.push(lerp(ROCK[0] * 0.8, ICE[0], ice) * sh, lerp(ROCK[1] * 0.8, ICE[1], ice) * sh, lerp(ROCK[2] * 0.8, ICE[2], ice) * sh, 1);
-      }
-    }
+      return Array.from({ length: sides }, (_, i) => {
+        const a = a0 + (i / sides) * Math.PI * 2, k = rr * jit[i];
+        return [c[0] + (t0[0] * Math.cos(a) + t1[0] * Math.sin(a)) * k, c[1] + (t0[1] * Math.cos(a) + t1[1] * Math.sin(a)) * k, c[2] + (t0[2] * Math.cos(a) + t1[2] * Math.sin(a)) * k];
+      });
+    });
     const tip = [b[0] + d[0] * L + t0[0] * bend, b[1] + d[1] * L + t0[1] * bend, b[2] + d[2] * L + t0[2] * bend];
-    ndl.positions.push(...tip); ndl.uvs.push(0.5, L / 2); ndl.colors.push(FROST[0] * dark, FROST[1] * dark, FROST[2] * dark, 1);
-    const ti = ndl.positions.length / 3 - 1, R = rings.length;
-    for (let k = 0; k < R - 1; k++) for (let i = 0; i < sides; i++) {
-      const a = base + k * sides + i, bb = base + k * sides + ((i + 1) % sides), c = a + sides, e = bb + sides;
-      ndl.indices.push(a, bb, c, bb, e, c);   // 表が外を向く
+    const col = (f, i) => {   // 根元は暗い岩、上ほど青い氷、先は白い。面ごとに明るさを変える
+      const ice = smooth(iceFrom - 0.15, iceFrom + 0.3, f), white = smooth(0.7, 1, f), sh = facet[i] * dark;
+      return [lerp(lerp(0.3, ICE[0], ice), FROST[0], white) * sh, lerp(lerp(0.33, ICE[1], ice), FROST[1], white) * sh, lerp(lerp(0.39, ICE[2], ice), FROST[2], white) * sh, 1];
+    };
+    const put = (p, c) => { ndl.positions.push(p[0], p[1], p[2]); ndl.colors.push(...c); return ndl.positions.length / 3 - 1; };
+    for (let k = 0; k < rings.length - 1; k++) for (let i = 0; i < sides; i++) {
+      const j = (i + 1) % sides;
+      const A = put(R[k][i], col(rings[k], i)), Bv = put(R[k][j], col(rings[k], i)), C = put(R[k + 1][j], col(rings[k + 1], i)), E = put(R[k + 1][i], col(rings[k + 1], i));
+      ndl.indices.push(A, Bv, E, Bv, C, E);   // 表が外を向く
     }
-    for (let i = 0; i < sides; i++) ndl.indices.push(base + (R - 1) * sides + i, base + (R - 1) * sides + ((i + 1) % sides), ti);
+    const k = rings.length - 1;
+    for (let i = 0; i < sides; i++) {
+      const j = (i + 1) % sides;
+      ndl.indices.push(put(R[k][i], col(rings[k], i)), put(R[k][j], col(rings[k], i)), put(tip, col(1, i)));
+    }
   }
   const ST = SP.stairs, thExit = ST.pathAt(ST.length - ST.top / 2).th;
   const angDiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
@@ -259,30 +268,39 @@ export function createSpire(app, land, { obstacles, terrain, sight = null, rockT
     return y;
   };
   let nNeedle = 0;
-  // (1) ふちの冠：縦穴のまわりの台地から立つ大きな針（盆地からも見える）。裂け目と、石段の出口の門のまわりは空ける
+  // (1) ふちの冠：縦穴のまわりの台地から、群れになって外へ開くように立つ大きな針（盆地からも見える）。裂け目と、石段の出口の門のまわりは空ける
   const crown = [];
-  for (let k = 0; k < 34; k++) {
-    const th = SP.thG + 30 + (k / 34) * 300 + (rnd() - 0.5) * 6;
-    if (angDiff(th, thExit) < 17) continue;
-    const r = SP.Rw(th) + 1.0 + rnd() * 3.2, [x, z] = P0(th, r);
-    if (SP.sd(x, z) < 0.8 || !obstacles.isFree(x, z, 1.2, true)) continue;   // 木・岩・門の柱と重ねない
-    const toBasin = 1 - angDiff(th, SP.thG) / 180;             // 盆地の側ほど高い
-    const L = 5 + rnd() * 6 + 9 * toBasin * toBasin;
-    const out = [Math.cos(th * DEG), 0, Math.sin(th * DEG)], lean = (rnd() < 0.7 ? 1 : -0.5) * (0.12 + rnd() * 0.32);
+  const spike = (x, z, L, R0, lean, out, opt = {}) => {
     const y = H(x, z) - 0.6;
-    const R0 = 0.45 + L * 0.075;
-    needle([x, y, z], [out[0] * lean, 1, out[2] * lean], L, R0, { bend: (rnd() - 0.5) * L * 0.12, iceFrom: 0.3 + rnd() * 0.25 });
-    crown.push({ x, z, r: R0 }); nNeedle++;
-    obstacles.add(x, z, R0 * 0.75, true);
-    if (sight) sight.addCyl(x, z, R0 * 0.6, y, y + L * 0.75);
-    // そばに小さい針を 1〜2 本
-    for (let m = 0, M = 1 + Math.floor(rnd() * 2); m < M; m++) {
-      const a = rnd() * 6.28, dd = R0 + 0.4 + rnd() * 1.2, xs = x + Math.cos(a) * dd, zs = z + Math.sin(a) * dd;
-      if (SP.sd(xs, zs) < 0.6 || !obstacles.isFree(xs, zs, 0.6, true)) continue;
-      const Ls = L * (0.25 + rnd() * 0.3), rs = 0.25 + Ls * 0.07;
-      needle([xs, H(xs, zs) - 0.3, zs], [Math.cos(a) * 0.35, 1, Math.sin(a) * 0.35], Ls, rs, { iceFrom: 0.4 });
-      obstacles.add(xs, zs, rs * 0.7, true); nNeedle++;
+    needle([x, y, z], [out[0] * lean, 1, out[1] * lean], L, R0, { bend: (rnd() - 0.5) * L * 0.1, iceFrom: 0.28 + rnd() * 0.22, ...opt });
+    obstacles.add(x, z, R0 * 0.72, true); nNeedle++;
+    if (sight && L > 3) sight.addCyl(x, z, R0 * 0.6, y, y + L * 0.75);
+  };
+  const NC = 12;
+  for (let k = 0; k < NC; k++) {
+    const th = SP.thG + 26 + ((k + 0.5) / NC) * 308 + (rnd() - 0.5) * 12;
+    if (angDiff(th, thExit) < 19) continue;
+    const toBasin = 1 - angDiff(th, SP.thG) / 180;             // 盆地の側ほど高い
+    const main = 7 + rnd() * 6 + 10 * toBasin * toBasin;
+    const r0 = SP.Rw(th) + 1.6 + rnd() * 1.8;
+    for (let m = 0, M = 3 + Math.floor(rnd() * 4); m < M; m++) {
+      const a = th + (m === 0 ? 0 : (rnd() - 0.5) * 16), rr = r0 + (m === 0 ? 0 : (rnd() - 0.3) * 2.6);
+      const [x, z] = P0(a, rr);
+      if (SP.sd(x, z) < 0.7 || !obstacles.isFree(x, z, m === 0 ? 1.0 : 0.6, true)) continue;   // 木・岩・門の柱と重ねない
+      const L = m === 0 ? main : main * (0.22 + 0.45 * rnd()), R0 = 0.3 + L * 0.075;
+      const out = [Math.cos(a * DEG), Math.sin(a * DEG)], lean = 0.1 + rnd() * 0.45 + (m === 0 ? 0 : 0.15);
+      spike(x, z, L, R0, lean, out);
+      if (m === 0) crown.push({ x, z, r: R0, L });
     }
+  }
+  // 冠の間に散らばる小さい針
+  for (let k = 0; k < 16; k++) {
+    const th = SP.thG + 24 + rnd() * 312;
+    if (angDiff(th, thExit) < 16) continue;
+    const [x, z] = P0(th, SP.Rw(th) + 1.2 + rnd() * 4);
+    if (SP.sd(x, z) < 0.7 || !obstacles.isFree(x, z, 0.5, true)) continue;
+    const L = 0.8 + rnd() * 2.4;
+    spike(x, z, L, 0.16 + L * 0.09, 0.2 + rnd() * 0.5, [Math.cos(th * DEG), Math.sin(th * DEG)]);
   }
   // (2) ふちから垂れ下がる氷柱（壁に沿って。下を歩く人の頭より上で止める）と、(3) 壁から斜め下へ突き出す針
   for (let c = 0; c < columns.length; c += 4 + Math.floor(rnd() * 3)) {
@@ -359,8 +377,14 @@ export function createSpire(app, land, { obstacles, terrain, sight = null, rockT
   if (rockTex) { mat.diffuseMap = rockTex.diffuse; if (rockTex.normal) mat.normalMap = rockTex.normal; }
   mat.cull = pc.CULLFACE_NONE;
   mat.update();
-  const iceMat = mat.clone();   // 針は少しつやを出す（凍った岩）
-  iceMat.gloss = 0.62;
+  // 針：画像は貼らず、面ごとの向きで光る（凍った岩の結晶）。つやを出し、夜もかすかに青く見えるように
+  const iceMat = new pc.StandardMaterial();
+  iceMat.diffuse = new pc.Color(1, 1, 1);
+  iceMat.diffuseVertexColor = true;
+  iceMat.vertexColorGamma = true;
+  iceMat.useMetalness = true; iceMat.metalness = 0; iceMat.gloss = 0.78;
+  iceMat.emissive = new pc.Color(0.012, 0.02, 0.03);
+  iceMat.cull = pc.CULLFACE_NONE;
   iceMat.update();
   const ents = [];
   const add = (name, geo, m, cast) => {

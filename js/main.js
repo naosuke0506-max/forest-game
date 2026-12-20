@@ -8,6 +8,7 @@ import { installHeightFog } from './world/height-fog.js';
 import { createLandform } from './world/landform.js';
 import { planVillages } from './world/villages.js';
 import { planHeights } from './world/heights-plan.js';
+import { planRuins } from './world/ruins-plan.js';
 import { createCave } from './world/cave.js';
 import { createSpire } from './world/spire.js';
 import { createWater } from './world/water.js';
@@ -152,6 +153,8 @@ async function boot() {
     plan = planVillages(CONFIG.seed, land, { size: CONFIG.world.terrainSize, playRadius: CONFIG.world.playRadius });
     // 三階（天渠・望樓・懸橋。world/heights-plan.js）：木・小物・草・電柱が避けるので、エリア分けより先に決める（2026-12-19）
     plan.heights = planHeights(CONFIG.seed, land, plan);
+    // 古蹟（北の段の参道・石柱・古祠・石橋。world/ruins-plan.js）：木・小物・草が避けるので、エリア分けより先に決める（2026-12-20）
+    plan.ruins = planRuins(CONFIG.seed, land);
     zones = createZones(CONFIG.seed, CONFIG.world.playRadius, land, plan);
     terrain = createTerrain(app, CONFIG, CONFIG.seed, tex.ground, zones, land, plan);
     terrain.setCliffRock(tex.rock?.diffuse);   // 崖は岩を横から貼る（2026-12-19）
