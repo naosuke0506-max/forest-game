@@ -1,13 +1,13 @@
 // 垂冰窟の石段と古蹟（2026-12-20。マップの完成の ③）。形・数・名前は Claude の案（docs/DESIGN.md の「マップ③：垂冰窟と古蹟」）
 //   ・垂冰窟の石段：縦穴の壁に沿って 1 周と 4 分の 1 まわって上る、古い石の段（壁から張り出した段・内側の欄干・裂け目の上の石橋・上の門）。
 //     道の線・高さ・坂は world/spire-plan.js の stairs（このファイルは形と、床・当たり判定・視線の登録）
-//   ・村と同じ入れ物（B）に貯める＝描画命令は増えない（石の質感。画像も村と同じ物）
+//   ・村と同じ入れ物（B）に貯める。切り石（ashlar）と敷石（flags）は大廳の壁と床の画像（読み込み済み＝メモリは増えない。描画命令 +2）
 //   ・歩ける面は world/floors.js（石段の坂）。欄干は world/obstacles.js の高さの範囲つきの円（air＝下に物を置ける・下を飛ぶ矢を止めない）。
 //     視線は game/sight.js（bot の目・三人称のカメラ・太陽のさえぎり）
 import { box, obox, prism, v3 } from './build-kit.js';
 import { createRandom } from '../core/random.js';
 
-const STONE = [0.7, 0.75, 0.83];   // 冷えた古い石（青い灰。石の画像の茶色を消す。2026-12-20：前の 0.8 では木の板のように見えた）
+const STONE = [0.92, 0.95, 1.0];   // 冷えた古い石（少し青い。画像の色は build-kit.js の ashlar・flags で冷たくしてある）
 const RIME = [0.93, 0.96, 1.0];    // 霜（段の壁ぎわと欄干の上）
 const MOSS = [0.58, 0.64, 0.52];   // 底の近くの苔
 const DEG = Math.PI / 180;
@@ -73,13 +73,13 @@ function buildStairs(B, SP, { obstacles, floors, sight, rnd, stat, terrain }) {
       const onB = bridgeK((a + b) / 2) >= 0;
       const ro = (t) => (onB ? SP.Rw(t) - 0.08 : rOut(t));
       // 踏み面
-      B.quad('stone', P(a, rIn(a), y), P(a, ro(a), y), P(b, ro(b), y), P(b, rIn(b), y), [0, 1, 0], tone(y, shadeK), [1, 1.06, 1.06, 1]);
+      B.quad('flags', P(a, rIn(a), y), P(a, ro(a), y), P(b, ro(b), y), P(b, rIn(b), y), [0, 1, 0], tone(y, shadeK), [1, 1.06, 1.06, 1]);
       // 内側の面（段の上から腹まで）と、下の腹
       const da = ya - depthAt(a), db = yb - depthAt(b), m = rad((a + b) / 2);
-      B.quad('stone', P(a, rIn(a), da), P(b, rIn(b), db), P(b, rIn(b), y), P(a, rIn(a), y), v3.mul(m, -1), tone(y, 0.86 * shadeK));
-      B.quad('stone', P(a, rIn(a), da), P(a, ro(a), da), P(b, ro(b), db), P(b, rIn(b), db), [0, -1, 0], tone(y, 0.6));
+      B.quad('ashlar', P(a, rIn(a), da), P(b, rIn(b), db), P(b, rIn(b), y), P(a, rIn(a), y), v3.mul(m, -1), tone(y, 0.86 * shadeK));
+      B.quad('ashlar', P(a, rIn(a), da), P(a, ro(a), da), P(b, ro(b), db), P(b, rIn(b), db), [0, -1, 0], tone(y, 0.6));
       // 石橋の外側の面（裂け目の側。壁が無い）
-      if (onB) B.quad('stone', P(b, ro(b), db), P(a, ro(a), da), P(a, ro(a), y), P(b, ro(b), y), m, tone(y, 0.8 * shadeK));
+      if (onB) B.quad('ashlar', P(b, ro(b), db), P(a, ro(a), da), P(a, ro(a), y), P(b, ro(b), y), m, tone(y, 0.8 * shadeK));
     }
   };
   for (const pc of pieces) {
@@ -99,7 +99,7 @@ function buildStairs(B, SP, { obstacles, floors, sight, rnd, stat, terrain }) {
       // 蹴上げ（前の段の踏み面からこの段の踏み面まで）
       const yPrev = k === 0 ? A.y + 0.02 : y - h, th = qa.th, onB = bridgeK(th) >= 0;
       const ro = onB ? SP.Rw(th) - 0.08 : rOut(th);
-      B.quad('stone', P(th, ro, yPrev), P(th, rIn(th), yPrev), P(th, rIn(th), y), P(th, ro, y), v3.mul(tan(th), -1), tone(y, 0.78 * shadeK));
+      B.quad('ashlar', P(th, ro, yPrev), P(th, rIn(th), yPrev), P(th, rIn(th), y), P(th, ro, y), v3.mul(tan(th), -1), tone(y, 0.78 * shadeK));
       stat.steps++;
     }
   }
@@ -139,7 +139,7 @@ function buildStairs(B, SP, { obstacles, floors, sight, rnd, stat, terrain }) {
       const N = rad(m), Bv = v3.norm(v3.cross(A, N));
       const up = Bv[1] < 0 ? v3.mul(Bv, -1) : Bv;
       const ctr = v3.add(v3.mul(v3.add(pa, pb), 0.5), v3.mul(up, hgt / 2 - 0.1));
-      obox(B, 'stone', ctr, A, up, N, L, hgt + 0.2, PT, tone(ym + 10, 0.92 + 0.1 * rnd()));
+      obox(B, 'ashlar', ctr, A, up, N, L, hgt + 0.2, PT, tone(ym + 10, 0.92 + 0.1 * rnd()));
       // 当たり判定：足の高さが石段の高さの近くにいる人だけ
       for (let t = 0.2; t < 1; t += 0.3) {
         const th = a + (b - a) * t, [x, z] = xzAt(th, rAt(th)), y = yOnTh(th);
@@ -167,15 +167,15 @@ function buildStairs(B, SP, { obstacles, floors, sight, rnd, stat, terrain }) {
     for (const sg of [-1, 1]) {
       const px = gx + t[0] * half * sg, pz = gz + t[2] * half * sg;
       const py = Math.min(terrain.heightAt(px, pz), gy) - 0.4;
-      box(B, 'stone', px, py, pz, PW, PW, PHt + 0.4 + (gy - py - 0.4), yaw, { shade: tone(yTop, 0.9), grad: [0.8, 1] });
-      box(B, 'stone', px, gy + PHt, pz, PW + 0.25, PW + 0.25, 0.32, yaw, { shade: tone(yTop, 1), bottom: true });
+      box(B, 'ashlar', px, py, pz, PW, PW, PHt + 0.4 + (gy - py - 0.4), yaw, { shade: tone(yTop, 0.9), grad: [0.8, 1] });
+      box(B, 'ashlar', px, gy + PHt, pz, PW + 0.25, PW + 0.25, 0.32, yaw, { shade: tone(yTop, 1), bottom: true });
       obstacles.add(px, pz, PW * 0.62, true); stat.circles++;
       if (sight) { sight.addYawBox(px, py, pz, PW, PW, PHt + (gy - py), yaw); stat.sight++; }
     }
     // 横木（少し傾いた、割れた石）
     const ctr = [gx, gy + PHt + 0.32 + 0.38, gz], L = half * 2 + 1.6;
     const A = v3.norm([t[0], 0.03, t[2]]), N = out, U = v3.norm(v3.cross(N, A));
-    obox(B, 'stone', ctr, A, U[1] < 0 ? v3.mul(U, -1) : U, N, L, 0.76, 0.95, tone(yTop, 0.95));
+    obox(B, 'ashlar', ctr, A, U[1] < 0 ? v3.mul(U, -1) : U, N, L, 0.76, 0.95, tone(yTop, 0.95));
     if (sight) { sight.addYawBox(gx, gy + PHt, gz, L, 0.95, 1.1, yaw); stat.sight++; }
   }
   if (sight) sight.endGroup();
@@ -194,17 +194,17 @@ function buildKoseki(B, rp, { obstacles, floors, sight, rnd, stat, terrain }) {
   const column = (x, z, gy, r, h, state, fallYaw, yaw = 0) => {
     stat.columns++;
     const PL = r * 2.4;
-    box(B, 'stone', x, gy - 0.35, z, PL, PL, 0.7, yaw, { shade: tone(gy, gy, 0.92) });
+    box(B, 'ashlar', x, gy - 0.35, z, PL, PL, 0.7, yaw, { shade: tone(gy, gy, 0.92) });
     const base = gy + 0.35;
     const sh = (0.92 + 0.12 * rnd());
     if (state === 'fallen') {
-      prism(B, 'stone', [x, base + 0.25, z], [0, 1, 0], 0.5, r, 10, tone(base, gy, sh), { capShade: tone(base, gy, 0.75 * sh) });
+      prism(B, 'ashlar', [x, base + 0.25, z], [0, 1, 0], 0.5, r, 10, tone(base, gy, sh), { capShade: tone(base, gy, 0.75 * sh) });
       const f = [Math.sin(fallYaw * DEG), 0, Math.cos(fallYaw * DEG)];
       let t = r + 0.9;
       for (let k = 0; k < 3; k++) {
         const len = 1.3 + rnd() * 0.5, a = (fallYaw + (rnd() - 0.5) * 24) * DEG, ax = [Math.sin(a), 0, Math.cos(a)];
         const c = [x + f[0] * (t + len / 2), H(x + f[0] * (t + len / 2), z + f[2] * (t + len / 2)) + r * 0.92, z + f[2] * (t + len / 2)];
-        prism(B, 'stone', c, ax, len, r, 10, tone(c[1], c[1] - r, sh * 0.95), { capShade: tone(c[1], c[1] - r, 0.7 * sh) });
+        prism(B, 'ashlar', c, ax, len, r, 10, tone(c[1], c[1] - r, sh * 0.95), { capShade: tone(c[1], c[1] - r, 0.7 * sh) });
         for (const o of [-0.3, 0.3]) solid(c[0] + ax[0] * len * o, c[2] + ax[2] * len * o, r + 0.08);
         t += len + 0.15 + rnd() * 0.5;
       }
@@ -214,20 +214,20 @@ function buildKoseki(B, rp, { obstacles, floors, sight, rnd, stat, terrain }) {
     }
     const hh = state === 'stump' ? 0.55 + rnd() * 0.3 : h;
     // 柱：真ん中が少しふくらむ（昔の石柱のように）
-    prism(B, 'stone', [x, base + hh / 2, z], [0, 1, 0], hh, r, 10, tone(base + hh * 0.6, gy, sh), { caps: state !== 'whole', bulge: hh > 2 ? 0.04 : 0, capShade: tone(base + hh, gy, 0.8 * sh) });
+    prism(B, 'ashlar', [x, base + hh / 2, z], [0, 1, 0], hh, r, 10, tone(base + hh * 0.6, gy, sh), { caps: state !== 'whole', bulge: hh > 2 ? 0.04 : 0, capShade: tone(base + hh, gy, 0.8 * sh) });
     if (state === 'whole') {
       const top = base + hh;
-      prism(B, 'stone', [x, top + 0.13, z], [0, 1, 0], 0.26, r * 1.28, 10, tone(top, gy, sh), { capShade: tone(top + 1, gy, sh) });
-      box(B, 'stone', x, top + 0.26, z, r * 2.7, r * 2.7, 0.34, yaw, { shade: tone(top + 1, gy, 1.02 * sh) });
+      prism(B, 'ashlar', [x, top + 0.13, z], [0, 1, 0], 0.26, r * 1.28, 10, tone(top, gy, sh), { capShade: tone(top + 1, gy, sh) });
+      box(B, 'ashlar', x, top + 0.26, z, r * 2.7, r * 2.7, 0.34, yaw, { shade: tone(top + 1, gy, 1.02 * sh) });
     } else if (state === 'broken') {
       // 折れた口：斜めに欠けた石を 1 つ載せる
       const top = base + hh, a = rnd() * 6.28, n = v3.norm([Math.cos(a) * 0.45, 1, Math.sin(a) * 0.45]);
       const u = v3.norm(v3.cross(n, [0, 0, 1])), w = v3.cross(n, u);
-      obox(B, 'stone', [x + Math.cos(a) * r * 0.25, top + 0.12, z + Math.sin(a) * r * 0.25], u, w, n, r * 1.3, r * 1.2, 0.3, tone(top, gy, 0.9 * sh));
+      obox(B, 'ashlar', [x + Math.cos(a) * r * 0.25, top + 0.12, z + Math.sin(a) * r * 0.25], u, w, n, r * 1.3, r * 1.2, 0.3, tone(top, gy, 0.9 * sh));
       // 折れた先は足もとに転がる
       const d = 1.2 + rnd() * 1.5, b = fallYaw * DEG, cx = x + Math.sin(b) * d, cz = z + Math.cos(b) * d, len = 0.9 + rnd() * 0.6;
       const ax = [Math.cos(b + 1.2), 0, -Math.sin(b + 1.2)];
-      prism(B, 'stone', [cx, H(cx, cz) + r * 0.92, cz], ax, len, r, 10, tone(H(cx, cz) + r, H(cx, cz), 0.9 * sh));
+      prism(B, 'ashlar', [cx, H(cx, cz) + r * 0.92, cz], ax, len, r, 10, tone(H(cx, cz) + r, H(cx, cz), 0.9 * sh));
       solid(cx, cz, r + 0.1);
     }
     solid(x, z, Math.max(r + 0.08, PL * 0.5));
@@ -239,11 +239,12 @@ function buildKoseki(B, rp, { obstacles, floors, sight, rnd, stat, terrain }) {
     const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L, yaw = Math.atan2(ux, uz) / DEG;
     const T = rp.way.tile, n = Math.max(1, Math.round(L / T)), m = Math.round(rp.way.w / T);
     for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
-      if (rnd() < 0.1) continue;
+      if (rnd() < 0.07) continue;
       const t = (i + 0.5) * (L / n), l = (j + 0.5 - m / 2) * T + (i % 2 ? T * 0.25 : 0);
       if (Math.abs(l) > rp.way.w / 2) continue;
       const x = a[0] + ux * t + uz * l, z = a[1] + uz * t - ux * l, y = H(x, z);
-      box(B, 'stone', x, y - 0.1, z, T * (0.86 + 0.1 * rnd()), (L / n) * (0.86 + 0.1 * rnd()), 0.17 + 0.03 * rnd(), yaw + (rnd() - 0.5) * 6, { shade: tone(y + 0.4, y, 0.85 + 0.2 * rnd()) });
+      // 石は地面から 4〜6 cm だけ出す・すき間は細く（2026-12-20：前は間が広く厚い板で、草の上に浮いた板に見えた）
+      box(B, 'flags', x, y - 0.14, z, T * (0.95 + 0.04 * rnd()), (L / n) * (0.95 + 0.04 * rnd()), 0.18 + 0.02 * rnd(), yaw + (rnd() - 0.5) * 3, { shade: tone(y + 0.4, y, 0.85 + 0.2 * rnd()) });
     }
   };
   for (let i = 1; i < rp.pts.length; i++) pave(rp.pts[i - 1], rp.pts[i]);
@@ -256,8 +257,8 @@ function buildKoseki(B, rp, { obstacles, floors, sight, rnd, stat, terrain }) {
   {
     const SH = rp.shrine, g = SH.ground, f = [Math.sin(SH.yaw * DEG), 0, Math.cos(SH.yaw * DEG)], r = [Math.cos(SH.yaw * DEG), 0, -Math.sin(SH.yaw * DEG)];
     const at = (a, b) => [SH.x + r[0] * a + f[0] * b, SH.z + r[2] * a + f[2] * b];
-    box(B, 'stone', SH.x, SH.low - 0.4, SH.z, SH.d + 1.0, SH.w + 1.0, g + 0.31 - (SH.low - 0.4), SH.yaw, { shade: tone(g, g, 0.86), grad: [0.7, 1] });
-    box(B, 'stone', SH.x, g + 0.31, SH.z, SH.d, SH.w, 0.31, SH.yaw, { shade: tone(g + 0.5, g, 0.95) });
+    box(B, 'ashlar', SH.x, SH.low - 0.4, SH.z, SH.d + 1.0, SH.w + 1.0, g + 0.31 - (SH.low - 0.4), SH.yaw, { shade: tone(g, g, 0.86), grad: [0.7, 1] });
+    box(B, 'flags', SH.x, g + 0.31, SH.z, SH.d, SH.w, 0.31, SH.yaw, { shade: tone(g + 0.5, g, 0.95) });
     floors.addFloor({ cx: SH.x, cz: SH.z, yaw: SH.yaw, hw: (SH.d + 1.0) / 2, hd: (SH.w + 1.0) / 2, y: g + 0.31 });
     floors.addFloor({ cx: SH.x, cz: SH.z, yaw: SH.yaw, hw: SH.d / 2, hd: SH.w / 2, y: g + 0.62 });
     stat.floors += 2;
@@ -271,21 +272,21 @@ function buildKoseki(B, rp, { obstacles, floors, sight, rnd, stat, terrain }) {
       if (d > 3.4) continue;
       const y = top + 0.35 + SH.colH + 0.26 + 0.34;
       const ax = v3.norm([Bc.x - A.x, 0, Bc.z - A.z]), nn = v3.cross(ax, [0, 1, 0]);
-      obox(B, 'stone', [(A.x + Bc.x) / 2, y + 0.3, (A.z + Bc.z) / 2], ax, [0, 1, 0], nn, d + SH.colR * 2.4, 0.6, 0.72, tone(y + 1, g, 1.0));
+      obox(B, 'ashlar', [(A.x + Bc.x) / 2, y + 0.3, (A.z + Bc.z) / 2], ax, [0, 1, 0], nn, d + SH.colR * 2.4, 0.6, 0.72, tone(y + 1, g, 1.0));
       if (sight) { sight.addBox([(A.x + Bc.x) / 2, y + 0.3, (A.z + Bc.z) / 2], ax, [0, 1, 0], nn, d + 0.8, 0.6, 0.72); stat.sight++; }
     }
     // 祭壇
     {
       const [x, z] = at(0, -SH.w * 0.12);
-      box(B, 'stone', x, top, z, 1.15, 1.9, 1.0, SH.yaw, { shade: tone(top + 1.2, top, 0.95), grad: [0.8, 1] });
-      box(B, 'stone', x, top + 1.0, z, 1.35, 2.1, 0.16, SH.yaw, { shade: tone(top + 3, top, 1.05) });
+      box(B, 'ashlar', x, top, z, 1.15, 1.9, 1.0, SH.yaw, { shade: tone(top + 1.2, top, 0.95), grad: [0.8, 1] });
+      box(B, 'ashlar', x, top + 1.0, z, 1.35, 2.1, 0.16, SH.yaw, { shade: tone(top + 3, top, 1.05) });
       solid(x, z, 1.0);
       if (sight) { sight.addYawBox(x, top, z, 1.35, 2.1, 1.16, SH.yaw); stat.sight++; }
     }
     // 落ちた梁（台の上に斜めに）
     {
       const [x, z] = at(-SH.d * 0.18, SH.w * 0.28), a = (SH.yaw + 25) * DEG, ax = [Math.sin(a), 0.08, Math.cos(a)];
-      obox(B, 'stone', [x, top + 0.32, z], v3.norm(ax), [0, 1, 0], v3.norm(v3.cross(ax, [0, 1, 0])), 3.1, 0.6, 0.7, tone(top + 2, top, 0.92));
+      obox(B, 'ashlar', [x, top + 0.32, z], v3.norm(ax), [0, 1, 0], v3.norm(v3.cross(ax, [0, 1, 0])), 3.1, 0.6, 0.7, tone(top + 2, top, 0.92));
       for (const o of [-1, 0, 1]) solid(x + Math.sin(a) * o * 1.1, z + Math.cos(a) * o * 1.1, 0.42);
     }
   }
@@ -294,8 +295,8 @@ function buildKoseki(B, rp, { obstacles, floors, sight, rnd, stat, terrain }) {
   for (const st of rp.stelae) {
     const y = H(st.x, st.z), a = st.yaw * DEG, f = [Math.sin(a), 0, Math.cos(a)], r = [Math.cos(a), 0, -Math.sin(a)];
     const lean = st.lean * DEG, up = v3.norm([f[0] * Math.sin(lean), Math.cos(lean), f[2] * Math.sin(lean)]);
-    box(B, 'stone', st.x, y - 0.3, st.z, st.w + 0.5, st.t + 0.5, 0.5, st.yaw, { shade: tone(y, y, 0.85) });
-    obox(B, 'stone', [st.x + up[0] * (st.h / 2 + 0.2), y + 0.2 + up[1] * st.h / 2, st.z + up[2] * (st.h / 2 + 0.2)], r, up, v3.norm(v3.cross(r, up)), st.w, st.h, st.t, tone(y + st.h, y, 0.95));
+    box(B, 'ashlar', st.x, y - 0.3, st.z, st.w + 0.5, st.t + 0.5, 0.5, st.yaw, { shade: tone(y, y, 0.85) });
+    obox(B, 'ashlar', [st.x + up[0] * (st.h / 2 + 0.2), y + 0.2 + up[1] * st.h / 2, st.z + up[2] * (st.h / 2 + 0.2)], r, up, v3.norm(v3.cross(r, up)), st.w, st.h, st.t, tone(y + st.h, y, 0.95));
     solid(st.x, st.z, Math.max(st.w, st.t) * 0.55);
     if (sight) { sight.addYawBox(st.x, y, st.z, st.w, st.t, st.h, st.yaw); stat.sight++; }
   }
@@ -309,11 +310,11 @@ function buildKoseki(B, rp, { obstacles, floors, sight, rnd, stat, terrain }) {
     // 床
     {
       const t0 = RAMP, t1 = BR.len - RAMP, [x, z] = at((t0 + t1) / 2);
-      obox(B, 'stone', [x, y - TH / 2, z], D, U, N, t1 - t0, TH, BR.w, tone(y, y - 2, 0.96));
+      obox(B, 'flags', [x, y - TH / 2, z], D, U, N, t1 - t0, TH, BR.w, tone(y, y - 2, 0.96));
       floors.addFloor({ cx: x, cz: z, yaw: BR.yaw, hw: BR.w / 2, hd: (t1 - t0) / 2 + 0.05, y }); stat.floors++;
       for (const [ta, tb, ya, yb] of [[0, RAMP, g0, y], [BR.len - RAMP, BR.len, y, g1]]) {
         const [mx, mz] = at((ta + tb) / 2), A = v3.norm([D[0] * (tb - ta), yb - ya, D[2] * (tb - ta)]), Bu = v3.cross(N, A);
-        obox(B, 'stone', [mx, (ya + yb) / 2 - TH / 2, mz], A, Bu[1] < 0 ? v3.mul(Bu, -1) : Bu, N, Math.hypot(tb - ta, yb - ya) + 0.05, TH, BR.w, tone(y, y - 2, 0.94));
+        obox(B, 'flags', [mx, (ya + yb) / 2 - TH / 2, mz], A, Bu[1] < 0 ? v3.mul(Bu, -1) : Bu, N, Math.hypot(tb - ta, yb - ya) + 0.05, TH, BR.w, tone(y, y - 2, 0.94));
         floors.addRamp({ cx: mx, cz: mz, yaw: BR.yaw, hw: BR.w / 2, hd: (tb - ta) / 2, y0: ya, y1: yb }); stat.floors++;
       }
       if (sight) { sight.addBox([x, y - TH / 2, z], D, U, N, t1 - t0, TH, BR.w); stat.sight++; }
@@ -325,7 +326,7 @@ function buildKoseki(B, rp, { obstacles, floors, sight, rnd, stat, terrain }) {
       const a0 = -ph + (2 * ph * k) / NV, a1 = -ph + (2 * ph * (k + 1)) / NV, am = (a0 + a1) / 2;
       const tm = BR.mid + Math.sin(am) * (Rc + RING / 2), ym = cy + Math.cos(am) * (Rc + RING / 2);
       const [x, z] = at(tm), tg = v3.norm([D[0] * Math.cos(am), -Math.sin(am), D[2] * Math.cos(am)]), rd = v3.cross(N, tg);
-      obox(B, 'stone', [x, ym, z], tg, rd[1] < 0 ? v3.mul(rd, -1) : rd, N, (a1 - a0) * (Rc + RING) + 0.02, RING, BR.w - 0.04, tone(ym, yS, 0.9 + 0.08 * (k % 2)));
+      obox(B, 'ashlar', [x, ym, z], tg, rd[1] < 0 ? v3.mul(rd, -1) : rd, N, (a1 - a0) * (Rc + RING) + 0.02, RING, BR.w - 0.04, tone(ym, yS, 0.9 + 0.08 * (k % 2)));
     }
     // アーチの上の壁（両側の面）と、岸の台
     const extra = (t) => cy + Math.sqrt(Math.max(0, (Rc + RING) ** 2 - (t - BR.mid) ** 2));
@@ -335,13 +336,13 @@ function buildKoseki(B, rp, { obstacles, floors, sight, rnd, stat, terrain }) {
         const ta = t, tb = Math.min(tB, t + 0.5), [xa, za] = at(ta, l), [xb, zb] = at(tb, l);
         const ya = extra(ta), yb = extra(tb);
         if (y - TH - Math.min(ya, yb) < 0.02) continue;
-        B.quad('stone', [xa, ya, za], [xb, yb, zb], [xb, y - TH, zb], [xa, y - TH, za], nrm, tone(y - 1, yS, 0.84));
+        B.quad('ashlar', [xa, ya, za], [xb, yb, zb], [xb, y - TH, zb], [xa, y - TH, za], nrm, tone(y - 1, yS, 0.84));
       }
     }
     for (const [ta, tb] of [[RAMP * 0.6, tA + 0.3], [tB - 0.3, BR.len - RAMP * 0.6]]) {
       if (tb - ta < 0.3) continue;
       const [x, z] = at((ta + tb) / 2), gl = Math.min(H(...at(ta)), H(...at(tb)), yS) - 0.5;
-      obox(B, 'stone', [x, (gl + y - TH) / 2, z], D, U, N, tb - ta, y - TH - gl, BR.w + 0.3, tone(y - 1, gl, 0.82));
+      obox(B, 'ashlar', [x, (gl + y - TH) / 2, z], D, U, N, tb - ta, y - TH - gl, BR.w + 0.3, tone(y - 1, gl, 0.82));
       // 岸の台の下を人が通り抜けないように（床の上にいる人には当てない）
       for (let t = Math.max(ta, RAMP); t <= Math.min(tb, BR.len - RAMP); t += 0.6) for (let l = -BR.w / 2 + 0.3; l <= BR.w / 2 - 0.3 + 1e-6; l += 0.7) {
         const [px, pz] = at(t, l);
@@ -360,7 +361,7 @@ function buildKoseki(B, rp, { obstacles, floors, sight, rnd, stat, terrain }) {
         const ya = yb(ta), yc = yb(tb), [xa, za] = at(ta, l), [xc, zc] = at(tb, l);
         const A = v3.norm([xc - xa, yc - ya, zc - za]), Bu = v3.cross(N, A), up = Bu[1] < 0 ? v3.mul(Bu, -1) : Bu;
         const hgt = rnd() < 0.2 ? PH * 0.55 : PH;
-        obox(B, 'stone', [(xa + xc) / 2 + up[0] * (hgt / 2), (ya + yc) / 2 + up[1] * (hgt / 2), (za + zc) / 2 + up[2] * (hgt / 2)], A, up, N, Math.hypot(xc - xa, yc - ya, zc - za) - 0.03, hgt, PT, tone(y + 2, y - 2, 0.9 + 0.1 * rnd()));
+        obox(B, 'ashlar', [(xa + xc) / 2 + up[0] * (hgt / 2), (ya + yc) / 2 + up[1] * (hgt / 2), (za + zc) / 2 + up[2] * (hgt / 2)], A, up, N, Math.hypot(xc - xa, yc - ya, zc - za) - 0.03, hgt, PT, tone(y + 2, y - 2, 0.9 + 0.1 * rnd()));
         for (const u of [0.2, 0.5, 0.8]) {
           const t = ta + (tb - ta) * u, [px, pz] = at(t, l), py = yb(t);
           solid(px, pz, 0.21, { y0: py - 0.7, y1: py + 0.7, air: true });
@@ -370,7 +371,7 @@ function buildKoseki(B, rp, { obstacles, floors, sight, rnd, stat, terrain }) {
     // 川に落ちた欄干の石
     for (let k = 0; k < 2; k++) {
       const [x, z] = at(BR.mid + (k ? 1.2 : -0.6), BR.w / 2 + 1.0 + k * 0.8), a = rnd() * 6.28, ax = [Math.cos(a), 0.2, Math.sin(a)];
-      obox(B, 'stone', [x, BR.surface - 0.2, z], v3.norm(ax), [0, 1, 0], v3.norm(v3.cross(ax, [0, 1, 0])), 1.1, 0.7, 0.34, tone(BR.surface, BR.surface - 1, 0.7));
+      obox(B, 'ashlar', [x, BR.surface - 0.2, z], v3.norm(ax), [0, 1, 0], v3.norm(v3.cross(ax, [0, 1, 0])), 1.1, 0.7, 0.34, tone(BR.surface, BR.surface - 1, 0.7));
     }
   }
 }
