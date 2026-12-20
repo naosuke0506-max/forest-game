@@ -34,9 +34,9 @@ export function createTerrain(app, config, seed, textures = null, zones = null, 
    * 地点 (x, z) の地面の高さ（m）：**描かれる地面の網の高さ**（2026-11-14。前は計算の高さで、家の土台の土手・川岸・急な坂では、
    * 足が見えている地面から浮いたり埋まったりしていた。歩ける範囲の 7% で 10 cm より大きく、大きい所では 1 m をこえていた）。
    * 洞窟の口のまわり（world/cave-plan.js の patchAt）と垂冰窟（world/spire-plan.js の patchAt。2026-12-20）は、地面を細かく作り直すので
-   * （world/cave.js・world/spire.js）、計算の高さ
+   * （world/cave.js・world/spire.js）、計算の高さ。地下壕の入口の切り通し（world/bunker-plan.js。2026-12-20）も
    */
-  const patched = (x, z) => !!(land.cave?.patchAt(x, z) || land.spire?.patchAt(x, z));
+  const patched = (x, z) => !!(land.cave?.patchAt(x, z) || land.spire?.patchAt(x, z) || land.bunker?.patchAt(x, z));
   const heightAt = (x, z) => (patched(x, z) ? analyticAt(x, z) : meshAt(x, z));
   /** 地点 (x, z) の川の水：{ surface（水面の高さ）, depth（水の深さ）} か、水が無ければ null */
   const riverAt = (x, z) => {
@@ -140,9 +140,10 @@ export function createTerrain(app, config, seed, textures = null, zones = null, 
   const indices = [];
   // 洞窟の口の所は網を抜く（world/cave-plan.js の holeAt。四隅のどれかが入る升は描かない。そこは world/cave.js が細かい地面と岩の面を作る）
   //   垂冰窟の縦穴と裂け目も抜く（world/spire-plan.js の holeAt。world/spire.js が岩の壁と細かい地面を作る。2026-12-20）
+  //   地下壕の入口の切り通しと、縦穴の上（world/bunker-plan.js の holeAt。world/bunker.js が細かい地面と縦坑舎の床を作る。2026-12-20）
   const hole = (ix, iz) => {
     const x = -half + (ix / seg) * size, z = -half + (iz / seg) * size;
-    return !!(land.cave?.holeAt(x, z) || land.spire?.holeAt(x, z));
+    return !!(land.cave?.holeAt(x, z) || land.spire?.holeAt(x, z) || land.bunker?.holeAt(x, z));
   };
   for (let iz = 0; iz < seg; iz++) {
     for (let ix = 0; ix < seg; ix++) {

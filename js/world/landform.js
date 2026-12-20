@@ -16,6 +16,7 @@
 import { fbm } from '../core/random.js';
 import { createCavePlan } from './cave-plan.js';
 import { createSpirePlan } from './spire-plan.js';
+import { createBunkerPlan } from './bunker-plan.js';
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -311,7 +312,7 @@ export function createLandform(seed, { playRadius, size, seg = 256 }) {
 
   /** 地面の高さ（村を平らにする前）：形に、川の谷と川床を掘り、洞窟の口の前の切り通しと、垂冰窟の縦穴と裂け目を掘る */
   function heightAt(x, z) {
-    return spire.carve(x, z, cave.carve(x, z, riverHeight(x, z)));
+    return bunker.carve(x, z, spire.carve(x, z, cave.carve(x, z, riverHeight(x, z))));
   }
   /** 川の谷と川床、泉の池と小川を掘った高さ */
   function riverHeight(x, z) {
@@ -364,6 +365,8 @@ export function createLandform(seed, { playRadius, size, seg = 256 }) {
   // 垂冰窟（2026-12-20。world/spire-plan.js）：北の段の東に開いた縦穴と、盆地の崖のふもとからの裂け目。
   //   壁の上の高さ（掘る前の地面）は、川と洞窟の口を掘った後の高さ（洞窟の床を決めた後で作る）
   const spire = createSpirePlan(seed, (x, z) => cave.carve(x, z, riverHeight(x, z)), { size, seg });
+  // 地下壕（2026-12-20。world/bunker-plan.js）：盆地の崖のふもとの入口（切り通しを掘る）から、山の中の通路と部屋、縦穴の螺旋の階段で北東の台地（廢營）へ
+  const bunker = createBunkerPlan(seed, (x, z) => spire.carve(x, z, cave.carve(x, z, riverHeight(x, z))), { size, seg });
 
   /** 崖の度合い（0〜1）：中嶽・北の段・天祠の山の崖の面（傾きから。木を置かない・岩の色） */
   function cliff(x, z) {
@@ -429,7 +432,7 @@ export function createLandform(seed, { playRadius, size, seg = 256 }) {
   }
 
   return {
-    heightAt, natural, mountain, nearest, waterLevel, wet, rocky, cliff, cave, spire,
+    heightAt, natural, mountain, nearest, waterLevel, wet, rocky, cliff, cave, spire, bunker,
     /** 洞窟の口の前の切り通しを掘る前の高さ（岩山の上の高さ） */
     uncarved: (x, z) => riverHeight(x, z),
     river: { points: S, s: sAt, length, sLip, sPool, inGap, fords: [], levelAt, widthAt, depthAt, fall: falls[0], falls },
