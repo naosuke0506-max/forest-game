@@ -201,12 +201,20 @@ export function createSpire(app, land, { obstacles, terrain, sight = null, rockT
         wall.colors.push(cc[0] * k, cc[1] * k, cc[2] * k, 1);
       }
     }
+    // 輪の継ぎ目：最初の柱と同じ形・色で、画像の位置だけ続きにした柱を最後に足す
+    // （2026-12-20：前は最後の柱から最初の柱へ画像の位置が端から端へ飛び、0.7 m に画像が押し縮められて、横に流れた筋の帯に見えた）
+    for (let r = 0; r <= ROWS; r++) {
+      const q = (base + r) * 3, k4 = (base + r) * 4;
+      wall.positions.push(wall.positions[q], wall.positions[q + 1], wall.positions[q + 2]);
+      wall.uvs.push(total / 3, wall.uvs[(base + r) * 2 + 1]);
+      wall.colors.push(wall.colors[k4], wall.colors[k4 + 1], wall.colors[k4 + 2], 1);
+    }
     // 面の表が縦穴の中を向くように（輪の向きは拾い方しだいなので、最初の柱で確かめる。法線は形から計算する）
     const Pw = wall.positions, q0 = base * 3, q1 = (base + ROWS + 1) * 3;
     const ax = Pw[q1] - Pw[q0], az = Pw[q1 + 2] - Pw[q0 + 2];   // 輪に沿う向き。× 上 = (−az, 0, ax)
     const inward = -az * -columns[columns.length - n].nx + ax * -columns[columns.length - n].nz > 0;
     for (let c = 0; c < n; c++) {
-      const A = base + c * (ROWS + 1), Bc = base + ((c + 1) % n) * (ROWS + 1);
+      const A = base + c * (ROWS + 1), Bc = base + (c + 1) * (ROWS + 1);   // c + 1 = n は継ぎ目の柱
       for (let r = 0; r < ROWS; r++) {
         if (inward) wall.indices.push(A + r, Bc + r, A + r + 1, Bc + r, Bc + r + 1, A + r + 1);
         else wall.indices.push(A + r, A + r + 1, Bc + r, Bc + r, A + r + 1, Bc + r + 1);
@@ -251,7 +259,9 @@ export function createSpire(app, land, { obstacles, terrain, sight = null, rockT
       const ic = ice * Math.max(smooth(iceFrom - 0.2, iceFrom + 0.3, f), streak[i] * 0.55 * smooth(0.05, 0.4, f));
       const white = ice * smooth(0.82, 1, f) * (broken ? 0.4 : 1), sh = facet[i] * dark;
       const g = lerp(0.62, 1, f);   // 根元は陰る
-      return [lerp(lerp(ROCK[0] * g, ICE[0], ic), FROST[0], white) * sh, lerp(lerp(ROCK[1] * g, ICE[1], ic), FROST[1], white) * sh, lerp(lerp(ROCK[2] * g, ICE[2], ic), FROST[2], white) * sh, 1];
+      // 氷と霜の所は明るく（岩の画像は暗いので、頂点の色を 1 より大きくして打ち消す。2026-12-20：前は台地から見ると黒い岩の柱に見えた）
+      const bf = sh * lerp(1, 1.6, Math.max(ic, white));
+      return [lerp(lerp(ROCK[0] * g, ICE[0], ic), FROST[0], white) * bf, lerp(lerp(ROCK[1] * g, ICE[1], ic), FROST[1], white) * bf, lerp(lerp(ROCK[2] * g, ICE[2], ic), FROST[2], white) * bf, 1];
     };
     const C = 2 * Math.PI * r, U = (i) => (i / sides) * C / 2.6;   // 画像：1 枚 2.6 m（壁と同じくらいの粒）
     const put = (p, c, u, v) => { ndl.positions.push(p[0], p[1], p[2]); ndl.colors.push(...c); ndl.uvs.push(u, v); return ndl.positions.length / 3 - 1; };
