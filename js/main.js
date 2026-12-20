@@ -13,6 +13,7 @@ import { createCave } from './world/cave.js';
 import { createSpire } from './world/spire.js';
 import { createBunker } from './world/bunker.js';
 import { planBase } from './world/base-plan.js';
+import { planSummit } from './world/summit-plan.js';
 import { createBaseFx } from './world/base.js';
 import { createWater } from './world/water.js';
 import { createVillage } from './world/castle.js';
@@ -160,6 +161,9 @@ async function boot() {
     plan.ruins = planRuins(CONFIG.seed, land);
     // 廢營（北東の台地の軍の基地。world/base-plan.js）：木・小物・草が避けるので、エリア分けより先に決める（2026-12-20）
     plan.base = planBase(land);
+    // 天祠・天梯・鐵梯・嶺道（北の山の頂と尾根。world/summit-plan.js。2026-12-20）：段と橋の下の地面を削るので、地面を作る前に決めて渡す
+    plan.summit = planSummit(land);
+    if (plan.summit) land.setCarve(plan.summit.carve);
     zones = createZones(CONFIG.seed, CONFIG.world.playRadius, land, plan);
     terrain = createTerrain(app, CONFIG, CONFIG.seed, tex.ground, zones, land, plan);
     terrain.setCliffRock(tex.rock?.diffuse);   // 崖は岩を横から貼る（2026-12-19）
