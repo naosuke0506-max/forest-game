@@ -165,10 +165,10 @@ export function createWater(app, land, terrain = null) {
   const pos = [], nor = [], uv = [], col = [], idx = [];
   const ACROSS = [-1, -0.8, -0.55, 0, 0.55, 0.8, 1];   // 岸の近くを細かく（水際の透け方がなめらかになる）
   /**
-   * 岸の浅い所ほど透ける（底が見える）：水の深さ（m）→ 濃さ。水際（深さ 0）は薄いので、水面の端の線が目立たない
-   * （2026-12-20 の 2 回目：前は水際でも 0.5 の濃さで、地面の上に薄い板の端の線が見えた。0.12 まで薄くすると、浅瀬が乾いた地面に見えた）
+   * 水際のごく近くだけ透ける：水の深さ（m）→ 濃さ。深さ 0.9 m より深い所は前と同じ 0.92（利用者の「川の中を見えづらく」）
+   * （2026-12-20 の 2 回目：前は水際でも 0.92 で、水面の端の線が硬く見えた。深さ 1.3 m まで薄くすると、岸の浅瀬が乾いた地面に見えた）
    */
-  const shallowA = (depth) => 0.24 + 0.68 * smooth(0, 1.3, depth);
+  const shallowA = (depth) => 0.4 + 0.52 * smooth(0, 0.9, depth);
   /** 線に沿った帯の水面を足す（samples：並べる長さの所。skip で描かない所は切る。fade：頂点ごとの濃さの掛け算） */
   function strip(at, samples, halfAt, levelAt, skip = () => false, fade = null, alphaOf = shallowA) {
     let prev = -1;
@@ -208,7 +208,7 @@ export function createWater(app, land, terrain = null) {
   if (SP) {
     const at = along(SP.points, SP.s), samples = [];
     for (let s = SP.poolR - 0.8; s < SP.length; s += 2) samples.push(s);
-    const brookA = (depth) => 0.12 + 0.62 * smooth(0, 0.45, depth);
+    const brookA = (depth) => 0.3 + 0.5 * smooth(0, 0.45, depth);
     strip(at, samples, () => SP.width / 2 + 0.9, SP.levelAt, (s, p) => land.lake.d(p.x, p.z) < 0.98, (x, z) => smooth(1.02, 1.16, land.lake.d(x, z)), brookA);
     const SEG = 20, RR = SP.poolR + 0.9, c0 = pos.length / 3;
     pos.push(SP.pool[0], SP.surface, SP.pool[1]); nor.push(0, 1, 0); uv.push(SP.pool[0] / 3, SP.pool[1] / 3); col.push(1, 1, 1, shallowA(SP.poolDepth));
@@ -268,8 +268,8 @@ export function createWater(app, land, terrain = null) {
     const lp = [], ln = [], lu = [], lc = [], li = [], SEG = 96, RINGS = [0.3, 0.55, 0.74, 0.86, 0.93, 0.97, 1];
     const lakeCol = (x, z) => {
       const d = K.surface - groundAt(x, z), k = smooth(0.2, 3.5, d);
-      // 水際は薄い（0.12 まで薄くすると、深さ 0.2〜0.35 m の岸の浅瀬が乾いた地面に見えた）
-      lc.push(lerp(1, 0.52, k), lerp(1, 0.66, k), lerp(0.94, 0.74, k), 0.36 + 0.6 * smooth(0, 2.2, d));
+      // 透けるのは水際のごく近くだけ（湖のまわりは幅 5〜8 m の深さ 0〜0.35 m の浅瀬で、ここが透けると乾いた地面に見えた）
+      lc.push(lerp(1, 0.52, k), lerp(1, 0.66, k), lerp(0.94, 0.74, k), 0.55 + 0.41 * smooth(0, 0.6, d));
     };
     // 向きごとに、地面が水面より上に出る所（本当の水際）の少し外まで伸ばす。小川の中（湖の口から 12 m より上流）には入らない。
     // 2026-12-20 の 2 回目：前は湖の形の数（1.12）で止めていて、岸の浅瀬（水面より 0.2〜0.35 m 低い地面）の上に水面の端が浮いて見えた
