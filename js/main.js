@@ -14,6 +14,8 @@ import { createSpire } from './world/spire.js';
 import { createBunker } from './world/bunker.js';
 import { planBase } from './world/base-plan.js';
 import { planSummit } from './world/summit-plan.js';
+import { createSpiritFire } from './render/spirit-fire.js';
+import { createFogSea } from './render/fog-sea.js';
 import { createBaseFx } from './world/base.js';
 import { createWater } from './world/water.js';
 import { createVillage } from './world/castle.js';
@@ -140,7 +142,7 @@ async function boot() {
   ]);
 
   // 世界を組み立てる（置く順番が大事：木 → 岩 → 草。草は木や岩を避けて生える）。訓練場では、平らな場と壁だけ（world/arena.js）
-  let land, plan = null, zones = null, terrain, water, trees = null, props = null, village, cave, spire = null, bunker = null, baseFx = null, groundCover = null, obstacles, floors, sight, arenaWorld = null;
+  let land, plan = null, zones = null, terrain, water, trees = null, props = null, village, cave, spire = null, bunker = null, baseFx = null, spiritFire = null, fogSea = null, groundCover = null, obstacles, floors, sight, arenaWorld = null;
   const env = createEnvironment(app, CONFIG, sky);
   const wind = createWind(app, CONFIG);
   if (arena) {
@@ -177,7 +179,7 @@ async function boot() {
       : (createTrees(app, CONFIG, CONFIG.seed, terrain, obstacles, tex.bark), null);
     // 森の小物（岩・切り株・落ち枝・シダ・草）：Poly Haven の模型。読み込めなかったときは仮の岩と草
     if (propTypes) {
-      props = createProps(app, CONFIG, CONFIG.seed, terrain, obstacles, propTypes, zones, { fixed: [...land.cave.mouthRocks(), ...land.cave.skyRocks(), ...(land.spring?.rocks() || [])] });   // 洞窟の口と天坑のふちの岩（world/cave-plan.js）・湧泉の岩（world/landform.js）
+      props = createProps(app, CONFIG, CONFIG.seed, terrain, obstacles, propTypes, zones, { fixed: [...land.cave.mouthRocks(), ...land.cave.skyRocks(), ...(land.spring?.rocks() || []), ...(plan.summit?.rocks() || [])] });   // 洞窟の口と天坑のふちの岩（world/cave-plan.js）・湧泉の岩（world/landform.js）
     } else {
       createRocks(app, CONFIG, CONFIG.seed, terrain, obstacles, tex.rock);
       createGrass(app, CONFIG, CONFIG.seed, terrain, obstacles);
@@ -205,6 +207,8 @@ async function boot() {
     bunker = createBunker(app, land, { terrain, lamps: [...(village.bunker?.lamps || []), ...(village.base?.lamps || [])] });   // 廢營の灯りも一緒に描く
     // 廢營（2026-12-20。world/base.js）：金網と鉄条網（透ける板）と、見張り塔の探照灯の光の筋（夜だけ）。柱・塔・兵舎は村の入れ物
     baseFx = createBaseFx(app, village.base);
+    // 天祠の青白い火（祭壇・火の鉢・石燈）と、夜の鬼火（深い森・古蹟・天祠の台。render/spirit-fire.js。2026-12-20）
+    spiritFire = createSpiritFire(app, { lamps: village.summit?.lamps || [], terrain, zones, plan, seed: CONFIG.seed });
     // 地面を覆う草（自分の周りだけ。短い草・穂・白い花・大草原の背の高い草）
     groundCover = grassTex ? createGroundCover(app, CONFIG, CONFIG.seed, terrain, obstacles, grassTex, zones) : null;
   }
@@ -268,6 +272,7 @@ async function boot() {
   // 時間帯（朝・昼・夕暮れ・深夜）。霧の色が変わったら、空の無い所の背景色も合わせる
   env.onFogColor = (c) => { player.camera.camera.clearColor = c; };
   const timeOfDay = createTimeOfDay(app, env, CONFIG, player.camera);
+  if (!arenaWorld) fogSea = createFogSea(app, { terrain, timeOfDay });   // 霧の海と流れる霧（訓練場には無い）
   // 太陽（月）が直接見えるか：地面の起伏・建物と物（bot の目と同じ形。家・教会・岩・車・木の幹など）・木の葉で調べる（2026-11-22）
   const skyOcclusion = createSkyOcclusion({
     canopies: trees?.canopies || [], trunks: trees?.trunks || [], heightAt: terrain.heightAt, sight, reach: CONFIG.atmosphere.sightReach,
@@ -344,7 +349,9 @@ async function boot() {
     bunkerK += ((land.bunker?.dark(cp.x, cp.y, cp.z) ?? 0) - bunkerK) * Math.min(1, dt * 2);
     bunker?.update(dt, cp.x, cp.y, cp.z, lampK);
     baseFx?.update(dt, lampK, cp);
+    spiritFire?.update(dt, lampK, player.camera);
     const shutK = Math.max(caveK, bunkerK);
+    fogSea?.update(dt, player.camera, shutK);   // 霧の海（高い所から見下ろす時）と、夜の足もとを流れる霧（render/fog-sea.js）
     timeOfDay.setLocal({ fog: (1 + 1.3 * deepK) * (1 - 0.85 * shutK) * (1 - 0.4 * spireK) * (stage === 'intro' ? intro.fog : 1), light: (1 - 0.35 * deepK) * (1 - Math.max(0.5 * darkK, 0.6 * bunkerK)), sun: 1 - Math.max(0.7 * darkK, 0.92 * bunkerK), fx: 1 - shutK });
     trees?.setDrawDistance?.(CONFIG.world.drawDistance * (1 - 0.45 * deepK));
     timeOfDay.update(dt);
@@ -371,7 +378,7 @@ async function boot() {
   }
 
   // 確認用（自動テストから状態を読むため）
-  window.__forest = { app, player, obstacles, terrain, trees, props, wind, timeOfDay, zones, groundCover, village, skyLights, skyOcclusion, air, floors, sight, land, water, plan, cave, spire, bunker, baseFx, intro, coffins, arena: arenaWorld,
+  window.__forest = { app, player, obstacles, terrain, trees, props, wind, timeOfDay, zones, groundCover, village, skyLights, skyOcclusion, air, floors, sight, land, water, plan, cave, spire, bunker, baseFx, spiritFire, fogSea, intro, coffins, arena: arenaWorld,
     get stage() { return stage; } };
 
   // 設定のうち森に関わる分（視点）。変わるたびに反映する

@@ -14,6 +14,7 @@ const PALE = [0.95, 0.95, 0.97];     // 神殿の石（白っぽい）
 const MOSS = [0.6, 0.66, 0.54];      // 足もとの苔
 const RUST = [0.46, 0.3, 0.22];      // 錆
 const OLIVE = [0.34, 0.37, 0.27];    // 軍の塗装
+const DECK = [0.2, 0.19, 0.17];      // 鉄の床板（錆びて暗い。明るいと空を映して白く光った）
 const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const mul = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
@@ -221,7 +222,7 @@ export function buildSummit(B, { summit: SP, terrain, obstacles, floors, sight =
       for (let k = 0; k < steps; k++) {
         const t0 = k / steps, t1 = (k + 1) / steps, v0 = va + (vb - va) * t0, v1 = va + (vb - va) * t1, y = ya + fh * (k + 1) / steps;
         const c = Q((uIn + uOut) / 2, (v0 + v1) / 2, y - 0.025);
-        obox(B, 'steel', c, r, f, [0, 1, 0], Math.abs(v1 - v0) + 0.02, uOut - uIn, 0.05, mul([0.42, 0.42, 0.4], 0.9 + 0.2 * rnd()));
+        obox(B, 'steel', c, r, f, [0, 1, 0], Math.abs(v1 - v0) + 0.02, uOut - uIn, 0.05, mul(DECK, 0.9 + 0.2 * rnd()));
       }
       // 桁（両側）と手すり（外側）
       for (const u of [uIn, uOut]) beam(Q(u, va, ya - 0.12), Q(u, vb, yb - 0.12), 0.1, paint(0.8));
@@ -234,7 +235,7 @@ export function buildSummit(B, { summit: SP, terrain, obstacles, floors, sight =
       // 踊り場（上る先の端）
       const vL = sg * (runV + LD / 2), yL = yb;
       const [lx, , lz] = Q(0, vL, 0);
-      obox(B, 'steel', Q(0, vL, yL - 0.03), f, r, [0, 1, 0], W - 0.1, LD, 0.06, [0.4, 0.4, 0.38]);
+      obox(B, 'steel', Q(0, vL, yL - 0.03), f, r, [0, 1, 0], W - 0.1, LD, 0.06, DECK);
       floors.addFloor({ cx: lx, cz: lz, yaw: T.yaw, hw: LD / 2 + 0.02, hd: W / 2 - 0.05, y: yL });
       stat.floors++;
       // 手すりと、上り下りの間の仕切り（人が落ちない・隣の段へ飛び移らない）
@@ -261,7 +262,7 @@ export function buildSummit(B, { summit: SP, terrain, obstacles, floors, sight =
     {
       const uA = 0.05, uB = W / 2;
       const [cx, , cz] = Q((uA + uB) / 2, 0, 0);
-      obox(B, 'steel', Q((uA + uB) / 2, 0, yTop - 0.03), f, r, [0, 1, 0], uB - uA, 2 * runV + 0.05, 0.06, [0.4, 0.4, 0.38]);
+      obox(B, 'steel', Q((uA + uB) / 2, 0, yTop - 0.03), f, r, [0, 1, 0], uB - uA, 2 * runV + 0.05, 0.06, DECK);
       floors.addFloor({ cx, cz, yaw: T.yaw, hw: runV + 0.03, hd: (uB - uA) / 2, y: yTop });
       stat.floors++;
       for (let v = -runV; v <= runV + 0.01; v += 0.5) if (Math.abs(v) > bw0 / 2 + 0.15) railAt(W / 2, v, yTop);
@@ -273,7 +274,7 @@ export function buildSummit(B, { summit: SP, terrain, obstacles, floors, sight =
     // ---- 橋（塔の上から尾根へ）：床・桁・手すり ----
     const bw = T.bridgeW, L = T.rEnd - T.r - W / 2, u0 = W / 2;
     const deckC = Q(u0 + L / 2, 0, yTop - 0.04);
-    obox(B, 'steel', deckC, f, r, [0, 1, 0], L, bw, 0.08, [0.38, 0.38, 0.36]);
+    obox(B, 'steel', deckC, f, r, [0, 1, 0], L, bw, 0.08, DECK);
     for (const sv of [-1, 1]) {
       beam(Q(u0, sv * bw / 2, yTop - 0.35), Q(u0 + L, sv * bw / 2, yTop - 0.35), 0.24, paint(0.8));
       beam(Q(u0, sv * bw / 2, yTop + 1.05), Q(u0 + L, sv * bw / 2, yTop + 1.05), 0.06, paint(1));
@@ -480,10 +481,12 @@ export function buildSummit(B, { summit: SP, terrain, obstacles, floors, sight =
       const c = Q(sx * (TP.w / 2 - 1.2), 0, TP.d / 2 + 1.6), gy = H(c[0], c[2]) - 0.1;
       box(B, 'ashlar', c[0], gy, c[2], 0.9, 0.9, 0.35, yaw, { shade: tone(0.85) });
       prism(B, 'ashlar', [c[0], gy + 1.05, c[2]], [0, 1, 0], 1.4, 0.18, 8, tone(0.9));
-      box(B, 'ashlar', c[0], gy + 1.75, c[2], 0.75, 0.75, 0.55, yaw, { shade: tone(0.8) });
+      // 火袋（四隅の細い柱だけ。中の青白い火が見える）と、その床
+      box(B, 'ashlar', c[0], gy + 1.72, c[2], 0.8, 0.8, 0.1, yaw, { shade: tone(0.82) });
+      for (const [px, pz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const ox = r[0] * px * 0.31 + f[0] * pz * 0.31, oz = r[2] * px * 0.31 + f[2] * pz * 0.31; box(B, 'ashlar', c[0] + ox, gy + 1.82, c[2] + oz, 0.13, 0.13, 0.48, yaw, { shade: tone(0.8) }); }
       box(B, 'ashlar', c[0], gy + 2.3, c[2], 1.05, 1.05, 0.18, yaw + 45, { shade: tone(0.86) });
       circle(c[0], c[2], 0.5, { y0: gy - 1, y1: gy + 2.4 });
-      lamps.push({ kind: 'lantern', p: [c[0], gy + 2.02, c[2]], size: 0.35 });
+      lamps.push({ kind: 'lantern', p: [c[0], gy + 1.9, c[2]], size: 0.35 });
     }
     footprints.push({ type: 'temple', x: TP.x, z: TP.z, w: TP.w, d: TP.d, yaw });
     // 基壇の上の高さ（神殿の中の床・火の高さ）

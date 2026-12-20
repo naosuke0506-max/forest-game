@@ -87,6 +87,14 @@ export function createIntro({ camera, land, plan, terrain, zones = null }) {
       shots.push({ name: BP.name || '廢營', note: '台地の上の、人が消えた軍の基地。崖のふもとの扉から地下壕に入り、縦穴の螺旋の階段で上れる', fog: 0.5,
         a: new pc.Vec3(ax, 56, az), b: new pc.Vec3(bx, 59, bz), la: new pc.Vec3(lx, 50, lz), lb: new pc.Vec3(mx, 52, mz) });
     }
+    // 4d. 天祠：北の山の頂の神殿を、盆地の側の空から上りながら見る（2026-12-20。world/summit-plan.js）。両脇の天梯が空に架かる
+    const SU = plan?.summit;
+    if (SU) {
+      const T = SU.temple;
+      shots.push({ name: SU.name || '天祠', note: '北の山の頂の古い神殿。消えない青白い火が灯る。古蹟の石段か廢營の鉄の塔で尾根へ上り、尾根の道から石段で行ける', fog: 0.4,
+        a: new pc.Vec3(T.x + 34, 86, T.z + 66), b: new pc.Vec3(T.x + 20, 100, T.z + 44),
+        la: new pc.Vec3(T.x, T.y + 3, T.z), lb: new pc.Vec3(T.x, T.y + 5, T.z - 2) });
+    }
     // 5. 天渠：北の段と中嶽の棚をつなぐ古い水道橋を、下の森の上から見上げる
     const hp = plan?.heights;
     if (hp) {

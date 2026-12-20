@@ -12,7 +12,7 @@ import { setHeightFog, fogVisibility } from './height-fog.js';
  * sunWhite：太陽の色を白に寄せる割合（朝焼け・夕焼けの写真の太陽は赤すぎるため）、sunColor：太陽の色を直接決める（昼）
  * glare・glareColor：太陽（夜は月）を見たときのまぶしさの強さと色（render/sun-glare.js）
  * minElevation：太陽の高さの下限（度）。地平線すれすれだと地面がほぼ照らされないため
- * fogDensity：霧の濃さ、fogMax：霧の色の明るさの上限（朝焼け・夕焼けの地平線は明るすぎて、霧が白く飛ぶため）
+ * fogDensity：霧の濃さ、fogMax：霧の色の明るさの上限（朝焼け・夕焼けの地平線は明るすぎて、霧が白く飛ぶため）、fogTint：霧の色合い（赤・緑・青の倍率）
  * fogH：高さで変わる霧（world/height-fog.js。2026-12-20）。base：霧の底（m。これより下は前と同じ濃さ）、H：濃さが e 分の 1（約 37%）になる高さ（m）、
  *   haze：どんなに高くても残る靄の割合。朝は谷に低く溜まる朝霧（H が小さい）、昼は高くまで薄く、夜は低い所に濃く（山と塔が霧の上に浮かぶ）
  * exposure：画面全体の明るさ
@@ -30,11 +30,11 @@ export const TIMES = {
              glare: 1.0,  glareColor: [1.0, 0.98, 0.92],
              fx: { sun: 1, moon: 0, shafts: 0.6, dust: 0.7, leaves: 1, fireflies: 0, birds: 0, insects: 0, crows: 0.8 } },
   dusk:    { name: '黃昏',   sky: 'kloppenheim_06',   level: 0.09, sun: 0.8,  sunWhite: 0.1,  minElevation: 7,  fogDensity: 0.015, fogMax: 0.22, exposure: 1.1,
-             fogH: { base: 3, H: 13, haze: 0.1 },
+             fogH: { base: 3, H: 13, haze: 0.1 }, fogTint: [1.12, 0.93, 0.86],   // 夕暮れの霧は少し赤い靄に（2026-12-20。マップ⑤）
              glare: 0.8,  glareColor: [1.0, 0.58, 0.28],
              fx: { sun: 1, moon: 0, shafts: 1, dust: 0.9, leaves: 0.8, fireflies: 0.35, birds: 0, insects: 0, crows: 1 } },
   night:   { name: '丑三',   sky: 'kloppenheim_02',   level: 0.06, sun: 0.22, sunWhite: 0,    minElevation: 25, fogDensity: 0.02,  fogMax: 1,    exposure: 1.5,
-             fogH: { base: 3, H: 9, haze: 0.12 },
+             fogH: { base: 3, H: 9, haze: 0.12 }, fogTint: [0.8, 1.0, 1.06],   // 夜の霧は青緑に寄せる（ダークファンタジーの夜。2026-12-20。マップ⑤）
              glare: 0,    glareColor: [0.7, 0.8, 1.0],   // 月はまぶしくしない
              fx: { sun: 0, moon: 1, shafts: 0, dust: 0, leaves: 0.3, fireflies: 1, birds: 0, insects: 1, crows: 0.6 } },
 };
@@ -75,7 +75,7 @@ export function createTimeOfDay(app, base, config, camera = null) {
       const len = Math.hypot(dir.x, dir.z) || 1;
       dir.set((dir.x / len) * h, minE, (dir.z / len) * h);
     }
-    let fogLin = sky ? sky.meta.horizonLinear.map((c) => c * n * atm.fogTint) : null;
+    let fogLin = sky ? sky.meta.horizonLinear.map((c, i) => c * n * atm.fogTint * (t.fogTint?.[i] ?? 1)) : null;   // fogTint：時刻ごとの霧の色合い（2026-12-20）
     if (fogLin) {
       const m = Math.max(...fogLin);
       if (m > t.fogMax) fogLin = fogLin.map((c) => (c * t.fogMax) / m);   // 色合いはそのまま、明るさだけ抑える

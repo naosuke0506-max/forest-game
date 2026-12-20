@@ -265,6 +265,28 @@ export function planSummit(land) {
     for (const q of paths) p = Math.max(p, 1 - smooth(S.path.w / 2 - 0.3, S.path.w / 2 + 0.9, segDist(q.pts, x, z)));
     return p;
   };
+  /**
+   * 天祠の山の岩（world/props.js が置く。形は cave-plan.js の mouthRocks と同じ）：急な斜面に半分埋めた大岩と、台の縁の岩。
+   * 山が草の丸い山に見えないように。前（滝の落ちる南）と石段のまわりは空ける
+   */
+  function rocks() {
+    const out = [];
+    let sd = 7121;
+    const r = () => { sd = (sd * 16807) % 2147483647; return (sd - 1) / 2147483646; };
+    const front = Math.atan2(-16 - T.x, -183 - T.z);   // 天瀑の落ち口の向き（landform.js の RIVER_TOP の始め）
+    const put = (id, x, z, scale, o = {}) => out.push({ id, x, z, scale, yaw: r() * 360, pitch: o.pitch ?? (r() - 0.5) * 50, roll: (r() - 0.5) * 40, sink: o.sink ?? 0.35, r: o.r ?? 0, vi: Math.floor(r() * 8) });
+    for (let k = 0, tries = 0; k < 30 && tries < 400; tries++) {
+      const th = r() * Math.PI * 2, dth = Math.abs(mod(th - front + Math.PI, Math.PI * 2) - Math.PI);
+      if (dth < 0.55) continue;
+      const big = k < 20, d = big ? T.r + 3 + r() * 20 : T.r - 0.5 + r() * 1.5;
+      const x = T.x + Math.sin(th) * d, z = T.z + Math.cos(th) * d;
+      if (stairAt(x, z, big ? 4.5 : 3) || inTemple(x, z, 2)) continue;
+      if (big && H(x, z) < 62) continue;
+      put(big ? 'rock_large' : 'rock_medium', x, z, big ? 2.4 + r() * 2.2 : 1.2 + r() * 0.8, big ? { pitch: (r() - 0.5) * 70 } : { r: 0.9, sink: 0.4 });
+      k++;
+    }
+    return out;
+  }
   // 撮る試験・紹介の映像で使う所
   const marks = {
     temple: [T.x, T.z + 8, T.y],
@@ -272,5 +294,5 @@ export function planSummit(land) {
     ascentFoot: ascent.at(ascent.L + 5), ascentTop: ascent.at(-3),
     towerFoot: [tower.x - Math.sin(tower.yaw * DEG) * 4, tower.z - Math.cos(tower.yaw * DEG) * 4], towerTop: tower.bridge.to,
   };
-  return { ...S, T, stairs, tops, ascent, tower, paths, markers, temple, stairAt, inTower, inTemple, clear, paved, pathAt, carve, marks };
+  return { ...S, T, stairs, tops, ascent, tower, paths, markers, temple, stairAt, inTower, inTemple, clear, paved, pathAt, carve, rocks, marks };
 }
