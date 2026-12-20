@@ -41,7 +41,7 @@ iPad の Safari で動く、4 人で戦う対戦ゲームの試作品です（�
 - 外部ライブラリ：PlayCanvas のみ
 - 質感画像：Poly Haven（CC0）の地面・樹皮・岩（`assets/textures/CREDITS.md`）
 - 空：Poly Haven（CC0）の HDR 写真 4 枚（朝・昼・夕暮れ・深夜）から作った背景と照明（`assets/sky/CREDITS.md`）
-- 木と茂み：Blender（Sapling Tree Gen）で作った 7 種類の模型。地面の草も Blender で描いた画像。葉は ambientCG（CC0）の写真、樹皮は Poly Haven（CC0）の写真（`assets/trees_blender/CREDITS.md`）。前の Tripo AI の木は `assets/trees/` に残してある（今は使っていない）
+- 木と茂み：Blender（Sapling Tree Gen）で作った 7 種類の模型（125 m より遠くの木は、その模型を Blender で真横から撮った板の絵 `impostors.webp`）。地面の草も Blender で描いた画像。葉は ambientCG（CC0）の写真、樹皮は Poly Haven（CC0）の写真（`assets/trees_blender/CREDITS.md`）。前の Tripo AI の木は `assets/trees/` に残してある（今は使っていない）
 - 草・シダ・落ち枝・岩・切り株：Poly Haven（CC0）の 3D 模型（`assets/props/CREDITS.md`）
 - キャラ：Tripo AI で作った 6 種類の模型と、魔境争覇から移した動き（`assets/characters/CREDITS.md`）
 - 武器・盾：Tripo AI で作った模型（`assets/weapons/CREDITS.md`）
@@ -409,8 +409,8 @@ assets/textures/         実写の質感画像（読み込むのは軽くした 
 tools/optimize_textures.py 質感画像を WebP に軽くする道具（開発用）
 assets/sky/               空の背景と照明（出典は CREDITS.md）
 tools/make_sky.py        空の HDR 写真から、背景・照明・太陽の向きを作る道具（開発用）
-assets/trees_blender/    木の模型（Blender で作成。近く用・遠く用の形、樹皮と葉の房の画像。出典は CREDITS.md）
-tools/trees_blender/     木を Blender で作る道具（葉の房の画像・樹皮の画像・木の形。README.md に手順）
+assets/trees_blender/    木の模型（Blender で作成。近く用・遠く用の形、樹皮と葉の房の画像、遠くの木の板の絵 impostors.webp。出典は CREDITS.md）
+tools/trees_blender/     木を Blender で作る道具（葉の房の画像・樹皮の画像・木の形・遠くの木の板の絵＝make_impostors.py と pack_impostors.py。README.md に手順）
 assets/trees/            前の木の模型（Tripo AI。今は使っていない）
 source_models/trees/     木の元の模型（Tripo AI の GLB。ゲームは読み込まない）
 tools/process_trees.mjs  木の模型をゲーム用に軽くする道具（開発用。cd tools && npm ci）
@@ -564,8 +564,9 @@ js/
   world/ground-blend.js  地面の質感を 3 枚混ぜる（土・草地・落ち葉と苔。エリアで割合が変わる）
   world/environment.js   太陽光・影・霧
   world/sky.js           空の背景、空全体から回り込む光、写真の太陽に合わせた太陽光の向き
-  world/trees.js         木の模型を並べる。距離で近く用・遠く用を切り替える（LOD）
+  world/trees.js         木の模型を並べる。距離で近く用・遠く用を切り替える（LOD）。描く遠さより先で霧を通して見える木は、カメラを向く板で描く
   world/time-of-day.js   時間帯（朝・昼・夕暮れ・深夜）：空の写真・太陽・霧を、フェーズに合わせてなめらかに変える
+  world/height-fog.js    高さで濃さが変わる霧（低い所ほど濃い。エンジンの霧の色を混ぜる所を差し替える。山・塔が霧の上に見える）
   world/wind.js          風：木と草を頂点シェーダーで揺らす（しなり・突風・葉のそよぎ）
   world/props.js         森の小物を置く。距離で近く用・遠く用・描かないを切り替える
   world/vegetation.js    模型が読み込めなかったときの仮の木と草

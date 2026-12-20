@@ -21,3 +21,9 @@
    ```
    `<作業>/out` の `*_lod0.glb`・`*_lod1.glb` を `assets/trees_blender/` へ。各 `<種類>.json` を `trees.json` にまとめ、
    `bark` と `leafAtlas`（species.json の値）を足す
+5. 遠くの木の板の絵（2026-12-20）：近く用の木を真横から撮り、1 枚にまとめる（木を作り直したら、これも撮り直す）
+   ```
+   blender -b --python tools/trees_blender/make_impostors.py -- . <作業>/imp
+   python3 tools/trees_blender/pack_impostors.py <作業>/imp assets/trees_blender
+   ```
+   `assets/trees_blender/impostors.webp`・`impostors.json` ができる（葉の色は `make_impostors.py` の `LEAF_TINT` を `js/world/trees.js` と同じにしておく）
