@@ -470,8 +470,9 @@ export function buildSummit(B, { summit: SP, terrain, obstacles, floors, sight =
       const c = Q(0, 0, TP.d / 2 + 2.6), gy = H(c[0], c[2]) - 0.05;
       // 鉢の台（四角）と、鉢（多角柱を 2 段。上ほど広い）
       box(B, 'ashlar', c[0], gy, c[2], 1.2, 1.2, 0.95, yaw, { shade: tone(0.85) });
-      prism(B, 'steel', [c[0], gy + 1.1, c[2]], [0, 1, 0], 0.3, 0.62, 10, [0.2, 0.22, 0.24]);
-      prism(B, 'steel', [c[0], gy + 1.38, c[2]], [0, 1, 0], 0.26, 0.85, 10, [0.22, 0.25, 0.27]);
+      prism(B, 'ashlar', [c[0], gy + 1.1, c[2]], [0, 1, 0], 0.3, 0.6, 14, mul(STONE, 0.5));
+      prism(B, 'ashlar', [c[0], gy + 1.36, c[2]], [0, 1, 0], 0.24, 0.82, 14, mul(STONE, 0.42));
+      prism(B, 'ashlar', [c[0], gy + 1.5, c[2]], [0, 1, 0], 0.05, 0.86, 14, mul(STONE, 0.55));
       circle(c[0], c[2], 0.9, { y0: gy - 1, y1: gy + 1.5 });
       lamps.push({ kind: 'brazier', p: [c[0], gy + 1.5, c[2]], size: 1.4 });
       if (sight) { sight.addCyl(c[0], c[2], 0.6, gy, gy + 1.5); stat.sight++; }

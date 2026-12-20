@@ -47,7 +47,7 @@ export function createSpiritFire(app, { lamps = [], terrain, zones = null, plan 
   for (const f of fires) {
     const [x, y, z] = f.p, S = f.size;
     if (f.kind === 'brazier') {
-      tongue(x, y - 0.05, z, 0.9 * S, 1.25 * S, 1.0);
+      tongue(x, y - 0.05, z, 0.8 * S, 1.15 * S, 0.8);
       for (let k = 0; k < 4; k++) { const a = k * 1.57 + 0.4; tongue(x + Math.cos(a) * 0.28 * S, y - 0.08, z + Math.sin(a) * 0.28 * S, 0.5 * S, (0.75 + 0.25 * rnd()) * S, 0.8); }
     } else if (f.kind === 'altar') {
       tongue(x, y - 0.02, z, 0.8 * S, 1.1 * S, 0.9);
@@ -118,7 +118,7 @@ export function createSpiritFire(app, { lamps = [], terrain, zones = null, plan 
     update(dt, night, camera) {
       time += dt;
       const cp = camera.getPosition();
-      const k = 0.45 + 0.55 * night;
+      const k = 0.16 + 0.64 * night;   // 昼は淡く（明るい石の前で白く飛ばない）、夜は明るく
       mat.setParameter('uTime', time); mat.setParameter('uGlobal', k);
       R.copy(camera.right); U.copy(camera.up);
       let i = 0;
@@ -127,8 +127,8 @@ export function createSpiritFire(app, { lamps = [], terrain, zones = null, plan 
         const [x, y, z] = f.p, d = Math.hypot(x - cp.x, y - cp.y, z - cp.z);
         const fl = 0.85 + 0.15 * Math.sin(time * 9 + f.p[0]) * Math.sin(time * 5.3 + f.p[2]);
         const far = Math.max(0, 1 - d / 420), big = f.kind === 'brazier' ? 1 : f.kind === 'altar' ? 0.7 : 0.35;
-        const a = (0.18 + 0.82 * night) * far * fl;
-        billboard(q, i++, x, y + 0.35 * f.size, z, 1.6 * f.size, 1.6 * f.size, R, U, 0.35 * a, 0.6 * a, 1.0 * a);
+        const a = (0.03 + 0.62 * night) * far * fl;
+        billboard(q, i++, x, y + 0.35 * f.size, z, 1.6 * f.size, 1.6 * f.size, R, U, 0.3 * a, 0.55 * a, 1.0 * a);
         // 遠くからの目印（夜だけ。離れるほど大きく＝画面の上で小さくなりすぎない）
         const s2 = big * (2 + d * 0.012), a2 = night * far * big * 0.55 * fl;
         billboard(q, i++, x, y + 0.4 * f.size, z, s2, s2, R, U, 0.25 * a2, 0.45 * a2, 0.9 * a2);
@@ -139,7 +139,7 @@ export function createSpiritFire(app, { lamps = [], terrain, zones = null, plan 
         if (s.t > s.life || !brazier) { s.t = 0; s.ox = (rnd() - 0.5) * 0.6; s.oz = (rnd() - 0.5) * 0.6; s.vx = (rnd() - 0.5) * 0.5; s.vz = (rnd() - 0.5) * 0.5; }
         if (!brazier) { billboard(q, i++, 0, -1e4, 0, 0, 0, R, U, 0, 0, 0); continue; }
         const u = s.t / s.life, [x, y, z] = brazier.p;
-        const a = (1 - u) * (0.4 + 0.6 * night) * Math.min(1, s.t * 6);
+        const a = (1 - u) * (0.25 + 0.75 * night) * Math.min(1, s.t * 6);
         billboard(q, i++, x + s.ox + s.vx * s.t + Math.sin(time * 3 + s.life * 9) * 0.1, y + 0.2 + s.t * 1.6, z + s.oz + s.vz * s.t, 0.05, 0.05, R, U, 0.5 * a, 0.8 * a, 1.0 * a);
       }
       // 鬼火（夜だけ。近すぎる所と 110 m より遠い所は消す）

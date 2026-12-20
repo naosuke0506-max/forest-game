@@ -282,7 +282,7 @@ export function planSummit(land) {
       const x = T.x + Math.sin(th) * d, z = T.z + Math.cos(th) * d;
       if (stairAt(x, z, big ? 4.5 : 3) || inTemple(x, z, 2)) continue;
       if (big && H(x, z) < 62) continue;
-      put(big ? 'rock_large' : 'rock_medium', x, z, big ? 2.4 + r() * 2.2 : 1.2 + r() * 0.8, big ? { pitch: (r() - 0.5) * 70 } : { r: 0.9, sink: 0.4 });
+      put(big ? 'rock_large' : 'rock_medium', x, z, big ? 3.6 + r() * 3.2 : 1.3 + r() * 0.9, big ? { pitch: (r() - 0.5) * 70, sink: 0.3 } : { r: 0.9, sink: 0.4 });
       k++;
     }
     return out;
