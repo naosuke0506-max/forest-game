@@ -12,6 +12,8 @@ import { planRuins } from './world/ruins-plan.js';
 import { createCave } from './world/cave.js';
 import { createSpire } from './world/spire.js';
 import { createBunker } from './world/bunker.js';
+import { planBase } from './world/base-plan.js';
+import { createBaseFx } from './world/base.js';
 import { createWater } from './world/water.js';
 import { createVillage } from './world/castle.js';
 import { createFloors } from './world/floors.js';
@@ -137,7 +139,7 @@ async function boot() {
   ]);
 
   // 世界を組み立てる（置く順番が大事：木 → 岩 → 草。草は木や岩を避けて生える）。訓練場では、平らな場と壁だけ（world/arena.js）
-  let land, plan = null, zones = null, terrain, water, trees = null, props = null, village, cave, spire = null, bunker = null, groundCover = null, obstacles, floors, sight, arenaWorld = null;
+  let land, plan = null, zones = null, terrain, water, trees = null, props = null, village, cave, spire = null, bunker = null, baseFx = null, groundCover = null, obstacles, floors, sight, arenaWorld = null;
   const env = createEnvironment(app, CONFIG, sky);
   const wind = createWind(app, CONFIG);
   if (arena) {
@@ -156,6 +158,8 @@ async function boot() {
     plan.heights = planHeights(CONFIG.seed, land, plan);
     // 古蹟（北の段の参道・石柱・古祠・石橋。world/ruins-plan.js）：木・小物・草が避けるので、エリア分けより先に決める（2026-12-20）
     plan.ruins = planRuins(CONFIG.seed, land);
+    // 廢營（北東の台地の軍の基地。world/base-plan.js）：木・小物・草が避けるので、エリア分けより先に決める（2026-12-20）
+    plan.base = planBase(land);
     zones = createZones(CONFIG.seed, CONFIG.world.playRadius, land, plan);
     terrain = createTerrain(app, CONFIG, CONFIG.seed, tex.ground, zones, land, plan);
     terrain.setCliffRock(tex.rock?.diffuse);   // 崖は岩を横から貼る（2026-12-19）
@@ -194,7 +198,9 @@ async function boot() {
     spire = createSpire(app, land, { obstacles, terrain, sight, rockTex: tex.rock, waterMat: water.lakeMaterial, seed: CONFIG.seed });
     // 地下壕（2026-12-20。world/bunker.js）：入口の切り通しの細かい地面と、点いたままの灯り（光の板・カメラに近い 4 つだけ本物の光）。
     //   コンクリートの形は村の入れ物（createVillage が作る）
-    bunker = createBunker(app, land, { terrain, lamps: village.bunker?.lamps || [] });
+    bunker = createBunker(app, land, { terrain, lamps: [...(village.bunker?.lamps || []), ...(village.base?.lamps || [])] });   // 廢營の灯りも一緒に描く
+    // 廢營（2026-12-20。world/base.js）：金網と鉄条網（透ける板）と、見張り塔の探照灯の光の筋（夜だけ）。柱・塔・兵舎は村の入れ物
+    baseFx = createBaseFx(app, village.base);
     // 地面を覆う草（自分の周りだけ。短い草・穂・白い花・大草原の背の高い草）
     groundCover = grassTex ? createGroundCover(app, CONFIG, CONFIG.seed, terrain, obstacles, grassTex, zones) : null;
   }
@@ -332,7 +338,8 @@ async function boot() {
     const darkK = Math.max(caveK, spireK);
     // 地下壕の中（world/bunker-plan.js の dark）：岩とコンクリートの下なので、空と太陽の光はほとんど届かない（中は点いたままの灯りで照らす）。霧も薄く
     bunkerK += ((land.bunker?.dark(cp.x, cp.y, cp.z) ?? 0) - bunkerK) * Math.min(1, dt * 2);
-    bunker?.update(dt, cp.x, cp.y, cp.z);
+    bunker?.update(dt, cp.x, cp.y, cp.z, lampK);
+    baseFx?.update(dt, lampK);
     const shutK = Math.max(caveK, bunkerK);
     timeOfDay.setLocal({ fog: (1 + 1.3 * deepK) * (1 - 0.85 * shutK) * (1 - 0.4 * spireK) * (stage === 'intro' ? intro.fog : 1), light: (1 - 0.35 * deepK) * (1 - Math.max(0.5 * darkK, 0.6 * bunkerK)), sun: 1 - Math.max(0.7 * darkK, 0.92 * bunkerK), fx: 1 - shutK });
     trees?.setDrawDistance?.(CONFIG.world.drawDistance * (1 - 0.45 * deepK));
@@ -360,7 +367,7 @@ async function boot() {
   }
 
   // 確認用（自動テストから状態を読むため）
-  window.__forest = { app, player, obstacles, terrain, trees, props, wind, timeOfDay, zones, groundCover, village, skyLights, skyOcclusion, air, floors, sight, land, water, plan, cave, spire, bunker, intro, coffins, arena: arenaWorld,
+  window.__forest = { app, player, obstacles, terrain, trees, props, wind, timeOfDay, zones, groundCover, village, skyLights, skyOcclusion, air, floors, sight, land, water, plan, cave, spire, bunker, baseFx, intro, coffins, arena: arenaWorld,
     get stage() { return stage; } };
 
   // 設定のうち森に関わる分（視点）。変わるたびに反映する

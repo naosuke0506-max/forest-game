@@ -342,11 +342,20 @@ export function buildBunker(B, { land, terrain, obstacles, floors, sight = null,
     } else if (r.id === 'power') {
       // 発電室：発電機（回っている）・配電盤・燃料の缶・天井へ抜ける煙突
       const [gs, gt] = at(0.45, 0.6);
-      lb('steel', gs, gt, Y0, 2.8, 1.3, 1.5, DGREEN);
-      lb('steel', gs, gt, Y0 + 1.5, 2.2, 1.0, 0.25, OLIVE);
-      lb('steel', gs - 1.5, gt, Y0, 0.25, 1.3, 1.1, DARK);
-      for (let k = 0; k < 6; k++) lb('steel', gs + 1.42, gt + (k - 2.5) * 0.18, Y0 + 0.3, 0.04, 0.08, 1.0, DARK);
-      pipe('steel', [gs + 0.6, gt, Y0 + 1.75], [gs + 0.6, gt, K.roomCeil], 0.14, RUST);
+      // 台（鉄の枠）・機関の箱・上の燃料の筒・端の放熱の格子・制御の箱（点いた灯）・消音器と天井へ抜ける排気の管・床を這う太い線
+      lb('steel', gs, gt, Y0, 3.1, 1.5, 0.16, DARK);
+      lb('steel', gs - 0.15, gt, Y0 + 0.16, 2.4, 1.2, 1.25, DGREEN);
+      lb('steel', gs - 0.15, gt, Y0 + 1.41, 2.0, 0.9, 0.12, OLIVE);
+      pipe('steel', [gs - 1.1, gt + 0.25, Y0 + 1.72], [gs + 0.5, gt + 0.25, Y0 + 1.72], 0.2, OLIVE, 10);
+      for (let k = 0; k < 4; k++) lb('steel', gs - 0.9 + k * 0.42, gt - 0.61, Y0 + 0.35, 0.3, 0.02, 0.8, DARK);   // 点検の蓋
+      lb('steel', gs + 1.25, gt, Y0 + 0.16, 0.3, 1.3, 1.35, GREY);
+      for (let k = 0; k < 9; k++) lb('steel', gs + 1.41, gt, Y0 + 0.28 + k * 0.13, 0.03, 1.2, 0.05, DARK);
+      lb('steel', gs - 1.45, gt - 0.4, Y0 + 0.16, 0.25, 0.5, 1.3, GREY);
+      lamp(gs - 1.58, gt - 0.5, Y0 + 1.2, 'screen', 0.09, D(-1, 0), false);
+      lamp(gs - 1.58, gt - 0.3, Y0 + 1.2, 'red', 0.07, D(-1, 0), true);
+      cyl('steel', gs + 0.6, gt - 0.2, Y0 + 1.53, 0.2, 0.55, RUST, 10);
+      pipe('steel', [gs + 0.6, gt - 0.2, Y0 + 2.08], [gs + 0.6, gt - 0.2, K.roomCeil], 0.1, RUST);
+      pipe('steel', [gs - 1.45, gt - 0.65, Y0 + 0.06], [r.s1 - 0.3, gt - 0.65, Y0 + 0.06], 0.05, BLACK, 6);
       solid(gs - 0.7, gt, 0.9, -1, 1.8); solid(gs + 0.7, gt, 0.9, -1, 1.8);
       lb('steel', r.s1 - 0.2, lerp(tN, tF, 0.5), 0.6, 0.3, 1.6, 1.6, GREY);   // 配電盤
       for (let k = 0; k < 3; k++) lamp(r.s1 - 0.37, lerp(tN, tF, 0.5) + (k - 1) * 0.4, 1.9, k === 1 ? 'red' : 'screen', 0.08, D(-1, 0), k === 1);
@@ -518,6 +527,12 @@ export function buildBunker(B, { land, terrain, obstacles, floors, sight = null,
       obox(B, 'steel', p, UP, NL(phi), NL(phi + 90), 0.3, 0.2, 0.35, DARK);
       lamps.push({ p: PL(phi, R1 - 0.25, y - 0.05), n: NL(phi, -1), kind: i % 5 === 3 ? 'red' : 'white', size: 0.6, flicker: i === 6 });
       obox(B, 'paint', PL(phi + 4, R1 - 0.01, y - 0.7), UP, NL(phi), NL(phi + 90), 0.35, 0.01, 0.5, YELLOW.map((c) => c * 0.85));
+    }
+    // 底の灯り（通路の出入り口の脇と、反対の壁。赤い回転灯の台）
+    for (const phi of [-32, 150, 230]) {
+      const p = PL(phi, R1 - 0.12, 2.6);
+      obox(B, 'steel', p, UP, NL(phi), NL(phi + 90), 0.3, 0.2, 0.35, DARK);
+      lamps.push({ p: PL(phi, R1 - 0.25, 2.55), n: NL(phi, -1), kind: phi === 150 ? 'red' : 'white', size: 0.7, flicker: false });
     }
     // 壁を這う太い管（縦）
     for (const phi of [200, 205]) {
@@ -710,11 +725,22 @@ export function createBunker(app, land, { terrain, lamps = [] }) {
     vmap.set(k, id);
     return id;
   };
+  // 扉の面より奥で、扉の面の上の高さより下の三角形は描かない：切り通しの床（−0.15 m）から崖（7〜10 m）へ急に上がる面が、
+  //   扉の厚みの中を横切って戸口をふさいでいた（2026-12-20 に撮って見つけた）。そこは扉の面のコンクリートが隠す
+  const sF0 = K.doorS - K.notch.wall / 2, tOut = K.notch.half + K.notch.wall / 2 + 0.3;
+  const hidden = (ids) => {
+    let x = 0, y = 0, z = 0;
+    for (const k of ids) { x += g.positions[k * 3]; y += g.positions[k * 3 + 1]; z += g.positions[k * 3 + 2]; }
+    x /= 3; y /= 3; z /= 3;
+    const [s, t] = K.toL(x, z);
+    return s > sF0 - 0.02 && Math.abs(t) < tOut && y < K.faceTop(t) - 0.05;
+  };
+  let skipped = 0;
   for (const [i, j] of cells) {
     for (let b = 0; b < NS; b++) for (let a = 0; a < NS; a++) {
       const gx = i * NS + a, gz = j * NS + b;
       const p00 = vtx(gx, gz), p10 = vtx(gx + 1, gz), p01 = vtx(gx, gz + 1), p11 = vtx(gx + 1, gz + 1);
-      g.indices.push(p00, p01, p10, p10, p01, p11);
+      for (const tri of [[p00, p01, p10], [p10, p01, p11]]) { if (hidden(tri)) skipped++; else g.indices.push(...tri); }
     }
   }
   let ground = null;
@@ -726,9 +752,11 @@ export function createBunker(app, land, { terrain, lamps = [] }) {
     sceneBudget.triangles += g.indices.length / 3;
   }
 
-  // ---- 灯り：光の板（加算。ちらつく物と、ちらつかない物の 2 つの形）。カメラに近い 4 つだけ本物の光 ----
+  // ---- 灯り：光の板（加算。ちらつかない物・ちらつく物・点滅する物（電波塔の赤い灯）・夜だけ点く物（廢營の投光器）の 4 つの形）。カメラに近い 4 つだけ本物の光 ----
+  //   廢營の灯り（world/base.js）もここで一緒に描く（main.js が lamps に足して渡す）
   const glow = glowTexture(device);
-  const G = { steady: { positions: [], uvs: [], colors: [], indices: [] }, flick: { positions: [], uvs: [], colors: [], indices: [] } };
+  const G = {};
+  for (const k of ['steady', 'flick', 'blink', 'night']) G[k] = { positions: [], uvs: [], colors: [], indices: [] };
   const quad = (q, c, a, b, col) => {
     const base = q.positions.length / 3;
     for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
@@ -738,13 +766,15 @@ export function createBunker(app, land, { terrain, lamps = [] }) {
     q.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   };
   for (const L of lamps) {
-    const q = L.flicker ? G.flick : G.steady, col = LAMP[L.kind] || LAMP.white, n = L.n;
+    const q = L.blink ? G.blink : L.night ? G.night : L.flicker ? G.flick : G.steady, col = LAMP[L.kind] || LAMP.white, n = L.n;
     // 面の 2 つの軸（n に直角）
     const a0 = Math.abs(n[1]) > 0.9 ? [1, 0, 0] : v3.norm(v3.cross(n, [0, 1, 0])), b0 = v3.norm(v3.cross(n, a0));
     const k = L.kind === 'screen' ? 0.5 : 1;
     // 明るい芯と、まわりのぼんやりした光
     quad(q, v3.add(L.p, v3.mul(n, 0.02)), v3.mul(a0, L.size * 0.35), v3.mul(b0, L.size * 0.35), col.map((c) => c * 1.6 * k));
     quad(q, v3.add(L.p, v3.mul(n, 0.04)), v3.mul(a0, L.size * 1.3), v3.mul(b0, L.size * 1.3), col.map((c) => c * 0.35 * k));
+    // 遠くから見える灯（点滅・投光器）は、どの向きからも見えるよう、横向きの板を 2 枚足す
+    if (L.blink || L.flood) for (const ax of [[1, 0, 0], [0, 0, 1]]) quad(q, L.p, v3.mul(ax, L.size * 1.1), [0, L.size * 1.1, 0], col.map((c) => c * 0.9 * k));
   }
   const parts = {};
   for (const [k, q] of Object.entries(G)) {
@@ -760,11 +790,12 @@ export function createBunker(app, land, { terrain, lamps = [] }) {
     e.addComponent('render', { meshInstances: [new pc.MeshInstance(createMesh(device, q), m)], castShadows: false, receiveShadows: false });
     app.root.addChild(e);
     parts[k] = { e, m, last: 1 };
+    if (k === 'night') { e.enabled = false; parts[k].last = 0; }
     sceneBudget.triangles += q.indices.length / 3;
   }
   // 本物の光（影なし）：縦坑舎の上の赤い灯（遠くから見える）は光の板だけ
   const POOL = 4, REACH = 24;
-  const sources = lamps.filter((L) => !L.beacon && L.kind !== 'screen' && L.size >= 0.25);
+  const sources = lamps.filter((L) => !L.beacon && !L.blink && !L.flood && L.kind !== 'screen' && L.size >= 0.25);
   const pool = [];
   for (let i = 0; i < POOL; i++) {
     const e = new pc.Entity(`bunker-light-${i}`);
@@ -774,21 +805,29 @@ export function createBunker(app, land, { terrain, lamps = [] }) {
     pool.push({ e, src: null });
   }
   const [bx, bz] = K.toW(-20, 0);
-  let pick = 0, t = 0, flickV = 1;
+  // 廢營の灯り（地上）のまわりでも本物の光を選ぶ
+  const extra = lamps.filter((L) => L.base);
+  const ex = extra.length ? extra.reduce((a, L) => a + L.p[0], 0) / extra.length : 0, ez = extra.length ? extra.reduce((a, L) => a + L.p[2], 0) / extra.length : 0;
+  let pick = 0, t = 0, flickV = 1, night = 0;
+  const setPart = (k, v) => { const P = parts[k]; if (!P || Math.abs(P.last - v) < 0.02) return; P.last = v; P.e.enabled = v > 0.01; P.m.emissiveIntensity = v; P.m.update(); };
   return {
     ground, counts: { lamps: lamps.length, groundTris: g.indices.length / 3 },
-    update(dt, cx, cy, cz) {
+    /** night：夜の度合い（0〜1。main.js の lampK）。投光器は夜だけ点く */
+    update(dt, cx, cy, cz, nightK = 0) {
       t += dt;
+      night = nightK;
       // ちらつき：ときどき一瞬消える
       const n = Math.sin(t * 23.1) * 0.5 + Math.sin(t * 7.7) * 0.5;
       flickV = n > 0.82 ? 0.15 : 0.9 + 0.1 * Math.sin(t * 50);
-      if (parts.flick && Math.abs(parts.flick.last - flickV) > 0.02) { parts.flick.last = flickV; parts.flick.m.emissiveIntensity = flickV; parts.flick.m.update(); }
-      // 赤い灯（屋根の上）は 1 秒に 1 回点滅…は光の板の形をまとめているので、ここでは点けたまま
+      setPart('flick', flickV);
+      // 電波塔の赤い灯：1.6 秒ごとに 0.5 秒だけ点く
+      setPart('blink', (t % 1.6) < 0.5 ? 1 : 0.06);
+      setPart('night', night > 0.05 ? night : 0);
       // 遠くにいる時は本物の光を出さない
       pick -= dt;
       if (pick <= 0) {
         pick = 0.3;
-        const far = Math.hypot(cx - bx, cz - bz) > 90 && Math.hypot(cx - K.S.x, cz - K.S.z) > 40;
+        const far = Math.hypot(cx - bx, cz - bz) > 90 && Math.hypot(cx - K.S.x, cz - K.S.z) > 40 && (!extra.length || Math.hypot(cx - ex, cz - ez) > 60);
         const near = far ? [] : sources.map((s) => ({ s, d: Math.hypot(s.p[0] - cx, s.p[1] - cy, s.p[2] - cz) })).filter((q) => q.d < REACH).sort((a, b) => a.d - b.d).slice(0, POOL);
         pool.forEach((q, i) => {
           const s = near[i]?.s || null;
