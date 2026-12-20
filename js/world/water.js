@@ -170,7 +170,7 @@ export function createWater(app, land, terrain = null) {
    */
   const shallowA = (depth) => 0.12 + 0.8 * smooth(0, 1.3, depth);
   /** 線に沿った帯の水面を足す（samples：並べる長さの所。skip で描かない所は切る。fade：頂点ごとの濃さの掛け算） */
-  function strip(at, samples, halfAt, levelAt, skip = () => false, fade = null) {
+  function strip(at, samples, halfAt, levelAt, skip = () => false, fade = null, alphaOf = shallowA) {
     let prev = -1;
     for (const s of samples) {
       const p = at(s);
@@ -179,7 +179,7 @@ export function createWater(app, land, terrain = null) {
       for (const a of ACROSS) {
         const x = p.x + nx * hw * a, z = p.z + nz * hw * a;
         pos.push(x, y, z); nor.push(0, 1, 0); uv.push(a * hw / 3, s / 3);   // 絵 1 枚が 3 m 四方（大きいと、まだらな模様に見える）
-        col.push(1, 1, 1, shallowA(y - groundAt(x, z)) * (fade ? fade(x, z) : 1));
+        col.push(1, 1, 1, alphaOf(y - groundAt(x, z)) * (fade ? fade(x, z) : 1));
       }
       if (prev >= 0) for (let k = 0; k < ACROSS.length - 1; k++) { const a = prev + k, b = a + 1, c = base + k, d = c + 1; idx.push(a, c, b, b, c, d); }
       prev = base;
@@ -202,12 +202,14 @@ export function createWater(app, land, terrain = null) {
     strip(at, up, (s) => R.widthAt(s) / 2 + extra(lipS - s), R.levelAt);
     strip(at, low, (s) => R.widthAt(s) / 2 + extra(L - s), (s) => (s < R.sPool + 0.5 ? poolLv : R.levelAt(s)));
   }
-  // 湧泉の泉の池（丸）と小川。湖に近づくと薄くなって湖の水面に入れ替わる（重なる所で二重に濃くならない）
+  // 湧泉の泉の池（丸）と小川。湖に近づくと薄くなって湖の水面に入れ替わる（重なる所で二重に濃くならない）。
+  // 小川は浅い（真ん中で 0.55 m）ので、川の濃さの決め方だと底の泥ばかりが見えて水に見えない。浅くても水面が見える濃さにする
   const SP = land.spring;
   if (SP) {
     const at = along(SP.points, SP.s), samples = [];
     for (let s = SP.poolR - 0.8; s < SP.length; s += 2) samples.push(s);
-    strip(at, samples, () => SP.width / 2 + 0.9, SP.levelAt, (s, p) => land.lake.d(p.x, p.z) < 0.98, (x, z) => smooth(1.02, 1.16, land.lake.d(x, z)));
+    const brookA = (depth) => 0.12 + 0.62 * smooth(0, 0.45, depth);
+    strip(at, samples, () => SP.width / 2 + 0.9, SP.levelAt, (s, p) => land.lake.d(p.x, p.z) < 0.98, (x, z) => smooth(1.02, 1.16, land.lake.d(x, z)), brookA);
     const SEG = 20, RR = SP.poolR + 0.9, c0 = pos.length / 3;
     pos.push(SP.pool[0], SP.surface, SP.pool[1]); nor.push(0, 1, 0); uv.push(SP.pool[0] / 3, SP.pool[1] / 3); col.push(1, 1, 1, shallowA(SP.poolDepth));
     for (let k = 0; k < SEG; k++) {
@@ -415,13 +417,14 @@ export function createWater(app, land, terrain = null) {
     const mi = new pc.MeshInstance(meshOf(device, fp, fn, fu, fi, fc), foamMat);
     mi.calculateSortDistance = (m, cam) => nearPool(cam) + 0.8;
     const e = new pc.Entity('waterfall-foam');
-    e.addComponent('render', { meshInstances: [mi], castShadows: false, receiveShadows: false });
+    e.addComponent('render', { meshInstances: [mi], castShadows: false, receiveShadows: true });
     app.root.addChild(e);
   }
 
   // ---- しぶき（2026-12-20）：滝壺から湧いて、昇りながら広がって消える霧の玉。カメラを向く板を毎フレーム並べ直す ----
   const mistMat = new pc.StandardMaterial();
   mistMat.diffuse = new pc.Color(0.92, 0.95, 0.97);
+  mistMat.diffuseVertexColor = true; mistMat.diffuseVertexColorChannel = 'rgb';   // 頂点の色で暗くする（天坑の穴の中）
   mistMat.emissive = new pc.Color(0.04, 0.045, 0.05);
   mistMat.opacityMap = puffTexture(device); mistMat.opacityMapChannel = 'a';
   mistMat.opacityVertexColor = true; mistMat.opacityVertexColorChannel = 'a';
@@ -434,9 +437,12 @@ export function createWater(app, land, terrain = null) {
     const rp = seeded(17);
     for (const p of pools) {
       const f = p.f, drop = f.top - f.bottom;
-      const S = Math.min(1.4, Math.max(0.45, Math.sqrt(drop / 40) * (f.width / 6.5)));   // 霧の玉の大きさ（高く広い滝ほど大きい）
+      // 霧の玉の大きさ（高く広い滝ほど大きい）。湧泉は小さく薄い（2026-12-20 の 2 回目：前は 6 m の滝に 4 m の白い玉が出ていた）
+      const S = f.small ? 0.3 : Math.min(1.4, Math.max(0.45, Math.sqrt(drop / 40) * (f.width / 6.5)));
       const n = f.small ? 6 : f.toCave ? 10 : 16;
-      for (let i = 0; i < n; i++) puffs.push({ p, S, ph: i / n + rp() * 0.2, life: 3 + rp() * 2.5, lat: (rp() - 0.5) * 2, fwd: rp(), rise: 0.6 + rp() * 0.8, hw: f.width / 2 + 0.6 });
+      const amax = f.small ? 0.3 : 0.8;
+      const lum = f.toCave ? 0.55 : 1;   // 天坑の穴の中は暗い
+      for (let i = 0; i < n; i++) puffs.push({ p, S, amax, lum, ph: i / n + rp() * 0.2, life: 3 + rp() * 2.5, lat: (rp() - 0.5) * 2, fwd: rp(), rise: 0.6 + rp() * 0.8, hw: f.width / 2 + 0.6 });
     }
   }
   const NP = puffs.length;
@@ -453,7 +459,8 @@ export function createWater(app, land, terrain = null) {
   const mistMI = new pc.MeshInstance(mistMesh, mistMat);
   mistMI.calculateSortDistance = (m, cam) => nearPool(cam);
   const mistEnt = new pc.Entity('waterfall-mist');
-  mistEnt.addComponent('render', { meshInstances: [mistMI], castShadows: false, receiveShadows: false });
+  // 影を受ける（2026-12-20 の 2 回目：森の陰・洞窟の中で、日なたの白さのしぶきが光る玉に見えた）
+  mistEnt.addComponent('render', { meshInstances: [mistMI], castShadows: false, receiveShadows: true });
   app.root.addChild(mistEnt);
   // 見える範囲の箱：4 つの滝壺のまわり。描画の部品（render）に渡す（形に直接渡すと、部品が付ける時に消える。
   // 2026-12-20 の 2 回目：消えていて、箱が世界の原点の点のままになり、しぶきが画面の外と見なされて描かれなかった）
@@ -480,14 +487,14 @@ export function createWater(app, land, terrain = null) {
       const x = p.x + f.dx * fwd - f.dz * lat, z = p.z + f.dz * fwd + f.dx * lat;
       const y = p.y + 0.4 * q.S + age * q.rise * 3.5 * q.S;
       const sz = q.S * (1.6 + age * 3.4);
-      const a = 0.8 * Math.sin(Math.PI * age) ** 1.2;
+      const a = q.amax * Math.sin(Math.PI * age) ** 1.2;
       const o = i * 12;
       const rx = Rv.x * sz, ry = Rv.y * sz, rz = Rv.z * sz, ux = Uv.x * sz, uy = Uv.y * sz, uz = Uv.z * sz;
       mp[o] = x - rx - ux; mp[o + 1] = y - ry - uy; mp[o + 2] = z - rz - uz;
       mp[o + 3] = x + rx - ux; mp[o + 4] = y + ry - uy; mp[o + 5] = z + rz - uz;
       mp[o + 6] = x + rx + ux; mp[o + 7] = y + ry + uy; mp[o + 8] = z + rz + uz;
       mp[o + 9] = x - rx + ux; mp[o + 10] = y - ry + uy; mp[o + 11] = z - rz + uz;
-      for (let k = 0; k < 4; k++) { const c = i * 16 + k * 4; mc[c] = 1; mc[c + 1] = 1; mc[c + 2] = 1; mc[c + 3] = a; }
+      for (let k = 0; k < 4; k++) { const c = i * 16 + k * 4; mc[c] = q.lum; mc[c + 1] = q.lum; mc[c + 2] = q.lum; mc[c + 3] = a; }
     }
     mistMesh.setPositions(mp); mistMesh.setColors(mc);
     mistMesh.update(pc.PRIMITIVE_TRIANGLES, false);
