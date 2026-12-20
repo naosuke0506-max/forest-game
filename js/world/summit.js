@@ -152,11 +152,13 @@ export function buildSummit(B, { summit: SP, terrain, obstacles, floors, sight =
       stat.floors++;
     }
     // ---- 当たり判定：欄干（air）と、下をくぐれない所の段の腹 ----
+    //   欄干の円は、足の高さが段より 1.45 m 下まで止める（横の地面から段の腹へ入らない）。
+    //   段の腹の円（下の空きが 2.1 m より低い所）は、坂を下った先の段の上の人に当たらないよう、1.4 m 下の段より 0.3 m 低い所まで
     for (let l = 0.2; l <= st.L - 0.1; l += 0.55) {
       const y = yA(l);
-      for (const sg of [-1, 1]) circle(...st.at(l, sg * (W / 2 + WL / 2)), WL / 2 + 0.06, { y0: y - 0.7, y1: y + WH + 0.4, air: true });
-      const g = G(l), under = bottom(l) - g;
-      if (under < 2.1 && y - g > 0.62) for (const q of [-W / 2 + 0.3, 0, W / 2 - 0.3]) circle(...st.at(l, q), 0.75, { y0: g - 1, y1: y - 0.62 });
+      for (const sg of [-1, 1]) circle(...st.at(l, sg * (W / 2 + WL / 2)), WL / 2 + 0.06, { y0: y - 1.45, y1: y + WH + 0.4, air: true });
+      const g = G(l), under = bottom(l) - g, y1 = yA(Math.min(st.L, l + 1.4)) - 0.3;
+      if (under < 2.1 && y1 > g + 0.1) for (const q of [-W / 2 + 0.3, 0, W / 2 - 0.3]) circle(...st.at(l, q), 0.75, { y0: g - 1, y1 });
     }
     // ---- 視線：段の塊（坂に沿った箱を 3 m ごと） ----
     if (sight) {
@@ -198,7 +200,7 @@ export function buildSummit(B, { summit: SP, terrain, obstacles, floors, sight =
       circle(Q(u, v, 0)[0], Q(u, v, 0)[2], 0.2, { y0: g - 1, y1: top });
     }
     // 足もとのコンクリートの台
-    box(B, 'concrete', T.x, y0 - 0.3, T.z, Dd + 0.8, W + 0.8, 0.5, T.yaw + 90, { shade: 0.85 });
+    box(B, 'concrete', T.x, y0 - 0.5, T.z, Dd + 0.8, W + 0.8, 0.52, T.yaw + 90, { shade: 0.85 });
     // 階ごとの梁と、長い 2 面の筋交い
     for (let i = 0; i <= n; i++) {
       const y = y0 + i * fh;
