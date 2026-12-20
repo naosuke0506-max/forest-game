@@ -8,18 +8,18 @@ import { glowTex, addMat, quads, billboard } from './hall-fire.js';
 import { FIRE_VS, FIRE_FS } from './miracle-fx.js';
 import { createRandom } from '../core/random.js';
 
-// 炎の色：芯は白、外へ水色・青、根もとと先は深い藍
+// 炎の色：芯は淡い水色、外へ青、根もとと先は深い藍（舌が重なっても白く飛ばないよう、芯も白にしない）
 const BLUE_FS = FIRE_FS
   .replace('uniform float uTime;', 'uniform float uTime;\nuniform float uGlobal;')
   .replace('vec3(0.38, 0.04, 0.0), vec3(0.95, 0.28, 0.03)', 'vec3(0.02, 0.05, 0.3), vec3(0.08, 0.32, 0.95)')
-  .replace('vec3(1.0, 0.58, 0.14)', 'vec3(0.42, 0.74, 1.0)')
-  .replace('vec3(1.0, 0.86, 0.55)', 'vec3(0.88, 0.96, 1.0)')
+  .replace('vec3(1.0, 0.58, 0.14)', 'vec3(0.22, 0.52, 1.0)')
+  .replace('vec3(1.0, 0.86, 0.55)', 'vec3(0.55, 0.82, 1.0)')
   .replace('vec3 c = col * a * vIntensity', 'vec3 c = col * a * vIntensity * uGlobal');
 const TONGUES = 24;
 const SPARKS = 14;
 // 鬼火の群れ：どこに何個（深い森・古蹟・天祠）。色は少しずつ違う
 const WISP_SETS = { deep: 14, ruins: 8, temple: 6 };
-const WISP_COLOR = { deep: [0.35, 0.95, 0.85], ruins: [0.45, 0.8, 1.0], temple: [0.65, 0.8, 1.0] };
+const WISP_COLOR = { deep: [0.18, 0.9, 0.68], ruins: [0.28, 0.66, 1.0], temple: [0.45, 0.62, 1.0] };
 
 /**
  * @param {pc.AppBase} app
@@ -106,7 +106,7 @@ export function createSpiritFire(app, { lamps = [], terrain, zones = null, plan 
 
   // ---- 本物の光（カメラに近い火 1 つ） ----
   const lightE = new pc.Entity('spirit-light');
-  lightE.addComponent('light', { type: 'omni', color: new pc.Color(0.55, 0.75, 1), intensity: 0, range: 9, castShadows: false });
+  lightE.addComponent('light', { type: 'omni', color: new pc.Color(0.38, 0.56, 1), intensity: 0, range: 9, castShadows: false });
   lightE.enabled = false;
   app.root.addChild(lightE);
 
@@ -151,8 +151,9 @@ export function createSpiritFire(app, { lamps = [], terrain, zones = null, plan 
         const blink = Math.max(0, Math.sin(t * 0.45 + w.ph2)) ** 1.5;
         const a = wn * blink * Math.min(1, Math.max(0, (110 - d) / 30)) * Math.min(1, Math.max(0, (d - 1.5) / 2));
         const [r, g, b] = w.c;
-        billboard(q, i++, x, y, z, w.size, w.size, R, U, r * a, g * a, b * a);
-        billboard(q, i++, x, y, z, w.size * 6, w.size * 6, R, U, 0.4 * r * a, 0.4 * g * a, 0.4 * b * a);
+        // 芯は小さく色を残し（白く飛ばない）、まわりのぼんやりした光を大きく
+        billboard(q, i++, x, y, z, w.size, w.size, R, U, 0.75 * r * a, 0.75 * g * a, 0.75 * b * a);
+        billboard(q, i++, x, y, z, w.size * 7, w.size * 7, R, U, 0.55 * r * a, 0.55 * g * a, 0.55 * b * a);
       }
       q.mesh.setPositions(q.pos); q.mesh.setColors(q.col); q.mesh.update(pc.PRIMITIVE_TRIANGLES);
       glowE.enabled = i > 0;
@@ -162,7 +163,7 @@ export function createSpiritFire(app, { lamps = [], terrain, zones = null, plan 
       lightE.enabled = !!best;
       if (best) {
         lightE.setPosition(best.p[0], best.p[1] + 0.5, best.p[2]);
-        lightE.light.intensity = (0.4 + 1.6 * night) * (best.kind === 'brazier' ? 1 : 0.6) * (0.85 + 0.15 * Math.sin(time * 11) * Math.sin(time * 6.7)) * Math.min(1, (45 - bd) / 10);
+        lightE.light.intensity = (0.3 + 1.2 * night) * (best.kind === 'brazier' ? 1 : 0.6) * (0.85 + 0.15 * Math.sin(time * 11) * Math.sin(time * 6.7)) * Math.min(1, (45 - bd) / 10);
         lightE.light.range = best.kind === 'brazier' ? 10 : 6;
       }
     },

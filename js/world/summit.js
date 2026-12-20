@@ -457,7 +457,7 @@ export function buildSummit(B, { summit: SP, terrain, obstacles, floors, sight =
     for (const [x, w2] of [[-1.6, 3.2], [1.9, 2.4]]) { const c = Q(x, 0, -hz + 1.3 + oz); box(B, 'ashlar', c[0], yP + ch, c[2], w2, 2.6, 0.45, yaw + (x > 0 ? 4 : -3), { shade: tone(0.78) }); }
     // 堂の床（敷石。基壇の上より少し高い）
     { const yy = yP + 0.05; face('flags', [Q(-hx, yy, -hz + oz), Q(hx, yy, -hz + oz), Q(hx, yy, hz + oz), Q(-hx, yy, hz + oz)], [0, 1, 0], tone(0.9)); }
-    // ---- 祭壇（堂の奥）と火の鉢（前の段の上・真ん中）：青白い火は js/render/altar-fire.js ----
+    // ---- 祭壇（堂の奥）と火の鉢（台の上・基壇の前の地面）：青白い火は js/render/spirit-fire.js ----
     {
       const c = Q(0, 0, -hz + 1.35 + oz);
       box(B, 'ashlar', c[0], yP, c[2], 2.4, 1.3, 1.05, yaw, { shade: tone(0.82) });

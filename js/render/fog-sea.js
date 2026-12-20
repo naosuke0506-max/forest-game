@@ -1,7 +1,8 @@
 // 霧の海と流れる霧（2026-12-20。マップの完成の ⑤。濃さ・時刻は Claude の案。docs/DESIGN.md の「マップ⑤：天祠と嶺道」❓）
 //   ・霧の海：盆地の上に溜まる雲海。高い所（中嶽の頂・北の段・尾根・天祠）から見下ろした時だけ見える
 //     （カメラが霧の面より 18 m 低い間は描かない。下からは天井に見えてしまうため）。朝に濃く、夜は中くらい、夕暮れは薄い、昼は無し。
-//     3 枚の面を少しずつ高さをずらして重ね、まだらな模様をゆっくり流す（山の斜面との境が一本の線に見えないように）
+//     3 枚の面を少しずつ高さをずらして重ね、まだらな模様をゆっくり流す。地面が霧の面に近い所ほど薄くする
+//     （地面の高さの小さな絵 128×128＝3.75 m ごと。山の崖のふもとで、霧が一本の線で切れて見えないように）
 //   ・流れる霧：夜と朝、カメラのまわり（4〜30 m）を、地面の近くの霧の塊がゆっくり流れる
 //   描画命令：霧の海 1・流れる霧 1（見える時だけ）
 import * as pc from 'playcanvas';
@@ -34,9 +35,13 @@ uniform vec3 uColor;
 uniform float uAlpha;
 uniform float uTime;
 uniform float uBase;
+uniform sampler2D uGround;
 varying vec3 vW;
 ${NOISE}
 void main() {
+  // 地面の高さ（-10〜41 m を 0〜1 に）。地面が面の 5 m 下より近い所ほど薄く
+  float g = texture2D(uGround, (vW.xz + 240.0) / 480.0).r * 51.0 - 10.0;
+  float soft = smoothstep(0.0, 5.0, vW.y - g);
   float lay = floor((vW.y - uBase) / 2.6 + 0.5);
   float r = length(vW.xz);
   float edge = 1.0 - smoothstep(175.0, 238.0, r);
@@ -47,7 +52,7 @@ void main() {
   float d = distance(view_position, vW);
   float near = smoothstep(12.0, 55.0, d);
   float k = lay < 0.5 ? 0.6 : lay < 1.5 ? 0.42 : 0.26;
-  float a = uAlpha * dens * edge * near * k;
+  float a = uAlpha * dens * edge * near * k * soft;
   vec3 c = uColor * (0.92 + 0.3 * n2);
   gl_FragColor = vec4(gammaCorrectOutput(toneMap(c)), clamp(a, 0.0, 0.85));
 }`;
@@ -94,6 +99,17 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
  */
 export function createFogSea(app, { terrain, timeOfDay }) {
   const device = app.graphicsDevice;
+  // ---- 地面の高さの絵（霧の海の縁を地面に溶かす。1 回だけ作る） ----
+  const GN = 128, gdata = new Uint8Array(GN * GN * 4);
+  for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
+    const x = -240 + (i + 0.5) * (480 / GN), z = -240 + (j + 0.5) * (480 / GN);
+    const h = terrain.heightAt(x, z);
+    const v = Math.round(Math.min(1, Math.max(0, ((Number.isFinite(h) ? h : 41) + 10) / 51)) * 255);
+    gdata.set([v, v, v, 255], (j * GN + i) * 4);
+  }
+  const groundTex = new pc.Texture(device, { name: 'fog-sea-ground', width: GN, height: GN, format: pc.PIXELFORMAT_RGBA8, mipmaps: false,
+    minFilter: pc.FILTER_LINEAR, magFilter: pc.FILTER_LINEAR, addressU: pc.ADDRESS_CLAMP_TO_EDGE, addressV: pc.ADDRESS_CLAMP_TO_EDGE });
+  groundTex.lock().set(gdata); groundTex.unlock();
   // ---- 霧の海：3 枚の面（480 m 四方。高さは uBase からの差） ----
   const pos = [], idx = [];
   for (let l = 0; l < 3; l++) {
@@ -106,6 +122,7 @@ export function createFogSea(app, { terrain, timeOfDay }) {
   const seaMat = new pc.ShaderMaterial({ uniqueName: 'fog-sea', vertexGLSL: SEA_VS, fragmentGLSL: SEA_FS, attributes: { aPosition: pc.SEMANTIC_POSITION } });
   seaMat.blendType = pc.BLEND_NORMAL; seaMat.depthWrite = false; seaMat.cull = pc.CULLFACE_NONE;
   seaMat.setParameter('uBase', 10); seaMat.setParameter('uAlpha', 0); seaMat.setParameter('uTime', 0); seaMat.setParameter('uColor', [0.5, 0.5, 0.5]);
+  seaMat.setParameter('uGround', groundTex);
   seaMat.update();
   const seaMi = new pc.MeshInstance(mesh, seaMat);
   seaMi.cull = false;
