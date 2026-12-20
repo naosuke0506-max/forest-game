@@ -72,7 +72,7 @@ export function createZones(seed, radius, land = null, plan = null) {
   const rocky = (x, z) => (land ? land.rocky(x, z) : 0);
   /** 洞窟の口のまわり（切り通しと岩の面）と天坑のまわり（0〜1。木・草・小物を置かない。world/cave-plan.js） */
   // 天坑のまわり（skyArea）と、垂冰窟の縦穴・裂け目の中とふち（world/spire-plan.js の area。2026-12-20）も
-  const caveArea = (x, z) => (land?.cave ? Math.max(land.cave.area(x, z), land.cave.skyArea(x, z), land.spire?.area(x, z) ?? 0) : 0);
+  const caveArea = (x, z) => (land?.cave ? Math.max(land.cave.area(x, z), land.cave.skyArea(x, z), land.spire?.area(x, z) ?? 0, land.bunker?.area(x, z) ?? 0) : 0);
   /** 三階（天渠・望樓）の下とまわり（0〜1。木・森の小物を置かない。world/heights-plan.js。2026-12-19） */
   const highArea = (x, z) => Math.max(plan?.heights ? plan.heights.clear(x, z) : 0, plan?.ruins ? plan.ruins.clear(x, z) : 0);   // 古蹟のまわり（2026-12-20）も
   /** 望樓（塔）の中か（草を生やさない） */

@@ -68,7 +68,7 @@ export function createBunkerPlan(seed, base, { size = 640, seg = 256 } = {}) {
   function carve(x, z, h) {
     const [s, t] = toL(x, z);
     if (!inNotch(s, t)) return h;
-    return Math.min(h, B.cut);
+    return B.cut;   // 切り通しの中は平らに（低い所も前庭の高さまで埋める）
   }
   // 地面の網を抜く升：切り通しのまわり（細かく作り直す）と、縦坑舎の床の下
   const half = size / 2, cell = size / seg;
@@ -215,6 +215,15 @@ export function createBunkerPlan(seed, base, { size = 640, seg = 256 } = {}) {
     const t0 = B.door.w / 2 + 0.05, t1 = N.half + N.wall / 2;
     for (let t = t0; t < t1 - 1e-6; t += 1) { const t2 = Math.min(t1, t + 1); wseg(doorS, side * t, doorS, side * t2, N.wall / 2, -5, Math.max(faceTop(side * t), faceTop(side * t2)) - 0.2, 'face'); }
   }
+  // 扉の戸板（2 枚。鉄）：左は外へ開ききって壁に沿う・右は 130 度開いて切り通しへ出ている（当たる）。hinge：蝶番（s, t）・dir：戸板の向き
+  const leaves = [
+    { hinge: [doorS - N.wall / 2, -B.door.w / 2], open: 180, side: -1 },
+    { hinge: [doorS - N.wall / 2, B.door.w / 2], open: 130, side: 1 },
+  ].map((q) => { const a = q.open * DEG; return { ...q, dir: [-Math.sin(a), q.side * -Math.cos(a)], w: B.door.w / 2, h: B.door.h - 0.08, thick: 0.22 }; });
+  for (const q of leaves) if (q.open < 175) {
+    const [s0, t0] = q.hinge, s1 = s0 + q.dir[0] * q.w, t1 = t0 + q.dir[1] * q.w;
+    wseg(s0 - 0.12, t0, s1, t1, q.thick / 2 + 0.02, -1, B.door.h, 'leaf');
+  }
   // 通路の左右の壁（部屋の出入り口を空ける）
   for (const side of [-1, 1]) {
     const gaps = B.rooms.filter((r) => Math.sign(r.t0 + r.t1) === side).map((r) => [r.door - B.roomDoor / 2, r.door + B.roomDoor / 2]).sort((p, q) => p[0] - q[0]);
@@ -301,7 +310,7 @@ export function createBunkerPlan(seed, base, { size = 640, seg = 256 } = {}) {
 
   return {
     ...B, S, u, v, toW, toL, phiOf, pitch, lowEnd, openHalf, hallS0, doorS, notchEnd, wallTop, faceTop,
-    carve, holeAt, patchAt, notchCells, area, layer, voidAt, inside, dark, camOk, walls, wallResolve, boxes,
+    carve, holeAt, patchAt, notchCells, area, layer, voidAt, inside, dark, camOk, walls, wallResolve, boxes, leaves,
     stairU, onLanding,
     /** 縦穴の階段の、道のり（0〜1）の所：{ x, z, y, phi }（真ん中の線。半径は rIn と rOut の真ん中） */
     stairAt(f, R = (Sh.rIn + Sh.rOut) / 2) {
