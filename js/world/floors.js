@@ -12,7 +12,8 @@ export const STEP = 0.65;   // 一度に上がれる段差（m）
 export function createFloors(heightAt) {
   // 地面の下の層（洞窟。world/cave-plan.js の layer）：(x, z, 今の足の高さ) → { floor } か null。
   // 洞窟の中にいる人（天井より下にいる人）だけが、その床に立つ。地面の上にいる人には関係ない
-  let under = null;
+  //   2026-12-20：地下壕（world/bunker-plan.js の layer）も足した。上から順に聞き、最初に床を返した層に立つ
+  const unders = [];
   const grid = new Map();
   const key = (gx, gz) => gx * 73856093 ^ gz * 19349663;
   const list = [];
@@ -45,8 +46,8 @@ export function createFloors(heightAt) {
 
   return {
     list,
-    /** 地面の下の層（洞窟）を登録する */
-    setUnder(fn) { under = fn; },
+    /** 地面の下の層（洞窟・地下壕）を登録する（足していく） */
+    setUnder(fn) { unders.push(fn); },
     /** 平らな床 */
     addFloor: ({ cx, cz, yaw, hw, hd, y }) => add({ cx, cz, yaw, hw, hd, y }),
     /** 坂（階段）：-hd の端で y0、+hd の端で y1 */
@@ -58,7 +59,7 @@ export function createFloors(heightAt) {
      * @param {number|null|undefined} y 今の足の高さ（無ければ地面から上がれる面）
      */
     groundAt(x, z, y = null) {
-      if (under && y !== null && y !== undefined) { const q = under(x, z, y); if (q) return q.floor; }
+      if (unders.length && y !== null && y !== undefined) for (const fn of unders) { const q = fn(x, z, y); if (q) return q.floor; }
       const ground = heightAt(x, z);
       const from = y ?? ground;
       let best = ground;

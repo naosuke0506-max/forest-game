@@ -80,6 +80,13 @@ export function createIntro({ camera, land, plan, terrain, zones = null }) {
         a: new pc.Vec3(SP.x + ox * 46 - oz * 10, 58, SP.z + oz * 46 + ox * 10), b: new pc.Vec3(SP.x + ox * 28 + oz * 6, 54, SP.z + oz * 28 - ox * 6),
         la: new pc.Vec3(SP.x, 12, SP.z), lb: new pc.Vec3(SP.x - ox * 4, 8, SP.z - oz * 4) });
     }
+    // 4c. 廢營：北東の台地の上の軍の基地を、盆地の空から近づいて見る（2026-12-20。world/base-plan.js）。崖の縁の金網と見張り塔が空を背に並ぶ
+    const BP = plan?.base;
+    if (BP) {
+      const [ax, az] = BP.P(131, 112), [bx, bz] = BP.P(135.5, 132), [lx, lz] = BP.P(138, 170), [mx, mz] = BP.P(139.5, 178);
+      shots.push({ name: BP.name || '廢營', note: '台地の上の、人が消えた軍の基地。崖のふもとの扉から地下壕に入り、縦穴の螺旋の階段で上れる', fog: 0.5,
+        a: new pc.Vec3(ax, 56, az), b: new pc.Vec3(bx, 59, bz), la: new pc.Vec3(lx, 50, lz), lb: new pc.Vec3(mx, 52, mz) });
+    }
     // 5. 天渠：北の段と中嶽の棚をつなぐ古い水道橋を、下の森の上から見上げる
     const hp = plan?.heights;
     if (hp) {

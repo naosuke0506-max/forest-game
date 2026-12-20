@@ -4,9 +4,11 @@
 #
 # 作る物（物ごとに 1 つの部品。名前で呼ぶ）：
 #   car_small（小さい車）・car_wagon（ワゴン）・pickup（荷台のある車）・tractor（トラクター）・bicycle（自転車）・fuel_pump（ガソリンの給油機）
+#   SET=military のときは、廢營（2026-12-20。マップの完成の ④）の軍の車だけを作る（別の GLB。assets/village/military.glb）：
+#     mil_truck（幌の付いた荷車）・mil_jeep（四駆）。前の 6 つは変わらない（上の物を作るときは SET を付けない）
 # 向き：前は glTF の +Z（Blender の -Y）、上は +Y。原点は地面の上の真ん中
 # 材質は名前だけ使う（ゲームの world/vehicles.js が名前から色とつやを決め、塗装 paint は置くたびに色を変える）：
-#   paint・glass・chrome・rubber・plastic・light・taillight・seat・metal・screen
+#   paint・glass・chrome・rubber・plastic・light・taillight・seat・metal・screen・canvas（軍の車の幌。2026-12-20）
 import bpy, bmesh, sys, math, os
 from mathutils import Vector
 
@@ -32,7 +34,7 @@ def mat(name, rgb, metal=0.0, rough=0.5):
 for n, c, me, r in [('paint', (0.55, 0.08, 0.06), 0.3, 0.3), ('glass', (0.03, 0.05, 0.06), 0.0, 0.05), ('chrome', (0.8, 0.8, 0.82), 1.0, 0.2),
                     ('rubber', (0.03, 0.03, 0.03), 0.0, 0.9), ('plastic', (0.06, 0.06, 0.065), 0.0, 0.7), ('light', (0.9, 0.9, 0.85), 0.0, 0.1),
                     ('taillight', (0.6, 0.04, 0.03), 0.0, 0.2), ('seat', (0.1, 0.1, 0.11), 0.0, 0.85), ('metal', (0.35, 0.36, 0.38), 0.8, 0.45),
-                    ('screen', (0.02, 0.03, 0.03), 0.0, 0.1)]:
+                    ('screen', (0.02, 0.03, 0.03), 0.0, 0.1), ('canvas', (0.24, 0.26, 0.17), 0.0, 0.95)]:
     mat(n, c, me, r)
 
 def link(obj):
@@ -274,7 +276,113 @@ def fuel_pump(name):
             parts.append(tube(f'{name}_hose2', (sx * 0.47, sy * 0.13, 0.55), (sx * 0.45, sy * 0.12, 0.9), 0.02, 'rubber', 6))
     return join(name, parts)
 
-objs = [car('car_small', 'small'), car('car_wagon', 'wagon'), pickup('pickup'), tractor('tractor'), bicycle('bicycle'), fuel_pump('fuel_pump')]
+def arch(name, w, h, wall, y0, y1, z0, matname, n=10):
+    """幌（横から見て丸い屋根）：幅 w・壁の高さ wall の上に、半径 w/2 の弧。前後 y0〜y1 に押し出す（板の厚みは無い面）"""
+    bm = bmesh.new()
+    prof = [(-w / 2, z0)]
+    prof.append((-w / 2, z0 + wall))
+    r = w / 2
+    for i in range(1, n):
+        a = math.pi - math.pi * i / n
+        prof.append((r * math.cos(a), z0 + wall + (h - wall) * math.sin(a)))
+    prof.append((w / 2, z0 + wall)); prof.append((w / 2, z0))
+    A = [bm.verts.new((x, y0, z)) for x, z in prof]
+    Bv = [bm.verts.new((x, y1, z)) for x, z in prof]
+    for i in range(len(prof) - 1):
+        bm.faces.new((A[i], A[i + 1], Bv[i + 1], Bv[i]))
+    bm.faces.new(Bv[::-1])   # 後ろの面
+    bm.faces.new(A)          # 前の面（運転席より高い所が見える）
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return set_mat(new_obj(name, bm), matname)
+
+def mil_truck(name):
+    """軍の荷車（2 トンほど）：長い鼻先と四角い運転席、後ろの荷台に幌。後ろは 2 軸。長さ 7.2 m・高さ 3.1 m"""
+    W = 2.4; r = 0.52
+    parts = []
+    # 骨組み（車台）と、前の鼻（機関の覆い）・泥よけ
+    parts.append(boxo(f'{name}_frame', (0.95, 6.6, 0.26), (0, 0.15, 0.82), 'metal'))
+    hood = prism(f'{name}_hood', [(-3.45, 0.95), (-3.45, 1.62), (-3.3, 1.72), (-1.62, 1.78), (-1.62, 0.95)], -0.92, 0.92, 'paint'); bevel(hood, 0.05, 2, 35)
+    parts.append(hood)
+    for sx in (-1, 1):
+        parts.append(prism(f'{name}_fender', [(-3.35, 1.05), (-3.25, 1.25), (-1.7, 1.25), (-1.6, 1.05), (-1.9, 1.0), (-3.1, 1.0)], sx * 0.92, sx * (W / 2), 'paint'))
+        parts.append(boxo(f'{name}_tank', (0.42, 0.9, 0.48), (sx * (W / 2 - 0.25), 0.2, 0.86), 'paint', bev=0.03))
+        parts.append(boxo(f'{name}_hl', (0.24, 0.06, 0.24), (sx * 0.62, -3.48, 1.36), 'light', bev=0.03))
+        parts.append(boxo(f'{name}_mir', (0.08, 0.2, 0.32), (sx * (W / 2 + 0.12), -1.55, 2.25), 'plastic'))
+        parts.append(tube(f'{name}_mirarm', (sx * (W / 2 - 0.05), -1.55, 2.05), (sx * (W / 2 + 0.12), -1.55, 2.1), 0.018, 'metal', 6))
+    parts.append(boxo(f'{name}_grille', (1.1, 0.06, 0.62), (0, -3.47, 1.3), 'metal'))
+    for k in range(6):
+        parts.append(boxo(f'{name}_slat', (1.0, 0.03, 0.03), (0, -3.5, 1.05 + k * 0.1), 'plastic'))
+    parts.append(boxo(f'{name}_fbump', (W - 0.1, 0.2, 0.22), (0, -3.55, 0.82), 'metal', bev=0.02))
+    # 運転席（四角い箱・前の窓は 2 枚・横の窓）
+    cab = boxo(f'{name}_cab', (W - 0.1, 1.55, 1.25), (0, -0.85, 1.95), 'paint', bev=0.04)
+    parts.append(cab)
+    for sx in (-1, 1):
+        parts.append(boxo(f'{name}_wind', (0.98, 0.04, 0.58), (sx * 0.53, -1.63, 2.2), 'glass'))
+        parts.append(boxo(f'{name}_side', (0.04, 0.7, 0.5), (sx * (W / 2 - 0.03), -1.05, 2.2), 'glass'))
+        parts.append(boxo(f'{name}_handle', (0.03, 0.16, 0.04), (sx * (W / 2 - 0.02), -0.55, 1.75), 'metal'))
+    parts.append(boxo(f'{name}_roofhatch', (0.7, 0.6, 0.08), (0, -0.85, 2.6), 'paint'))
+    parts.append(tube(f'{name}_exhaust', (W / 2 - 0.12, -0.05, 1.0), (W / 2 - 0.12, -0.05, 2.75), 0.06, 'metal', 8))
+    # 荷台：床・横の板・後ろの板と、幌（骨の弧を浮かせて見せる）
+    y0, y1 = 0.05, 3.55
+    parts.append(boxo(f'{name}_bed', (W, y1 - y0, 0.16), (0, (y0 + y1) / 2, 1.22), 'metal'))
+    for sx in (-1, 1):
+        parts.append(boxo(f'{name}_bside', (0.07, y1 - y0, 0.55), (sx * (W / 2 - 0.035), (y0 + y1) / 2, 1.57), 'paint', bev=0.01))
+        for k in range(5):
+            parts.append(boxo(f'{name}_rib', (0.05, 0.06, 0.5), (sx * (W / 2 + 0.005), y0 + 0.3 + k * 0.72, 1.57), 'paint'))
+    parts.append(boxo(f'{name}_bback', (W - 0.1, 0.07, 0.55), (0, y1 - 0.03, 1.57), 'paint', bev=0.01))
+    parts.append(boxo(f'{name}_bfront', (W - 0.1, 0.07, 0.55), (0, y0 + 0.03, 1.57), 'paint', bev=0.01))
+    parts.append(arch(f'{name}_canvas', W + 0.02, 3.12 - 1.84, 0.62, y0 + 0.02, y1 - 0.25, 1.84, 'canvas', 10))
+    # 幌の後ろの垂れ（半分巻き上げた布）
+    parts.append(boxo(f'{name}_flap', (W - 0.3, 0.08, 0.32), (0, y1 - 0.2, 2.95), 'canvas', bev=0.03))
+    for sx in (-1, 1):
+        parts.append(boxo(f'{name}_tl', (0.12, 0.05, 0.16), (sx * (W / 2 - 0.2), y1 + 0.03, 1.05), 'taillight'))
+    parts.append(boxo(f'{name}_rbump', (W - 0.3, 0.12, 0.14), (0, y1 + 0.05, 0.78), 'metal'))
+    # 予備の車輪（荷台の下・運転席の後ろ）
+    parts.append(cyl(f'{name}_spare', r, 0.36, (0, -0.02, 1.28), 'y', 18, 'rubber'))
+    # 車輪：前 1 軸・後ろ 2 軸（後ろは 2 本並び）
+    parts += wheels(name, (-W / 2 + 0.24, W / 2 - 0.24), (-2.45,), r, 0.36, hub='metal')
+    parts += wheels(name, (-W / 2 + 0.24, W / 2 - 0.24), (1.25, 2.55), r, 0.42, hub='metal')
+    return join(name, parts)
+
+def mil_jeep(name):
+    """軍の四駆：箱形の車体・平らな鼻・立った前の窓・幌の屋根・後ろに予備の車輪。長さ 4.5 m"""
+    W = 1.9; r = 0.4
+    lower = [(-2.2, 0.48), (-2.25, 0.62), (-2.22, 1.1), (-0.95, 1.16), (-0.85, 1.22), (2.15, 1.22), (2.2, 1.15), (2.2, 0.48)]
+    body = prism(f'{name}_body', lower, -W / 2, W / 2, 'paint'); bevel(body, 0.05, 2, 35)
+    for y in (-1.35, 1.25):
+        c = cyl('arch', r + 0.1, W + 0.4, (0, y, r), 'x', 24, 'rubber'); cut(body, c); bpy.data.objects.remove(c)
+    parts = [body]
+    # 前の窓（枠と 2 枚のガラス）
+    parts.append(boxo(f'{name}_wframe', (W - 0.1, 0.06, 0.62), (0, -0.88, 1.53), 'paint'))
+    for sx in (-1, 1):
+        parts.append(boxo(f'{name}_wind', (0.78, 0.07, 0.48), (sx * 0.43, -0.88, 1.53), 'glass'))
+    # 幌の屋根（箱）と後ろの窓のある布
+    parts.append(boxo(f'{name}_top', (W - 0.04, 2.9, 0.08), (0, 0.55, 1.86), 'canvas', bev=0.03))
+    for sx in (-1, 1):
+        parts.append(boxo(f'{name}_sidec', (0.04, 2.7, 0.6), (sx * (W / 2 - 0.02), 0.6, 1.53), 'canvas'))
+        parts.append(boxo(f'{name}_sidew', (0.045, 0.8, 0.32), (sx * (W / 2 - 0.02), 0.0, 1.58), 'glass'))
+    parts.append(boxo(f'{name}_backc', (W - 0.06, 0.04, 0.6), (0, 1.98, 1.53), 'canvas'))
+    # 格子・灯・バンパー・鏡・予備の車輪・燃料の缶
+    parts.append(boxo(f'{name}_grille', (1.0, 0.05, 0.4), (0, -2.24, 0.86), 'plastic'))
+    for sx in (-1, 1):
+        parts.append(cyl(f'{name}_hl', 0.11, 0.06, (sx * 0.62, -2.25, 0.88), 'y', 12, 'light'))
+        parts.append(boxo(f'{name}_tl', (0.1, 0.04, 0.16), (sx * (W / 2 - 0.12), 2.22, 0.9), 'taillight'))
+        parts.append(boxo(f'{name}_mir', (0.06, 0.16, 0.2), (sx * (W / 2 + 0.1), -0.9, 1.45), 'plastic'))
+        parts.append(tube(f'{name}_mirarm', (sx * (W / 2 - 0.04), -0.9, 1.32), (sx * (W / 2 + 0.1), -0.9, 1.4), 0.015, 'metal', 5))
+        parts.append(boxo(f'{name}_flare', (0.12, 1.1, 0.08), (sx * (W / 2 + 0.03), -1.35, 0.98), 'plastic'))
+        parts.append(boxo(f'{name}_flarer', (0.12, 1.0, 0.08), (sx * (W / 2 + 0.03), 1.25, 0.98), 'plastic'))
+    parts.append(boxo(f'{name}_fbump', (W + 0.1, 0.16, 0.18), (0, -2.3, 0.55), 'metal', bev=0.02))
+    parts.append(boxo(f'{name}_rbump', (W, 0.14, 0.14), (0, 2.26, 0.55), 'metal'))
+    parts.append(cyl(f'{name}_spare', r, 0.26, (0.35, 2.42, 1.0), 'y', 18, 'rubber'))
+    parts.append(boxo(f'{name}_jerry', (0.18, 0.34, 0.46), (-0.55, 2.36, 0.98), 'paint', bev=0.02))
+    parts.append(tube(f'{name}_antenna', (-W / 2 + 0.1, 1.9, 1.2), (-W / 2 + 0.18, 2.1, 3.0), 0.012, 'metal', 5))
+    parts += wheels(name, (-W / 2 + 0.18, W / 2 - 0.18), (-1.35, 1.25), r, 0.3, hub='metal')
+    return join(name, parts)
+
+if os.environ.get('SET') == 'military':
+    objs = [mil_truck('mil_truck'), mil_jeep('mil_jeep')]
+else:
+    objs = [car('car_small', 'small'), car('car_wagon', 'wagon'), pickup('pickup'), tractor('tractor'), bicycle('bicycle'), fuel_pump('fuel_pump')]
 # 三角形にして数える
 for o in objs:
     bpy.context.view_layer.objects.active = o
@@ -303,8 +411,9 @@ if preview:
         cam.rotation_euler = (math.radians(90) - el, 0, az)
         scn.render.filepath = os.path.join(preview, fname)
         bpy.ops.render.render(write_still=True)
-    shoot('vehicles.png', 35)          # 前の斜め（前は -Y）
-    shoot('vehicles_back.png', 180 + 35)
+    pre = 'military' if os.environ.get('SET') == 'military' else 'vehicles'
+    shoot(f'{pre}.png', 35)          # 前の斜め（前は -Y）
+    shoot(f'{pre}_back.png', 180 + 35)
     for o in objs: o.location.x = o.location.y = 0
 
 bpy.ops.object.select_all(action='DESELECT')

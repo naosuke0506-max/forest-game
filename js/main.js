@@ -11,6 +11,9 @@ import { planHeights } from './world/heights-plan.js';
 import { planRuins } from './world/ruins-plan.js';
 import { createCave } from './world/cave.js';
 import { createSpire } from './world/spire.js';
+import { createBunker } from './world/bunker.js';
+import { planBase } from './world/base-plan.js';
+import { createBaseFx } from './world/base.js';
 import { createWater } from './world/water.js';
 import { createVillage } from './world/castle.js';
 import { createFloors } from './world/floors.js';
@@ -136,7 +139,7 @@ async function boot() {
   ]);
 
   // 世界を組み立てる（置く順番が大事：木 → 岩 → 草。草は木や岩を避けて生える）。訓練場では、平らな場と壁だけ（world/arena.js）
-  let land, plan = null, zones = null, terrain, water, trees = null, props = null, village, cave, spire = null, groundCover = null, obstacles, floors, sight, arenaWorld = null;
+  let land, plan = null, zones = null, terrain, water, trees = null, props = null, village, cave, spire = null, bunker = null, baseFx = null, groundCover = null, obstacles, floors, sight, arenaWorld = null;
   const env = createEnvironment(app, CONFIG, sky);
   const wind = createWind(app, CONFIG);
   if (arena) {
@@ -155,6 +158,8 @@ async function boot() {
     plan.heights = planHeights(CONFIG.seed, land, plan);
     // 古蹟（北の段の参道・石柱・古祠・石橋。world/ruins-plan.js）：木・小物・草が避けるので、エリア分けより先に決める（2026-12-20）
     plan.ruins = planRuins(CONFIG.seed, land);
+    // 廢營（北東の台地の軍の基地。world/base-plan.js）：木・小物・草が避けるので、エリア分けより先に決める（2026-12-20）
+    plan.base = planBase(land);
     zones = createZones(CONFIG.seed, CONFIG.world.playRadius, land, plan);
     terrain = createTerrain(app, CONFIG, CONFIG.seed, tex.ground, zones, land, plan);
     terrain.setCliffRock(tex.rock?.diffuse);   // 崖は岩を横から貼る（2026-12-19）
@@ -180,7 +185,7 @@ async function boot() {
     const grassAt = zones ? (x, z) => { const p = zones.weights(x, z).prairie; return p > 0.35 ? 1.25 * Math.min(1, p) : 0; } : null;
     sight = createSight(terrain.heightAt, {
       grassAt,
-      openAt: (x, y, z) => land.cave.voidAt(x, y, z),   // 地面の下でも、洞窟の空いた所は見通せる（洞窟の中どうしは見える。岩はさえぎる）
+      openAt: (x, y, z) => land.cave.voidAt(x, y, z) || !!land.bunker?.voidAt(x, y, z),   // 地面の下でも、洞窟と地下壕の空いた所は見通せる（中どうしは見える。岩はさえぎる）
     });
     for (const t of trees?.trunks || []) t.sight = sight.addCyl(t.x, t.z, t.r, terrain.heightAt(t.x, t.z) - 0.3, t.top);   // t.sight：切り倒した時に切り株の高さへ（game/wood.js）
     for (const b of props?.blockers || []) sight.addCyl(b.x, b.z, b.r, b.y0, b.y1);
@@ -191,6 +196,11 @@ async function boot() {
     // 垂冰窟（2026-12-20。world/spire.js。形は world/spire-plan.js）：北の段の縦穴と裂け目の岩の壁・細かい地面・底の池・凍った岩の針。
     //   石段と古蹟の石は村の入れ物（world/ruins.js。createVillage が作る）
     spire = createSpire(app, land, { obstacles, terrain, sight, rockTex: tex.rock, waterMat: water.lakeMaterial, seed: CONFIG.seed });
+    // 地下壕（2026-12-20。world/bunker.js）：入口の切り通しの細かい地面と、点いたままの灯り（光の板・カメラに近い 4 つだけ本物の光）。
+    //   コンクリートの形は村の入れ物（createVillage が作る）
+    bunker = createBunker(app, land, { terrain, lamps: [...(village.bunker?.lamps || []), ...(village.base?.lamps || [])] });   // 廢營の灯りも一緒に描く
+    // 廢營（2026-12-20。world/base.js）：金網と鉄条網（透ける板）と、見張り塔の探照灯の光の筋（夜だけ）。柱・塔・兵舎は村の入れ物
+    baseFx = createBaseFx(app, village.base);
     // 地面を覆う草（自分の周りだけ。短い草・穂・白い花・大草原の背の高い草）
     groundCover = grassTex ? createGroundCover(app, CONFIG, CONFIG.seed, terrain, obstacles, grassTex, zones) : null;
   }
@@ -214,6 +224,8 @@ async function boot() {
     if (player.falling && land.cave.inShaft(cp.x, cp.y, cp.z)) return land.cave.inShaft(x, y, z, 0.4);
     // 教会の隠し扉の梯子に掴まっている間：カメラは縦穴の中か、教会の床より上（縦穴の壁の外の岩や地面の下が見えないように）
     if (player.ladder) { const K = land.cave.crypt; return K.top === null || y > K.top - 0.3 || land.cave.inCryptShaft(x, z, y, 0.15); }
+    // 地下壕の中（2026-12-20）：通路・部屋・縦穴の空いた所だけ（壁・天井から 0.25 m より中）。縦坑舎の中はふつうの家と同じ（壁は視線の箱）
+    if (land.bunker && land.bunker.inside(cp.x, cp.z, cp.y) > 0.3) return land.bunker.camOk(x, y, z);
     if (land.cave.inside(cp.x, cp.z, cp.y) < 0.3) return true;
     const q = land.cave.at(x, z);
     return !!q && q.d < -0.3 && y > q.floor + 0.25 && y < q.ceil - 0.3;
@@ -284,7 +296,7 @@ async function boot() {
   const IDLE = { attack: false, left: false, dodge: false, use: false, moveX: 0, moveY: 0 };
 
   // 今どこか：lobby（題の画面・大廳）→ intro（マップの紹介）→ coffin（棺桶の中）→ play（試合）。教練と ?intro=0 は lobby から play へ
-  let stage = 'lobby', session = null, deepK = 0, caveK = 0, spireK = 0, lampK = 0;
+  let stage = 'lobby', session = null, deepK = 0, caveK = 0, spireK = 0, bunkerK = 0, lampK = 0;
   app.on('update', (dt) => {
     // 題の画面・大廳にいる間は、その 3D だけを動かす（森は描かず、動かさない。森の音も止める）
     const lobbyOn = hall.active || titleScene.active || stage === 'lobby';
@@ -324,7 +336,12 @@ async function boot() {
     // 垂冰窟の縦穴の中は、深いほど空と太陽の光が弱い（上は空へ開いているので、洞窟より明るい。world/spire-plan.js の dark）。霧は少しだけ薄く
     spireK += ((land.spire?.dark(cp.x, cp.y, cp.z) ?? 0) - spireK) * Math.min(1, dt * 2);
     const darkK = Math.max(caveK, spireK);
-    timeOfDay.setLocal({ fog: (1 + 1.3 * deepK) * (1 - 0.85 * caveK) * (1 - 0.4 * spireK) * (stage === 'intro' ? intro.fog : 1), light: (1 - 0.35 * deepK) * (1 - 0.5 * darkK), sun: 1 - 0.7 * darkK, fx: 1 - caveK });
+    // 地下壕の中（world/bunker-plan.js の dark）：岩とコンクリートの下なので、空と太陽の光はほとんど届かない（中は点いたままの灯りで照らす）。霧も薄く
+    bunkerK += ((land.bunker?.dark(cp.x, cp.y, cp.z) ?? 0) - bunkerK) * Math.min(1, dt * 2);
+    bunker?.update(dt, cp.x, cp.y, cp.z, lampK);
+    baseFx?.update(dt, lampK, cp);
+    const shutK = Math.max(caveK, bunkerK);
+    timeOfDay.setLocal({ fog: (1 + 1.3 * deepK) * (1 - 0.85 * shutK) * (1 - 0.4 * spireK) * (stage === 'intro' ? intro.fog : 1), light: (1 - 0.35 * deepK) * (1 - Math.max(0.5 * darkK, 0.6 * bunkerK)), sun: 1 - Math.max(0.7 * darkK, 0.92 * bunkerK), fx: 1 - shutK });
     trees?.setDrawDistance?.(CONFIG.world.drawDistance * (1 - 0.45 * deepK));
     timeOfDay.update(dt);
     sunGlare.update(dt);
@@ -332,7 +349,7 @@ async function boot() {
     water.update(dt, player.camera);   // 川のさざ波・滝の筋を流し、滝壺のしぶきをカメラへ向ける
     air.update(dt);
     // 音：聞く人の位置と向き。家の中では外の音がこもる
-    const inside = Math.max(village?.insideHouse?.(cp.x, cp.z) && player.position.y > terrain.heightAt(cp.x, cp.z) + 0.25 ? 1 : 0, caveK);   // 家の中・洞窟の中は外の音がこもる
+    const inside = Math.max(village?.insideHouse?.(cp.x, cp.z) && player.position.y > terrain.heightAt(cp.x, cp.z) + 0.25 ? 1 : 0, caveK, bunkerK);   // 家の中・洞窟・地下壕の中は外の音がこもる
     indoorK += (Math.max(inside, session?.underwater ? 1 : 0) - indoorK) * Math.min(1, dt * 3);   // 水の中でも外の音がこもる
     audio.setListener(cp.x, cp.y, cp.z, player.yaw, indoorK);
     ambience.update(dt);
@@ -350,7 +367,7 @@ async function boot() {
   }
 
   // 確認用（自動テストから状態を読むため）
-  window.__forest = { app, player, obstacles, terrain, trees, props, wind, timeOfDay, zones, groundCover, village, skyLights, skyOcclusion, air, floors, sight, land, water, plan, cave, spire, intro, coffins, arena: arenaWorld,
+  window.__forest = { app, player, obstacles, terrain, trees, props, wind, timeOfDay, zones, groundCover, village, skyLights, skyOcclusion, air, floors, sight, land, water, plan, cave, spire, bunker, baseFx, intro, coffins, arena: arenaWorld,
     get stage() { return stage; } };
 
   // 設定のうち森に関わる分（視点）。変わるたびに反映する

@@ -25,6 +25,7 @@ const VEHICLE_MATS = {
   plastic: { c: [0.09, 0.09, 0.095], gloss: false },
   seat: { c: [0.13, 0.12, 0.12], gloss: false },
   metal: { c: [0.36, 0.37, 0.39], gloss: false },
+  canvas: { c: [0.24, 0.26, 0.17], gloss: false },   // 軍の車の幌（2026-12-20。assets/village/military.glb）
 };
 
 /** 横の向き（ヨー）・前後の傾き（ピッチ）・横の傾き（ロール）から回転を作る（度） */
@@ -219,6 +220,8 @@ export function createVillageItems(app, config) {
   async function loadVehicles(v) {
     if (!vehicles.length) return;
     const models = await readGlb(`${ROOT}/vehicles.glb?v=${v}`);
+    // 廢營の軍の車（2026-12-20）は別の模型（tools/make_vehicles.py を SET=military で）。置く時だけ読む
+    if (vehicles.some((it) => it.id.startsWith('mil_'))) Object.assign(models, await readGlb(`${ROOT}/military.glb?v=${v}`));
     const byGroup = new Map();
     for (const it of vehicles) {
       if (!byGroup.has(it.group)) byGroup.set(it.group, []);

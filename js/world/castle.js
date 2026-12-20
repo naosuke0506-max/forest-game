@@ -19,6 +19,8 @@ import { buildRoadside } from './roadside.js';
 import { buildLandmarks } from './landmarks.js';
 import { buildHeights } from './heights.js';
 import { buildRuins } from './ruins.js';
+import { buildBunker } from './bunker.js';
+import { buildBase } from './base.js';
 import { placeVillageLife } from './village-life.js';
 import { buildPlaza } from './plaza.js';
 import { createVillageItems } from './village-items.js';
@@ -183,6 +185,12 @@ export function createVillage(app, config, terrain, obstacles, zones, floors, si
   // 垂冰窟の石段と古蹟（2026-12-20。マップの完成の ③。world/ruins.js。縦穴の形は world/spire-plan.js、岩の壁は world/spire.js）。同じ入れ物に貯める
   const ruins = land?.spire ? buildRuins(B, { land, rp: plan?.ruins, terrain, obstacles, floors, sight, seed: config.seed }) : null;
   if (ruins) footprints.push(...ruins.footprints);
+  // 地下壕（2026-12-20。マップの完成の ④。world/bunker.js。形と床・壁の計算は world/bunker-plan.js）：入口・通路・部屋・家具・縦穴の螺旋の階段・縦坑舎。同じ入れ物に貯める
+  const bunker = land?.bunker ? buildBunker(B, { land, terrain, obstacles, floors, sight, seed: config.seed }) : null;
+  if (bunker) footprints.push(...bunker.footprints);
+  // 廢營（2026-12-20。マップの完成の ④。world/base.js。配置は world/base-plan.js）：金網の柱・見張り塔・兵舎・電波塔・発着場・門・土嚢・軍の車。同じ入れ物に貯める
+  const base = plan?.base ? buildBase(B, { base: plan.base, terrain, obstacles, floors, sight, items, seed: config.seed }) : null;
+  if (base) footprints.push(...base.footprints);
   const life = plan ? placeVillageLife({ plan, terrain, land, obstacles, sight, items, solid, seed: config.seed, used: usedList, avoid: plan.specials || [] }) : null;
 
   // ---- 形にして描く（質感ごとに 1 つ） ----
@@ -236,5 +244,5 @@ export function createVillage(app, config, terrain, obstacles, zones, floors, si
       m.update();
     });
   }
-  return { houses, triangles: tris, footprints, hides, covers, insideHouse, furniture, doors, materials, roadside, landmarks, heights, ruins, items, life, interior };   // roadside：街灯を夜に点ける（update）   // materials：村の質感（棺桶 render/coffin.js が木の質感を使う）
+  return { houses, triangles: tris, footprints, hides, covers, insideHouse, furniture, doors, materials, roadside, landmarks, heights, ruins, bunker, base, items, life, interior };   // roadside：街灯を夜に点ける（update）   // materials：村の質感（棺桶 render/coffin.js が木の質感を使う）
 }
