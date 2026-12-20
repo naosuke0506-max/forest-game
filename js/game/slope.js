@@ -31,3 +31,26 @@ export function slopeAhead(heightAt, x, z, y, dx, dz) {
   if (y != null && Math.abs(y - h) > 0.12) return 0;   // 家の床・階段・橋の上
   return (heightAt(x + dx * SLOPE.probe, z + dz * SLOPE.probe) - h) / SLOPE.probe;
 }
+
+/**
+ * 崖（2026-12-19。地形を作り直して高い崖ができた）：地面の一番急な向きの傾きが上れないほどの所では、進む向きから上る分を取り除く
+ * （崖に沿って横へは動ける）。前は進む向きの傾きだけを見ていたので、崖を斜めに進むと上れた
+ * @param {(x: number, z: number) => number} heightAt 地面の高さ
+ * @param {number} y 今の足の高さ（家の床・階段・橋の上なら坂は関係ない）
+ * @param {number} dx 進む向き（長さ 1）
+ * @returns {{ dx: number, dz: number, k: number }} 進む向き（長さ 1 以下。崖に押しつけると短くなる）と、速さの倍率
+ */
+export function slopeMove(heightAt, x, z, y, dx, dz) {
+  const h = heightAt(x, z);
+  if (y != null && Math.abs(y - h) > 0.12) return { dx, dz, k: 1 };
+  const e = SLOPE.probe;
+  const gx = (heightAt(x + e, z) - heightAt(x - e, z)) / (2 * e), gz = (heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
+  const G = Math.hypot(gx, gz), up = dx * gx + dz * gz;
+  if (G > SLOPE.wall[0] && up > 0) {
+    const cut = (smooth(SLOPE.wall[0], SLOPE.wall[1], G) * up) / (G * G);
+    dx -= gx * cut; dz -= gz * cut;
+  }
+  const l = Math.hypot(dx, dz);
+  if (l < 1e-3) return { dx: 0, dz: 0, k: 0 };
+  return { dx, dz, k: slopeSpeed((heightAt(x + (dx / l) * e, z + (dz / l) * e) - h) / e) };
+}

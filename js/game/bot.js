@@ -21,6 +21,8 @@ import { techSetOf } from './techniques.js';
 import { breathLevel, HEAR_REACH } from './hiding.js';
 
 const DEG = Math.PI / 180;
+const CHASE_EVERY = 2.5;   // 崖の上・下の相手を追う道順を作り直す間（秒。2026-12-19）
+const EDGE = 1.6;          // 進む向きの 1 m 先がこれより深く下がっていれば進まない（崖の縁。2026-12-19）
 /** 試合の計算が体の位置と向きを決める行動（その間、bot は体を動かさない・向きを変えない） */
 const SCRIPTED_ACTS = new Set(['critical', 'critted', 'downed', 'getup', 'hideIn', 'hideOut', 'search', 'drag', 'dragged', 'ult', 'control']);
 const wrap = (a) => ((a + 540) % 360) - 180;
@@ -63,10 +65,25 @@ export function createBot(fighter, rng, fighters) {
   const f = fighter;
   const w = () => WEAPONS[f.weapon];
 
-  function pickGoal(areaRadius) {
-    const r = Math.sqrt(rng.next()) * areaRadius * 0.85;
-    const a = rng.next() * Math.PI * 2;
-    b.goal = { x: Math.cos(a) * r, z: Math.sin(a) * r };
+  function pickGoal(areaRadius, world = null) {
+    for (let k = 0; k < 8; k++) {
+      const r = Math.sqrt(rng.next()) * areaRadius * 0.85;
+      const a = rng.next() * Math.PI * 2;
+      b.goal = { x: Math.cos(a) * r, z: Math.sin(a) * r };
+      // 崖の上の高い所（北の段・天祠の山）と崖の面は選ばない。中嶽の上は頂の村だけ（2026-12-19）
+      if (!world?.route || world.heightAt(b.goal.x, b.goal.z) <= 6 || world.villageAt?.(b.goal.x, b.goal.z)) return;
+    }
+  }
+  /**
+   * 地上の道順（2026-12-19。game/land-route.js）：b.goal へまっすぐ行けなければ（崖をまたぐ）、道をたどる道順を作る。
+   * @returns {boolean} 行けるか（行けなければ b.goal を消す）
+   */
+  function landRoute(world) {
+    if (!world.route || !b.goal) return true;
+    const pts = world.route.route(f.x, f.z, b.goal.x, b.goal.z);
+    if (!pts) { b.goal = null; return false; }
+    if (pts.length > 1) b.route = { pts, i: 0, why: 'land' };
+    return true;
   }
 
   /**
@@ -132,6 +149,7 @@ export function createBot(fighter, rng, fighters) {
     let best = null, bestScore = Infinity;
     for (const [t, k] of b.known) {
       if (!(k.seen || k.tracked) || !t.alive || t.hidden) continue;   // 見えている人と、見つけてから居場所が分かっている人（隠れている人は分からない）
+      if (b.unreach?.t === t && b.clock < b.unreach.until) continue;   // 道でも行けない所（崖の上）にいる相手は、しばらく狙わない
       if (!wantsFight(t)) continue;                      // 戦わないと決めた bot は狙わない
       const d = Math.hypot(t.x - f.x, t.z - f.z);
       const score = d * (0.7 + 0.3 * (t.stats.hp / t.stats.maxHp)) * (t.helpless > 0 ? 0.3 : 1) * (t.creature ? 1.3 : 1);   // 無防備な相手は真っ先に。同じくらいの近さなら英雄を先に
@@ -158,16 +176,17 @@ export function createBot(fighter, rng, fighters) {
       // 洞窟の口に着いた：中へ入っていく
       if (b.goal?.cave && world.cave && caveRoute(world, false)) { b.goal = null; return; }
       if (b.goal && b.waitTimer <= 0) b.waitTimer = 1 + rng.next() * 3;
-      pickGoal(world.areaRadius);
+      pickGoal(world.areaRadius, world);
       // ときどき、近くの洞窟の口へ向かう（中を探しに行く）
       if (world.cave && rng.next() < 0.14) {
         const e = world.cave.entrances.filter((q) => Math.hypot(q.x, q.z) < world.areaRadius - 6).sort((p, q) => Math.hypot(p.x - f.x, p.z - f.z) - Math.hypot(q.x - f.x, q.z - f.z))[0];
         if (e && Math.hypot(e.x - f.x, e.z - f.z) < 110) b.goal = { x: e.x, z: e.z, cave: e.id };
       }
+      if (!landRoute(world) || b.route) return;   // 行けない所は選び直す・崖をまたぐ所へは道をたどる（2026-12-19）
     }
     if (Math.hypot(f.x - b.lastX, f.z - b.lastZ) < 0.15 && b.input.forward > 0) b.stuckTimer += 0.3;
     else b.stuckTimer = 0;
-    if (b.stuckTimer > 1.2) { pickGoal(world.areaRadius); b.stuckTimer = 0; }
+    if (b.stuckTimer > 1.2) { pickGoal(world.areaRadius, world); b.stuckTimer = 0; if (!landRoute(world) || b.route) return; }
     b.input.yaw = yawTo(f, b.goal.x, b.goal.z);
     b.input.forward = b.waitTimer > 0 ? 0 : 1;
     b.input.strafe = 0;
@@ -208,9 +227,24 @@ export function createBot(fighter, rng, fighters) {
     b.input.forward = 1;
     b.input.strafe = 0;
     if (r.sideT > 0) { r.sideT -= 0.25; b.input.forward = 0.3; b.input.strafe = r.side; }   // 横へよける
-    b.input.run = r.why === 'hide' || d > 6;
+    b.input.run = r.why === 'hide' || r.why === 'chase' || d > 6;
     b.input.attack = false;
     b.input.guard = false;
+  }
+  /**
+   * 崖の上・下の相手を追う（2026-12-19。game/land-route.js）：まっすぐ行けなければ、道をたどって回り込む道順を作る（CHASE_EVERY 秒ごとに作り直す）。
+   * 道でも行けない相手（北の段の上など）は、しばらく狙わない（b.unreach）
+   */
+  function chaseRoute(world) {
+    const t = b.target, R = world.route;
+    if (b.route?.why === 'chase' && b.route.target !== t) b.route = null;   // 追っていた相手が替わった・倒れた
+    if (!t || !R || (b.route && b.route.why !== 'land' && b.route.why !== 'chase')) return;
+    const d = Math.hypot(t.x - f.x, t.z - f.z);
+    if (d < 6 || R.straight(f.x, f.z, t.x, t.z)) { if (b.route?.why === 'chase' || b.route?.why === 'land') b.route = null; return; }
+    if (b.route?.why === 'chase' && b.route.target === t && b.clock < b.route.until) return;
+    const pts = R.route(f.x, f.z, t.x, t.z);
+    if (!pts) { b.unreach = { t, until: b.clock + 10 }; b.route = null; b.target = null; return; }
+    b.route = { pts, i: 0, why: 'chase', target: t, until: b.clock + CHASE_EVERY };
   }
   /** 隠れ場所への道順。すでに同じ階の近く（同じ家の中）にいれば、まっすぐ向かう */
   const routeTo = (spot, why) => {
@@ -320,6 +354,7 @@ export function createBot(fighter, rng, fighters) {
     perceive(world, b.lastThink || 0.2);
     b.target = pickTarget();
     if (b.target) b.look = null;
+    chaseRoute(world);   // 崖の上・下の相手は、道をたどって回り込む（2026-12-19）
     // 必殺技（game/ultimate.js。1 つの試合で 1 回）：もしもの時にだけ使う（利用者の指示 2026-11-25）。
     //   体力が 3 割を切って、衝撃波の届く所に見えている敵がいる・体力 6 割未満で 2 人に迫られた・3 人に囲まれた
     //   弓兵（颶風一矢は遠くへ放つ大矢）：体力が 4 割5分を切って、70 m 以内に分かっている敵がいる（建物越しでも大矢は届く）
@@ -564,6 +599,12 @@ export function createBot(fighter, rng, fighters) {
       // 鎖童の騎頸で肩に乗られている間は向きを変えない（すぐ後ろの上にいる鎖童の方へ向き直ろうとして、回り続けないように。2026-12-06）
       const turnRate = (BODY_TURN.turn[f.weight] || BODY_TURN.turn.medium) * (f.riddenBy ? 0 : f.stun > 0 ? 0.3 : 1);
       const turned = { ...b.input, yaw: f.yaw + Math.sign(dYaw) * Math.min(Math.abs(dYaw), turnRate * dt) };
+      // 崖の縁（2026-12-19）：進む向きの 1 m 先が EDGE m より深く下がっていれば、そちらへは進まない（中嶽の棚の道で戦っても落ちない。泳いでいる時は別）
+      if ((turned.forward || turned.strafe) && world.groundAt && !f.swimming) {
+        const a = turned.yaw * DEG, mx = -Math.sin(a) * turned.forward + Math.cos(a) * turned.strafe, mz = -Math.cos(a) * turned.forward - Math.sin(a) * turned.strafe, ml = Math.hypot(mx, mz);
+        const y0 = f.y ?? world.heightAt(f.x, f.z);
+        if (ml > 0.01 && y0 - world.groundAt(f.x + mx / ml, f.z + mz / ml, y0) > EDGE) { turned.forward = 0; turned.strafe = 0; b.stuckTimer += dt * 2; }
+      }
       const mag = moveFighter(f, turned, dt, world);
       f.gait = mag > 0.05 ? (turned.run && canRun(f) ? 'run' : 'walk') : 'still';   // 足音の大きさ（game/senses.js）
       return mag;

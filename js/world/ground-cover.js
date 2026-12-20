@@ -161,6 +161,7 @@ export function createGroundCover(app, config, seed, terrain, obstacles, texture
         const sh = k.size[1][0] + (k.size[1][1] - k.size[1][0]) * rnd.next();
         const yaw = rnd.next() * 360;
         if (zones?.paved?.(x, z)) continue;   // アスファルトと広場の石畳の上には生えない（乱数を全部使ってから外す＝ほかの草の場所は前と同じ。2026-11-22）
+        if (terrain.normalAt(x, z)[1] < 0.8) continue;   // 崖（傾き 0.75 より急な所）には生えない（2026-12-19。乱数を使ってから外す）
         items.push({ kind, x, z, y: terrain.heightAt(x, z) - 0.03, yaw, sw, sh });
       }
     }

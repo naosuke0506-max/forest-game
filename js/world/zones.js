@@ -2,7 +2,7 @@
 //   その他：森と草原が混ざる森（mixed）
 //   北西：深い森（deep）。木が密で、空がほぼ葉で覆われる。霧も濃い。北の山のふもとまで
 //   東：大草原（prairie）。木はまばらで、背の高い草が茂る
-//   村（castle という名前のまま）：山邑・川邑・野邑の 3 つ（world/villages.js）。家・広場・畑のまわり。木や岩を置かない
+//   村（castle という名前のまま）：嶺邑（中嶽の頂）・湖邑・野邑の 3 つ（world/villages.js。2026-12-19 に置き直した）。家・広場・畑のまわり。木や岩を置かない
 //   道（path）：村と村・盆地の真ん中・北西の深い森をつなぐ曲がりくねった土の道（world/villages.js）
 // 地図の上で北は -Z、東は +X。境目はノイズで揺らし、なめらかに混ぜる。
 // 2026-11-14（利用者の指示：マップを自然に）：深い森と大草原を、扇形から、まわりの形が揺れた丸い広がりに変えた。
@@ -22,14 +22,15 @@ export const ZONE_NAMES = { mixed: '混淆林', deep: '幽邃林', prairie: '大
  */
 export function createZones(seed, radius, land = null, plan = null) {
   const centerR = radius * 0.34;              // 中央の森の半径（約 60m）
-  // 村（2026-11-14 から 3 つ。world/villages.js）：村の広がり（家・広場・畑のまわり）が「村」のエリア。castle は一番大きい川邑
+  // 村（2026-11-14 から 3 つ。world/villages.js）：村の広がり（家・広場・畑のまわり）が「村」のエリア。castle は真ん中の山の頂の嶺邑（2026-12-19）
   const villages = plan ? plan.villages : [];
-  const main = villages.find((v) => v.id === 'river') || villages[0] || { x: 0, z: 0 };
+  const main = villages.find((v) => v.id === 'summit') || villages[0] || { x: 0, z: 0 };
   const castle = { x: main.x, z: main.z };
   // 深い森（北西）と大草原（東）の広がり：真ん中と半径。縁はノイズで揺らす
+  // 2026-12-19（半径 240 m に広げた）：深い森は北西（北の段の崖のふもと〜西の道）、大草原は東（中嶽と東の山の間）。中瀑と滝壺は深い森に入れない
   const blobs = {
-    deep: { x: -110, z: -64, r: 78 },   // 滝と滝壺は入れない（深い森は霧が濃く、滝が見えなくなるため）
-    prairie: { x: 108, z: -8, r: 78 },
+    deep: { x: -150, z: -70, r: 72 },
+    prairie: { x: 160, z: -30, r: 62 },
   };
   const sectors = { deep: { ang: 320, half: 50 }, prairie: { ang: 95, half: 45 } };   // 向き（ミニマップなどで使う）
 
@@ -77,10 +78,12 @@ export function createZones(seed, radius, land = null, plan = null) {
   const inTower = (x, z) => !!plan?.heights?.inTower(x, z);
   /** 洞窟の中か（0〜1。y があれば岩山の上は外） */
   const caveAt = (x, z, y = null) => (land?.cave ? land.cave.inside(x, z, y) : 0);
-  /** 木の多さ（中央の森を 1 とした倍率）。道の上・村の家のまわり・川と岸・洞窟には置かない。山の高い所はまばら */
+  /** 崖の面（0〜1。world/landform.js の cliff。2026-12-19）：木を置かない */
+  const cliff = (x, z) => (land?.cliff ? land.cliff(x, z) : 0);
+  /** 木の多さ（中央の森を 1 とした倍率）。道の上・村の家のまわり・川と岸・洞窟・崖の面には置かない。山の高い所はまばら */
   function treeDensity(x, z) {
     const w = weights(x, z);
-    return (w.mixed * 1 + w.deep * 3.2 + w.prairie * 0.06) * (1 - path(x, z)) * (1 - wet(x, z)) * (1 - 0.8 * rocky(x, z)) * (1 - caveArea(x, z)) * (1 - highArea(x, z));
+    return (w.mixed * 1 + w.deep * 3.2 + w.prairie * 0.06) * (1 - path(x, z)) * (1 - wet(x, z)) * (1 - 0.8 * rocky(x, z)) * (1 - cliff(x, z)) * (1 - caveArea(x, z)) * (1 - highArea(x, z));
   }
   /** 一番近い村（その広がりの中なら。名前を出す・村の音） */
   const villageAt = (x, z) => (plan ? plan.villageAt(x, z) : null);
@@ -88,6 +91,6 @@ export function createZones(seed, radius, land = null, plan = null) {
   const plazas = plan ? plan.wells.map((w) => w.plaza) : [];   // 村の広場（石畳の足音。audio/sfx.js）
   /** 洞窟の中の、今いる所の名前（風穴・地底洞・大空洞） */
   const caveName = (x, z) => (land?.cave ? land.cave.nameAt(x, z) : '風穴');
-  return { weights, zoneAt, path, paved, trackGrass, treeDensity, wet, rocky, caveArea, highArea, inTower, caveAt, caveName, castle, villages, villageAt, plazas, paths, centerR, sectors, blobs,
+  return { weights, zoneAt, path, paved, trackGrass, treeDensity, wet, rocky, cliff, caveArea, highArea, inTower, caveAt, caveName, castle, villages, villageAt, plazas, paths, centerR, sectors, blobs,
     cave: land?.cave || null };   // cave：洞窟の形（地下の地図。ui/minimap.js）
 }

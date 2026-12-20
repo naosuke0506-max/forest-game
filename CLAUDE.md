@@ -71,8 +71,14 @@
     `js/world/house-life.js`（光の板と、カメラに近い 3 つだけ本物の光）。家の中の Poly Haven の模型は `PROP_INFO` の `inside`（近くだけ描く）。
     撮るときは作業用の場所の `intshot.js`（撮るカメラの近くで本物の光を選ぶよう、`interior.update` を差し替えている）
 - **マップの完成（案）**（2026-12-19。利用者の指示「四階構造・遺跡・神殿・軍事基地・山・氷柱の洞窟の遺跡・夜は霧でダークファンタジーに」）：Claude の案（盆地は残し、まわりの山を歩ける高地にして半径 175 → 230 m・
-  地下／地上／台地／頂の四階・高さで濃さが変わる霧・5 回に分ける）を `docs/DESIGN.md` の「マップの完成：四階とダークファンタジーの霧（案）」と claude.ai の Artifact「森のマップ完成の案」に書いた。利用者の返事待ち
-  - **三階：天渠と望樓**（2026-12-19。利用者の指示「3 階の層である建造物を、橋などで、地上の森以外の高いものを作りましょう」。形・名前は Claude の案）：森の上 25 m を渡る古い石の水道橋「天渠」・螺旋の段で上る塔「望樓」3 つ・川の上の崩れた所の吊り橋「懸橋」。配置は `js/world/heights-plan.js`（今の種 20261031 の時だけ）、形・床・当たり判定・視線は `js/world/heights.js`（`castle.js` が呼ぶ。村と同じ入れ物＝描画命令は増えない）。木・小物・草・電柱が避ける所は `plan.heights` の `clear`・`inTower`・`footAt`。人は止めるが矢・奇跡は通す円は `obstacles.add` の `air`、矢・奇跡が当たるかは `obstacles.blocksShot`。bot は塔を上らない・落ちた時の傷は無い（❓）。直したら、作業用の場所の `l3/walktest.mjs`（計算だけ。上る・渡る・落ちない・くぐる・矢・視線）と `l3shot.js`（本物のページで撮る）を回す
+  地下／地上／台地／頂の四階・高さで濃さが変わる霧・5 回に分ける）を `docs/DESIGN.md` の「マップの完成：四階とダークファンタジーの霧（案）」と claude.ai の Artifact「森のマップ完成の案」に書いた。利用者の返事待ち。
+  2 回目の案（2026-12-19。利用者の指示「真ん中に山を作り、螺旋階段のような地面で登ると村」「洞窟の螺旋の山道で神殿・遺跡・軍事施設へ」「神殿から地上・地下へ滝」「大きな湖」「もっと高低差を」）：地形を作り直し、真ん中の山「中嶽」（62 m・頂の村）・北の神殿 104 m・遺跡の台地 43 m・軍の基地・湖・滝 3 つ。`docs/DESIGN.md` の「2 回目の案：真ん中の螺旋の山・滝・湖」と同じ Artifact。試しの地形と Blender の絵は作業用の場所の `m4/`（`proto.py`・`render_proto.py`）。
+    利用者がおすすめを全部選んだ（作り直す・半径 240 m・外の崖の棚の道・地形から）。5 回に分ける：① 地形と置き直し（2026-12-19 に作った。`docs/DESIGN.md` の「マップ①：地形の作り直し」）→ ② 滝と湖 → ③ 垂冰窟と遺跡 → ④ 基地 → ⑤ 神殿・霧・色
+  - **マップ①**：形は `landform.js` の `LAND`（中嶽 `peak`・北の段 `north`・天祠の山 `temple`・鏡湖 `lake`・川 `RIVER_TOP`／`RIVER_LOW`・滝 `river.falls`）。崖の縁の揺れは向きだけで決める（場所で揺らすと上れる所ができる）。
+    洞窟は中の形を変えず、`cave-plan.js` の `PLACE` で回して動かした（教会と地下の間も一緒に動くので、教会は野邑）。村・道は `villages.js`（螺旋の道と `fixed` の道は揺らさない）、天渠は `heights-plan.js`（柱は川と道を避けて並べる）。
+    崖は上れない（`slope.js` の `slopeMove`＝一番急な向きで見る）。崖の見た目は `ground-blend.js` が急な所に岩を横から貼り、草は急な所に生えない（`ground-cover.js`）。bot は崖をまたぐ所へ道をたどる（`js/game/land-route.js`。`world.route`）。bot・クリーチャーは 1 m 先が 1.6 m より下がっていれば進まない。
+    **地形・村・道を変えたら**、作業用の場所の `m6/` の `top.mjs` → `reach.py`（歩ける所を塗る）・`vil.mjs`（村・道の坂）・`walktest2.mjs`（天渠）・`routetest.mjs`（道案内）・`cavecheck.mjs`（洞窟）を回す
+  - **三階：天渠と望樓**（2026-12-19。利用者の指示「3 階の層である建造物を、橋などで、地上の森以外の高いものを作りましょう」。形・名前は Claude の案）：森の上 25 m を渡る古い石の水道橋「天渠」・螺旋の段で上る塔「望樓」3 つ・川の上の崩れた所の吊り橋「懸橋」。配置は `js/world/heights-plan.js`（今の種 20261031 の時だけ）、形・床・当たり判定・視線は `js/world/heights.js`（`castle.js` が呼ぶ。村と同じ入れ物＝描画命令は増えない）。木・小物・草・電柱が避ける所は `plan.heights` の `clear`・`inTower`・`footAt`。人は止めるが矢・奇跡は通す円は `obstacles.add` の `air`、矢・奇跡が当たるかは `obstacles.blocksShot`。bot は塔を上らない（❓）。落ちた時の傷（2026-12-19。4 m まで無し・20 m で体力全部・深い水は無し）は `combat.js` の `fallHurt`（数は `data.js` の `FALL.hurt`。確かめは作業用の場所の `fall/falltest.mjs`）。直したら、作業用の場所の `l3/walktest.mjs`（計算だけ。上る・渡る・落ちない・くぐる・矢・視線）と `l3shot.js`（本物のページで撮る）を回す
 - **クリーチャーとボス**（2026-12-04）：利用者の案と Claude の案は `docs/DESIGN.md` の「クリーチャーとボス（案）」。
   模型は、利用者が ChatGPT で作った絵をそのまま Tripo に上げて作る（Tripo の指示文は要らない。利用者の指示）
   - **クリーチャー①・村人の成れの果て**（2026-12-04。利用者が決めた：農民は鍬・教導師は本・奴隷は小さい子供で猫背・足に鎖の重り／見た目だけが違うことは無しにする／仕組みを先に作る）：
@@ -227,7 +233,9 @@
     ふだんは `transport.js` の mqtt（MQTT の公開サーバー `PUBLIC_BROKERS`＝Eclipse（443 番。学校の Wi-Fi で通りやすいように主にした）→ EMQX → HiveMQ。アカウント・鍵は要らない）。`RELAY_URL` を書けば Cloudflare の中継に戻る（`server/relay/` は残している）。
     つなぎ直し・溜める・間引く・合図は `socketTransport` で共通。試合の始まりは、子から返事が来るまで送り直す（`net-host.js` の `sendStart`）。
     **この作業の機械からは公開の中継へつなげない**（WebSocket と 443 より外の番号が通らない）。確かめは手元の mosquitto（`apt-get install mosquitto`・`listener 9001`＋`protocol websockets`）で、
-    作業用の場所の `mqtt/transporttest.mjs`（計算だけ 26 項目）・`nettest_mqtt.js`（`?relay=ws://127.0.0.1:9001/mqtt` で別々の 2 つのブラウザー）。Cloudflare の道は `mqtt/relayclient.mjs`
+    作業用の場所の `mqtt/transporttest.mjs`（計算だけ 26 項目）・`nettest_mqtt.js`（`?relay=ws://127.0.0.1:9001/mqtt` で別々の 2 つのブラウザー）。
+    2026-12-19：前の同じブラウザーの 2 つのタブの試験（`nettest_hs3.js` など。URL が `?net=` だけで `relay=local` が無い）は、親が最初の幕で 40 分止まった。マルチを確かめる時は `nettest_mqtt.js` を使う
+    （mosquitto は作業用の場所の `mqtt/m1.conf` で立てる）。Cloudflare の道は `mqtt/relayclient.mjs`
 - **太陽・月のさえぎり**（2026-11-22。利用者の指示：全ての時間帯で、建物や障害物越しに太陽が見えないように）：まぶしさ（`sun-glare.js`）と太陽・月の円盤（`sky-lights.js`）は、
   `sun-glare.js` の `createSkyOcclusion`（地面の起伏・`game/sight.js` の視線をさえぎる物・木の葉）で隠す。新しい建物や大きな物を足すときは、`sight` にも登録する
   （bot の目・三人称のカメラ・太陽が同じ形を使う）。確かめは作業用の場所の `sunshot.js`（朝・昼・夕暮れ・夜に、家の中・家の陰・教会の塔の陰から太陽の方を撮る）

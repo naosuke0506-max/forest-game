@@ -113,8 +113,8 @@ export function buildHeights(B, { hp, terrain, obstacles, floors, sight = null, 
   for (let k = 0; k + 1 < els.length; k++) {
     const e = els[k], f = els[k + 1];
     if (e.kind === 'face' && f.kind === 'face') continue;   // 中望樓の中
-    const a = e.kind === 'face' ? e.s : e.s + PW / 2;
-    const b = f.kind === 'face' ? f.s : f.s - PW / 2;
+    const a = e.kind === 'face' || e.kind === 'abut' ? e.s : e.s + PW / 2;   // abut：天渠の端（地面に着く所）
+    const b = f.kind === 'face' || f.kind === 'abut' ? f.s : f.s - PW / 2;
     const broken = e.kind === 'stump' || f.kind === 'stump';
     if (!broken) {
       // 下の段：大きいアーチ
@@ -137,7 +137,7 @@ export function buildHeights(B, { hp, terrain, obstacles, floors, sight = null, 
       const A2 = archBay({ a, b, crown: crown2, top: cY, D: t2W, N: 14, sa: b - 1.7, closeA: true });
       openings.push({ a: b - 1.7, b, arcY: A2.arcY, tier: 2 });
       const m = (a + b) / 2;
-      archBay({ a: m + P1 / 2, b, crown: crown1, top: bandY, D: t1W, N: 8, sa: gapB, closeA: true });
+      if (gapB < b - 0.05) archBay({ a: m + P1 / 2, b, crown: crown1, top: bandY, D: t1W, N: 8, sa: gapB, closeA: true });   // 塔の壁まで崩れていれば、上の段は残らない
     }
   }
   // 柱（下の段は太く、上の段は細く）。折れた柱は低く、上が崩れている
@@ -153,8 +153,7 @@ export function buildHeights(B, { hp, terrain, obstacles, floors, sight = null, 
   }
 
   // 段の間の帯・上の帯・歩く面・欄干（歩ける所ごと）
-  const segs = [];
-  { const f = els.filter((e) => e.kind === 'face'); segs.push({ s0: f[0].s, s1: f[1].s, a: 'tower', b: 'tower' }, { s0: f[2].s, s1: gapA, a: 'tower', b: 'broken' }, { s0: gapB, s1: f[3].s, a: 'broken', b: 'tower' }); }
+  const segs = hp.decks;   // 歩ける区切り { s0, s1, a, b }（a・b は端の形：tower 塔の壁・broken 崩れた口・abut 地面に着く端）
   const [walkHalf, [parW, parH]] = [T.walkHalf, T.parapet];
   for (const g of segs) {
     // 崩れた口の帯は、少し短く・ぎざぎざに
@@ -163,8 +162,8 @@ export function buildHeights(B, { hp, terrain, obstacles, floors, sight = null, 
     const bs0 = g.a === 'broken' ? g.s0 + 0.1 : g.s0, bs1 = g.b === 'broken' ? g.s1 - 0.1 : g.s1;
     runBox(bs0, bs1, bandW, bandY, Y, { bottom: true, top: false });
     // 歩く面（石畳）・欄干・欄干の外の縁
-    const ext = 0.75;   // 塔の戸口の厚さの分、床を塔の中へ延ばす
-    const w0 = g.s0 - (g.a === 'tower' ? ext : 0), w1 = g.s1 + (g.b === 'tower' ? ext : 0);
+    const ext = 0.75;   // 塔の戸口の厚さの分、床を塔の中へ延ばす（地面に着く端は、地面へ 0.6 m 延ばす）
+    const w0 = g.s0 - (g.a === 'tower' ? ext : g.a === 'abut' ? 0.6 : 0), w1 = g.s1 + (g.b === 'tower' ? ext : g.b === 'abut' ? 0.6 : 0);
     B.quad('cobble', P(bs0, -walkHalf, Y), P(bs1, -walkHalf, Y), P(bs1, walkHalf, Y), P(bs0, walkHalf, Y), UP, 0.82);
     for (const sg of [1, -1]) {
       const l0 = sg * walkHalf, l1 = sg * (walkHalf + parW), l2 = sg * bandW / 2;
@@ -208,7 +207,9 @@ export function buildHeights(B, { hp, terrain, obstacles, floors, sight = null, 
     }
   };
   brokenEnd(gapA, 1);
-  brokenEnd(gapB, -1);
+  const bridgeToTower = els.some((e) => e.kind === 'face' && Math.abs(e.s - gapB) < 0.05);   // 吊り橋が塔の戸口へ渡る（2026-12-19 の置き直しから）
+  if (!bridgeToTower) brokenEnd(gapB, -1);
+  else { const [x, z] = hp.at(gapB + T.tower.wall / 2); addFloor({ cx: x, cz: z, yaw: YAW, hw: T.bridge.half + 0.2, hd: T.tower.wall / 2 + 0.05, y: Y }); }   // 塔の壁の厚さの分の床
 
   // ================= 2. 懸橋（吊り橋） =================
   {
@@ -267,8 +268,10 @@ export function buildHeights(B, { hp, terrain, obstacles, floors, sight = null, 
     const si = els.findIndex((e) => e.kind === 'stump');
     const fallA = si > 0 ? els[si - 1].s + PW / 2 : Infinity, fallB = si > 0 ? els[si + 1].s - PW / 2 : -Infinity;
     const stumpTop = si > 0 ? gAt(els[si].s) + 12.5 + 2.5 : 0;
-    const faces = els.filter((e) => e.kind === 'face');
-    const insideTower = (s) => s < faces[0].s || (s > faces[1].s && s < faces[2].s) || s > faces[3].s;
+    // 塔の中（同じ塔の壁 2 つの間）
+    const spans = [];
+    for (const e of els) if (e.kind === 'face') { const q = spans.find((o) => o.t === e.tower); if (q) q.b = e.s; else spans.push({ t: e.tower, a: e.s, b: e.s }); }
+    const insideTower = (s) => spans.some((o) => s > o.a && s < o.b);
     for (let s = s0 + 0.2; s < s1; s += 0.8) {
       if (insideTower(s)) continue;
       if (s > fallA && s < fallB && !inPier(s)) continue;
@@ -295,6 +298,7 @@ export function buildHeights(B, { hp, terrain, obstacles, floors, sight = null, 
   };
   const stairs = [];
   for (const tw of hp.towers) {
+    const TY = tw.top ?? Y;   // 上の間の床の高さ（中望樓は天渠の高さ。見張りの塔は地面から 24 m）
     const L = (lx, y, lz) => [tw.x + R[0] * lx + U[0] * lz, y, tw.z + R[2] * lx + U[2] * lz];
     const LD = (lx, lz) => v3.norm([R[0] * lx + U[0] * lz, 0, R[2] * lx + U[2] * lz]);
     const yawOf = (lx, lz) => { const d = LD(lx, lz); return (Math.atan2(d[0], d[2]) * 180) / Math.PI; };
@@ -305,11 +309,11 @@ export function buildHeights(B, { hp, terrain, obstacles, floors, sight = null, 
       gMin = Math.min(gMin, g);
       if (Math.abs(lx) <= Hi && Math.abs(lz) <= Hi) gMax = Math.max(gMax, g);
     }
-    const y0 = gMax + 0.12, yb = gMin - 0.8, yTop = Y + Tt.top, gRef = gMin + 0.8;
+    const y0 = gMax + 0.12, yb = gMin - 0.8, yTop = TY + Tt.top, gRef = gMin + 0.8;
     // ---- 螺旋階段の段取り：上の間（天渠の高さ）に着く最後の段は北か南の辺（東西の壁には天渠への戸口がある）。
     //   地面の戸口は、外の地面が床に近い面（坂の上の側）を選ぶ。同じくらいなら好み（tw.prefer）
     const gOutOf = (fn) => { const F = FACE[fn], q = L(F.n[0] * (Ho + 1.5), 0, F.n[1] * (Ho + 1.5)); return H(q[0], q[2]); };
-    const Rise = Y - y0, n0 = Math.ceil(Rise / 2.25);
+    const Rise = TY - y0, n0 = Math.ceil(Rise / 2.25);
     let best = null;
     for (const n of [n0, n0 + 1]) {
       const rise = Rise / n;
@@ -338,8 +342,10 @@ export function buildHeights(B, { hp, terrain, obstacles, floors, sight = null, 
     // ---- 外の壁（戸口・天渠への戸口の穴を開ける）
     const holes = { pz: [], nz: [], px: [], nx: [] };
     holes[doorFace].push({ t0: -0.9, t1: 0.9, y0, y1: y0 + 2.7, kind: 'door' });
-    for (const f of tw.deck) holes[f].push({ t0: -1.1, t1: 1.1, y0: Y, y1: Y + 3.0, kind: 'deck' });
-    if (sight) sight.beginGroup([tw.x, (yb + Y + Tt.top + Tt.spire) / 2, tw.z], R, UP, U, Ho * 2 + 1, Y + Tt.top + Tt.spire - yb + 1, Ho * 2 + 1);
+    for (const f of tw.deck) holes[f].push({ t0: -1.1, t1: 1.1, y0: TY, y1: TY + 3.0, kind: 'deck' });
+    // 見張りの塔：上の間の四方に窓（人は通れない。矢・奇跡は通る）
+    if (tw.windows) for (const fn of Object.keys(FACE)) holes[fn].push({ t0: -1.1, t1: 1.1, y0: TY + 0.9, y1: TY + 2.6, kind: 'window' });
+    if (sight) sight.beginGroup([tw.x, (yb + TY + Tt.top + Tt.spire) / 2, tw.z], R, UP, U, Ho * 2 + 1, TY + Tt.top + Tt.spire - yb + 1, Ho * 2 + 1);
     for (const [fn, F] of Object.entries(FACE)) {
       // 穴で区切った縦の帯ごとに、穴の無い高さの所を箱にする
       const ts = [-F.span, F.span];
@@ -364,8 +370,13 @@ export function buildHeights(B, { hp, terrain, obstacles, floors, sight = null, 
       // 当たり判定：壁の真ん中の線に円を並べる。戸口の所は、通れる高さを空ける
       for (let t = -F.span; t <= F.span + 1e-6; t += 0.6) {
         const lx = F.c[0] + F.t[0] * t, lz = F.c[1] + F.t[1] * t, p = L(lx, 0, lz);
-        const hs = holes[fn].filter((q) => t > q.t0 - 0.15 && t < q.t1 + 0.15);
-        if (!hs.length) { solid(p[0], p[2], 0.42); continue; }
+        const near = holes[fn].filter((q) => t > q.t0 - 0.15 && t < q.t1 + 0.15);
+        const hs = near.filter((q) => q.kind !== 'window'), win = near.find((q) => q.kind === 'window');
+        if (!hs.length) {
+          if (win) { solid(p[0], p[2], 0.42, { y0: yb - 2.5, y1: win.y0 }); solid(p[0], p[2], 0.42, { y0: win.y0, y1: Infinity, air: true }); }
+          else solid(p[0], p[2], 0.42);
+          continue;
+        }
         // 通れる足の高さ（戸口の下の端の 1 m 下から、地面の戸口は 1.1 m 上・天渠への戸口は 1.4 m 上まで）の外を、高さの範囲付きの円でふさぐ
         const pass = hs.map((q) => [q.y0 - 1.0, q.y0 + (q.kind === 'door' ? 1.1 : 1.4)]).sort((a, b) => a[0] - b[0]);
         let from = yb - 2.5;
@@ -376,7 +387,7 @@ export function buildHeights(B, { hp, terrain, obstacles, floors, sight = null, 
     // 矢狭間（北と南の壁に、細く暗い窓。飾り）
     for (const fn of ['px', 'nx']) {
       const F = FACE[fn];
-      for (let y = y0 + 4; y < Y - 1.5; y += 5) for (const tt of [-2.3, 2.3]) {
+      for (let y = y0 + 4; y < TY - 1.5; y += 5) for (const tt of [-2.3, 2.3]) {
         const lx = F.c[0] + F.n[0] * (Tw / 2 + 0.015) + F.t[0] * tt, lz = F.c[1] + F.n[1] * (Tw / 2 + 0.015) + F.t[1] * tt;
         const tv = [R[0] * F.t[0] + U[0] * F.t[1], 0, R[2] * F.t[0] + U[2] * F.t[1]], nv = [R[0] * F.n[0] + U[0] * F.n[1], 0, R[2] * F.n[0] + U[2] * F.n[1]];
         const c = L(lx, y, lz);
@@ -396,17 +407,17 @@ export function buildHeights(B, { hp, terrain, obstacles, floors, sight = null, 
       }
       sbox(p[0], yS, p[2], Ho * 1.2, Ho * 1.2, Tt.spire * 0.5, YAW);
       // 上の間の天井（下から見える）
-      box(B, 'stone', p[0], Y + Tt.room, p[2], Hi * 2, Hi * 2, Tt.top - Tt.room, YAW, { top: false, bottom: true, skip: 'front back left right', shade: 0.6 });
-      sbox(p[0], Y + Tt.room, p[2], Hi * 2, Hi * 2, Tt.top - Tt.room, YAW);
+      box(B, 'stone', p[0], TY + Tt.room, p[2], Hi * 2, Hi * 2, Tt.top - Tt.room, YAW, { top: false, bottom: true, skip: 'front back left right', shade: 0.6 });
+      sbox(p[0], TY + Tt.room, p[2], Hi * 2, Hi * 2, Tt.top - Tt.room, YAW);
     }
     // 一階の床
     { const p = L(0, 0, 0); box(B, 'stone', p[0], y0 - 0.3, p[2], Hi * 2, Hi * 2, 0.3, YAW, { skip: 'front back left right', shade: 0.62 }); addFloor({ cx: p[0], cz: p[2], yaw: YAW, hw: Hi, hd: Hi, y: y0 }); }
     // 真ん中の柱（芯）：階段がこのまわりを回る
     {
       const p = L(0, 0, 0);
-      box(B, 'stone', p[0], y0, p[2], Hc * 2, Hc * 2, Y - y0, YAW, { top: false, shade: tint(y0 + 6, gRef), grad: [0.55, 0.85] });
-      sbox(p[0], y0, p[2], Hc * 2, Hc * 2, Y - y0 - 0.05, YAW);
-      for (const [a, b] of [[0.8, 0.8], [-0.8, 0.8], [-0.8, -0.8], [0.8, -0.8]]) { const q = L(a, 0, b); solid(q[0], q[2], 1.1, { y0: y0 - 2.5, y1: Y - 1 }); }
+      box(B, 'stone', p[0], y0, p[2], Hc * 2, Hc * 2, TY - y0, YAW, { top: false, shade: tint(y0 + 6, gRef), grad: [0.55, 0.85] });
+      sbox(p[0], y0, p[2], Hc * 2, Hc * 2, TY - y0 - 0.05, YAW);
+      for (const [a, b] of [[0.8, 0.8], [-0.8, 0.8], [-0.8, -0.8], [0.8, -0.8]]) { const q = L(a, 0, b); solid(q[0], q[2], 1.1, { y0: y0 - 2.5, y1: TY - 1 }); }
     }
     // ---- 螺旋階段：段（辺）と踊り場（隅）。一周目の 2 つ目の踊り場と段は床まで詰まった石（下へ潜り込めない）
     const sideCenter = (i) => [(K[i][0] + K[(i + 1) % 4][0]) / 2, (K[i][1] + K[(i + 1) % 4][1]) / 2];
@@ -452,17 +463,17 @@ export function buildHeights(B, { hp, terrain, obstacles, floors, sight = null, 
         if (same(cell, cornerCell(cLast)) || same(cell, sideCell(sLast))) continue;
         const [x0, x1] = band[ix], [z0, z1] = band[iz], th = same(cell, sideCell(sPrev)) ? 0.12 : 0.3;
         const c = L((x0 + x1) / 2, 0, (z0 + z1) / 2);
-        box(B, 'stone', c[0], Y - th, c[2], x1 - x0, z1 - z0, th, YAW, { bottom: true, shade: tint(Y, gRef), grad: [0.7, 0.95] });
-        sbox(c[0], Y - th, c[2], x1 - x0, z1 - z0, th, YAW);
-        addFloor({ cx: c[0], cz: c[2], yaw: YAW, hw: (x1 - x0) / 2 + 0.01, hd: (z1 - z0) / 2 + 0.01, y: Y });
+        box(B, 'stone', c[0], TY - th, c[2], x1 - x0, z1 - z0, th, YAW, { bottom: true, shade: tint(TY, gRef), grad: [0.7, 0.95] });
+        sbox(c[0], TY - th, c[2], x1 - x0, z1 - z0, th, YAW);
+        addFloor({ cx: c[0], cz: c[2], yaw: YAW, hw: (x1 - x0) / 2 + 0.01, hd: (z1 - z0) / 2 + 0.01, y: TY });
       }
       // 手すり：芯の縁（最後の段の辺）と、吹き抜けの踊り場と手前の段の辺の境
       const rail = (a, b) => {
-        const pa = L(a[0], Y, a[1]), pb = L(b[0], Y, b[1]), len = Math.hypot(pb[0] - pa[0], pb[2] - pa[2]);
+        const pa = L(a[0], TY, a[1]), pb = L(b[0], TY, b[1]), len = Math.hypot(pb[0] - pa[0], pb[2] - pa[2]);
         const yawR = (Math.atan2(pb[0] - pa[0], pb[2] - pa[2]) * 180) / Math.PI;
-        box(B, 'stone', (pa[0] + pb[0]) / 2, Y, (pa[2] + pb[2]) / 2, 0.26, len + 0.26, 0.95, yawR, { shade: tint(Y, gRef), grad: [0.8, 0.95] });
-        sbox((pa[0] + pb[0]) / 2, Y, (pa[2] + pb[2]) / 2, 0.26, len + 0.26, 0.95, yawR);
-        for (let q = 0; q <= len + 1e-6; q += 0.3) { const t = len ? q / len : 0; solid(pa[0] + (pb[0] - pa[0]) * t, pa[2] + (pb[2] - pa[2]) * t, 0.18, { y0: Y - 0.5, y1: Y + 3, air: true }); }
+        box(B, 'stone', (pa[0] + pb[0]) / 2, TY, (pa[2] + pb[2]) / 2, 0.26, len + 0.26, 0.95, yawR, { shade: tint(TY, gRef), grad: [0.8, 0.95] });
+        sbox((pa[0] + pb[0]) / 2, TY, (pa[2] + pb[2]) / 2, 0.26, len + 0.26, 0.95, yawR);
+        for (let q = 0; q <= len + 1e-6; q += 0.3) { const t = len ? q / len : 0; solid(pa[0] + (pb[0] - pa[0]) * t, pa[2] + (pb[2] - pa[2]) * t, 0.18, { y0: TY - 0.5, y1: TY + 3, air: true }); }
       };
       const sgn = (v) => (Math.abs(v) < 1e-6 ? 0 : Math.sign(v));
       { const c = sideCenter(sLast), nIn = [-sgn(c[0]), -sgn(c[1])], m = [c[0] + nIn[0] * cw / 2, c[1] + nIn[1] * cw / 2], t = [Math.abs(nIn[1]), Math.abs(nIn[0])]; rail([m[0] - t[0] * Hc, m[1] - t[1] * Hc], [m[0] + t[0] * Hc, m[1] + t[1] * Hc]); }

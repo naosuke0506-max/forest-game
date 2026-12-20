@@ -1,30 +1,37 @@
 // 村 3 つ・道・橋の配置を決める（計算だけ。PlayCanvas に依存しない）。利用者の指示（2026-11-14）：
 //   「村も正方形の作りですが、現実ではおかしいので」「村はひとつを大きくするのではなく、村を 3 箇所ぐらい作ってください」
-//   山邑（北東の山のふもと）・川邑（川の西岸）・野邑（東の大草原）。柵で囲まず、曲がった道に沿って家が並ぶ（向きも間もばらばら）
-//   道：村と村、盆地の真ん中、北西の深い森（洞窟の予定地）を、曲がりくねった土の道でつなぐ。川を渡る所は橋（浅瀬は歩いて渡る）
+//   柵で囲まず、曲がった道に沿って家が並ぶ（向きも間もばらばら）。川を渡る所は橋（浅瀬は歩いて渡る）
 //   家の下だけ地面を平らにする（坂では段々になる。world/terrain.js が pads を使う）
-// 形を作るのは world/castle.js。名前（山邑・川邑・野邑）は Claude の仮の名前
+// 2026-12-19：地形を作り直した（world/landform.js。利用者が選んだ「作り直す」）ので、村 3 つと道を置き直した（場所・名前は Claude の案）：
+//   嶺邑（中嶽の頂。螺旋の道を上りきった所）・湖邑（鏡湖の北の岸）・野邑（西の野。教会と、地下への隠し扉。畑）。
+//   道：螺旋の道（ふもとの分かれ道 → 頂）・北東の道（分かれ道 → 湖邑 → 湖の西 → 南 → 野邑）・西の道（分かれ道 → 川の橋 → 風穴の口）・林道（洞窟の口へ）
+// 形を作るのは world/castle.js
 import { createRandom } from '../core/random.js';
+import { CRYPT } from './cave-plan.js';
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** 村：真ん中・広がりの半径・家の数 */
 export const VILLAGES = [
-  { id: 'mountain', name: '山邑', x: 44, z: -114, r: 32, houses: 6 },
-  // 川邑：2026-11-14 に真ん中を 18 m 西へ移した（川幅を広げたので、前の場所は川へ下る急な坂にかかり、家の土台が段だらけになった。西の平らな台地の上へ）
-  { id: 'river', name: '川邑', x: -28, z: 58, r: 44, houses: 10 },
-  { id: 'field', name: '野邑', x: 108, z: -16, r: 34, houses: 7 },
+  { id: 'summit', name: '嶺邑', x: 0, z: 0, r: 26, houses: 9 },     // 中嶽の頂（台は半径 36 m。家は縁から 8 m 内に）
+  { id: 'lake', name: '湖邑', x: 128, z: 68, r: 30, houses: 8 },    // 鏡湖の北の岸
+  { id: 'field', name: '野邑', x: -134, z: 32, r: 34, houses: 9 },  // 西の野（教会・畑）
 ];
 
-/** 道（通る点。なめらかな線にする）：w は道の幅の半分 */
-// paved：舗装の道（2026-11-21。マップは全部現代。world/roadside.js がアスファルトの帯を敷く）。無い 2 本は森へ入る土の林道
+/** ふもとの分かれ道（螺旋の道・北東の道・西の道・瀧穴への林道がここから出る） */
+const FORK = [-20, -104];
+/**
+ * 道（通る点。なめらかな線にする）：w は道の幅の半分。paved：舗装の道（world/roadside.js がアスファルトを敷く）。無い物は森へ入る土の林道。
+ * spiral：中嶽の螺旋の道（点は world/landform.js の spiralRoad。揺らさない）
+ */
 const ROADS = [
-  { w: 2.0, paved: true, pts: [[44, -114], [64, -84], [86, -50], [108, -16]] },                                  // 山邑 → 野邑
-  { w: 2.0, paved: true, pts: [[108, -16], [96, 14], [66, 36], [36, 52], [8, 62], [-12, 62], [-28, 58]] },     // 野邑 → 橋 → 川邑
-  { w: 2.0, pts: [[-28, 58], [-42, 40], [-56, 14], [-78, -16], [-94, -36], [-98, -42]] },         // 川邑 → 北西の深い森（風穴の口）
-  { w: 1.8, pts: [[44, -114], [16, -104], [-6, -92], [-30, -88], [-58, -74], [-82, -52], [-94, -40], [-98, -42]] },   // 山邑 → 浅瀬 → 深い森（風穴の口）
-  { w: 1.8, paved: true, pts: [[0, 0], [16, 2], [34, -2], [60, -12], [86, -50]] },                              // 盆地の真ん中 → 橋 → 山邑と野邑の道
-  { w: 1.8, paved: true, pts: [[0, 0], [-14, 18], [-42, 40]] },                                                // 盆地の真ん中 → 川邑の道
+  { w: 2.0, paved: true, spiral: true },                                                                         // 螺旋の道：分かれ道 → 中嶽の頂
+  { w: 2.0, paved: true, pts: [[8.3, 42.9], [5, 28], [0, 10], [-6, -8], [-10, -22]], fixed: true },                // 嶺邑の通り（頂の台の上）
+  { w: 2.0, paved: true, pts: [FORK, [5, -114], [48, -110], [88, -84], [116, -46], [134, -4], [132, 40], [128, 68], [106, 76], [80, 86], [58, 110], [36, 130], [0, 142], [-40, 140], [-80, 122], [-108, 96], [-122, 66]] },   // 北東の道：分かれ道 → 湖邑 → 湖の西 → 南 → 野邑の手前
+  { w: 2.0, paved: true, pts: [[-122, 66], [-125, 42], [-125.5, 19.9], [-127, 2]], fixed: true },   // 野邑の通り：教会の前（揺らさない。教会の敷地は地下の縦穴で決まる）
+  { w: 1.8, paved: true, pts: [FORK, [-40, -97], [-62, -90], [-80, -82], [-104, -88], [-120, -76], [-132, -68], [-141.6, -74.3]] },   // 西の道：分かれ道 → 川の橋 → 風穴の口 A（風穴の岩山の南を通る）
+  { w: 1.8, pts: [[-127, 2], [-131, -24], [-136, -50], [-141.6, -74.3]] },                                       // 林道：野邑 → 風穴の口 A
+  { w: 1.6, pts: [FORK, [-17, -116], [-14.8, -125]] },                                                             // 林道：分かれ道 → 瀧穴（口 F）
 ];
 const LANES = 1.4;   // 村の中の小道の幅の半分
 const GRID = 2;      // 道と村の広がりを覚えておく升目（m）
@@ -102,7 +109,10 @@ export function planVillages(seed, land, { size, playRadius }) {
     }
     return out;
   };
-  const roads = ROADS.map((r) => ({ w: r.w, paved: !!r.paved, pts: spline(wiggle(r.pts), 2) }));
+  const roads = ROADS.map((r) => {
+    if (r.spiral) { const sp = land.spiralRoad(2); return { w: r.w, paved: !!r.paved, spiral: true, pts: [...spline([FORK, [sp[0][0], sp[0][1]]], 2).slice(0, -1), ...sp.map(([x, z]) => [x, z])] }; }   // 分かれ道からまっすぐふもとへ、そこから螺旋
+    return { w: r.w, paved: !!r.paved, pts: spline(r.fixed ? r.pts : wiggle(r.pts), 2) };
+  });
   // 村の中の小道：村の真ん中に一番近い道の点から、横へ曲がって伸びる（家がまっすぐ一列に並ばないように）
   for (const v of VILLAGES) {
     let best = null;
@@ -337,27 +347,17 @@ export function planVillages(seed, land, { size, playRadius }) {
       wells.push({ village: v.id, x: px + nx * s * (c.r.w + 3.2), z: pz + nz * s * (c.r.w + 3.2), plaza: { x: px + nx * s * 1.5, z: pz + nz * s * 1.5, r: 6.5 } });
     }
     const well = wells[wells.length - 1];
-    // 教会：川邑（一番大きい村）の、広場に近い道の横
-    if (v.id === 'river') {
-      let best = null;
-      for (const r of roads) {
-        if (r.lane && r.village !== v.id) continue;
-        for (let i = 2; i < r.pts.length - 2; i++) {
-          const [px, pz] = r.pts[i];
-          const dist = Math.hypot(px - v.x, pz - v.z);
-          if (dist > v.r * 0.8) continue;
-          for (const side of [-1, 1]) {
-            const o = siteAt(r, i, side, CHURCH, 2.6);
-            if (Math.hypot(o.x - v.x, o.z - v.z) > v.r + 4) continue;
-            if (rectDist(o, well.x, well.z) < 4 || rectDist(o, well.plaza.x, well.plaza.z) < well.plaza.r + 1.5 || nearBridge(o.x, o.z, 15 + o.d / 2)) continue;
-            const slope = siteFits(o, r);
-            if (slope === null || slope > 2.2) continue;
-            const score = slope * 1.5 + Math.hypot(px - well.plaza.x, pz - well.plaza.z) * 0.05 + rs.next() * 0.6;
-            if (!best || score < best.score) best = { o, score };
-          }
-        }
-      }
-      if (best) specials.push({ kind: 'church', village: v.id, ...best.o });
+    // 教会：野邑の、北東の道の西の横。地下の隠し扉の縦穴（world/cave-plan.js の CRYPT）に床の穴がそろう所に置く（2026-12-19。
+    //   前は道の横を探して置き、その場所を CRYPT に書いていた。地形を作り直して洞窟を動かしたので、逆に洞窟の縦穴から教会の場所を決める）。
+    //   床の穴は教会の真ん中から前へ -12.4 m（world/church.js の HZ）
+    if (v.id === 'field') {
+      const a = (CRYPT.yaw * Math.PI) / 180, F = [Math.sin(a), Math.cos(a)], HZ = -12.4;
+      const o = { x: CRYPT.x - F[0] * HZ, z: CRYPT.z - F[1] * HZ, w: CHURCH.w, d: CHURCH.d, yaw: CRYPT.yaw };
+      const fx = o.x + F[0] * (o.d / 2), fz = o.z + F[1] * (o.d / 2);
+      o.y = gradeHeight(fx, fz, land.heightAt(fx, fz));
+      const slope = siteFits(o, null);
+      if (slope === null || slope > 2.2) console.warn('教会の敷地が合わない', slope);
+      specials.push({ kind: 'church', village: v.id, ...o });
     }
     const mine = [];
     const tryHouse = (px, pz, tx, tz, side, rw) => {
@@ -541,7 +541,8 @@ export function planVillages(seed, land, { size, playRadius }) {
       const dist = rectDist(p, x, z);
       // 土台の中は 1。2 つの土台が重なる所（隣り合う家の縁）は、より深く中にある方の高さにする
       // （前は先に書いた土台が勝ち、隣の家の角の下の地面が 2 m ずれることがあった）
-      const w = dist <= 0 ? 1 + rectInside(p, x, z) * 0.01 : (1 - smooth(0, p.fade + 2.2 * Math.abs(h - p.y), dist)) * off;
+      // 土手の幅は高さの差が大きいほど広い。ただし 8 m まで（2026-12-19：崖のそばの家の土手が、崖の面を遠くまで盛り上げて、上れる坂にしないように）
+      const w = dist <= 0 ? 1 + rectInside(p, x, z) * 0.01 : (1 - smooth(0, p.fade + Math.min(8, 2.2 * Math.abs(h - p.y)), dist)) * off;
       if (w > bw) { bw = w; by = p.y; }
     }
     const padded = h + (by - h) * Math.min(1, bw);

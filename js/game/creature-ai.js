@@ -649,6 +649,12 @@ export function createCreatureMinds({ match, combat, senses = null, world, rng, 
       const w = world.water(ax, az);
       if (w && w.depth > 0.45 && (c.y ?? -Infinity) <= w.surface + 0.05) { m.input.forward = 0; if (c.mood === 'idle') { m.goal = null; m.pause = between(1, 3); } }
     }
+    // 崖の縁（2026-12-19）：進む向きの 1 m 先が 1.6 m より深く下がっていれば、そちらへは進まない（頂の村の屍・棚の道で戦う屍が崖から落ちない）
+    if ((m.input.forward || m.input.strafe) && world.groundAt) {
+      const a = m.input.yaw * DEG, mx = -Math.sin(a) * m.input.forward + Math.cos(a) * m.input.strafe, mz = -Math.cos(a) * m.input.forward - Math.sin(a) * m.input.strafe, ml = Math.hypot(mx, mz);
+      const y0 = c.y ?? world.heightAt(c.x, c.z);
+      if (ml > 0.01 && y0 - world.groundAt(c.x + mx / ml, c.z + mz / ml, y0) > 1.6) { m.input.forward = 0; m.input.strafe = 0; if (c.mood === 'idle') { m.goal = null; m.pause = between(1, 3); } }
+    }
     // 向きはなめらかに
     const dy = wrap(m.input.yaw - c.yaw);
     const turned = { forward: m.input.forward, strafe: m.input.strafe, run: false, yaw: c.yaw + Math.sign(dy) * Math.min(Math.abs(dy), TURN * (c.zeal > 0 ? 1.4 : 1) * dt) };

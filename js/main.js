@@ -151,6 +151,7 @@ async function boot() {
     plan.heights = planHeights(CONFIG.seed, land, plan);
     zones = createZones(CONFIG.seed, CONFIG.world.playRadius, land, plan);
     terrain = createTerrain(app, CONFIG, CONFIG.seed, tex.ground, zones, land, plan);
+    terrain.setCliffRock(tex.rock?.diffuse);   // 崖は岩を横から貼る（2026-12-19）
     // 川の水面と滝（world/water.js）
     water = createWater(app, land, terrain);
     obstacles = createObstacles(terrain.heightAt);   // 地面の高さ：地下の洞窟の中にいる人には、地上の木や家を当てない

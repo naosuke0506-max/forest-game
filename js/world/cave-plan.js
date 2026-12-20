@@ -138,6 +138,28 @@ export const SKY = { x: -40, z: 2, r: 4.3, low: 5.4, lip: 1.1, dip: 0.75, pond: 
  */
 export const skyWarp = (a) => 1 + 0.08 * Math.sin(3 * a + 1.3) + 0.06 * Math.sin(5 * a + 0.4) + 0.035 * Math.sin(9 * a + 2.1);
 
+/**
+ * 洞窟の置き場所（2026-12-19。地形を作り直した＝真ん中に中嶽・北に段・南東に鏡湖。利用者の了承で、洞窟の口・教会は置き直す）。
+ * 洞窟の形（広間・通り道・口の並び）は前のまま、全部の点を rot 度回し（地図の上で時計回り）、大空洞 H が to に来るように動かす。
+ * 上に書いた NODES・PASSAGES・MOUTHS・PILLARS・SKY・CRYPT の数と、その注釈の方角は、前の地形のときの物（ここで置き直す）。
+ * 置き直した後：天坑は盆地の西（川が落ちる所）、口 A・B は西の森、F は中瀑の淵のそば、E は中嶽の南、S は南西。教会の隠し扉は西の村（野邑）
+ */
+export const PLACE = { rot: 25, from: [-38, 12], to: [-110, 0] };
+{
+  const a = (PLACE.rot * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  const rx = (x, z) => x * c - z * s, rz = (x, z) => x * s + z * c;
+  const tx = PLACE.to[0] - rx(PLACE.from[0], PLACE.from[1]), tz = PLACE.to[1] - rz(PLACE.from[0], PLACE.from[1]);
+  const put = (x, z) => [rx(x, z) + tx, rz(x, z) + tz];
+  const move = (o) => { [o.x, o.z] = put(o.x, o.z); };
+  for (const n of Object.values(NODES)) move(n);
+  for (const p of PASSAGES) p.pts = p.pts.map((q) => (typeof q === 'string' ? q : put(q[0], q[1])));
+  for (const m of Object.values(MOUTHS)) m.from = put(m.from[0], m.from[1]);
+  for (const p of PILLARS) move(p);
+  move(SKY);
+  move(CRYPT);
+  CRYPT.yaw -= PLACE.rot;   // 向き（北から… atan2(x, z) の度）は回した分だけ減る
+}
+
 /** なめらかな線（Catmull-Rom）で、step m ごとに区切る */
 function spline(pts, step) {
   const out = [];

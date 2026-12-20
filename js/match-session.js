@@ -8,6 +8,7 @@ import { ZONE_NAMES } from './world/zones.js';
 import { TIMES } from './world/time-of-day.js';
 import { createFighter, createMatch, randomLoadout } from './game/match.js';
 import { createBot } from './game/bot.js';
+import { createLandRoute } from './game/land-route.js';
 import { createCombat } from './game/combat.js';
 import { createWood } from './game/wood.js';
 import { createWoodFx } from './render/wood-fx.js';
@@ -156,6 +157,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       if (!obstacles.isFree(p.x, p.z, 3.5, true)) continue; // 木の幹や岩から 3.5m 以上（低い枝の中に出ないように）
       if (zones?.wet && zones.wet(p.x, p.z) > 0.05) continue;   // 川と岸には出さない
       if (zones?.caveArea && zones.caveArea(p.x, p.z) > 0) continue;   // 洞窟の中と切り通しには出さない
+      if (terrain.heightAt(p.x, p.z) > 6 || (zones?.cliff && zones.cliff(p.x, p.z) > 0.05)) continue;   // 中嶽・北の段・天祠の山の上と崖には出さない（盆地の底だけ。2026-12-19）
       best = p;
       if (spots.every((s) => Math.hypot(s.x - p.x, s.z - p.z) > 80)) break;   // 広い森なので、最初は互いに遠く離す
     }
@@ -213,7 +215,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     },
   });
   const woodFx = createWoodFx(app, { materials: villageMaterials, groundAt: (x, z, y) => (groundAt ? groundAt(x, z, y ?? null) : terrain.heightAt(x, z)) });
-  const combat = createCombat({ match, heightAt: terrain.heightAt, obstacles, groundAt, hiding, cover, senses, flammable, sight, soilAt, wood });
+  const combat = createCombat({ match, heightAt: terrain.heightAt, obstacles, groundAt, hiding, cover, senses, flammable, sight, soilAt, wood, waterAt: terrain.waterAt });   // waterAt：水に落ちたら傷を受けない（落ちた時の傷）
   // 親は combat の中で壊れた形にしてから知らせる（ここでは見た目だけ）。子は届いた知らせで壊れた形にする
   combat.on('woodBreak', (e) => { const it = wood.mark(e.kind, e.id, e); if (it) woodFx.burst(it, e); });
   combat.on('woodHit', (e) => {
@@ -851,8 +853,10 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const landed = (f, speed, water) => {
     sfx.plunge?.(f, speed, water);
     if (water) senses.noise(f, 'plunge');
-    if (f === me) hud.addFeed(water ? '天坑から落ち、地底の池に飛び込んだ' : '高い所から落ちた');
+    if (f === me && water) hud.addFeed('高い所から水に飛び込んだ');   // 陸に落ちて傷を受けた時は、下の fallHurt で知らせる
   };
+  // 落ちた時の傷（2026-12-19。game/combat.js の fallHurt。数は data.js の FALL.hurt）
+  combat.on('fallHurt', ({ fighter, height }) => { if (fighter === me) hud.addFeed(`${Math.round(height)} m の高さから落ちて傷を負った`); });
   player.onLand = (speed, water) => { me.y = player.position.y; landed(me, speed, water); };
   refreshStance();
   const hideView = document.getElementById('hideview');
@@ -1046,6 +1050,10 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const world = { obstacles, groundAt, heightAt: terrain.heightAt, hiding, cover, sight, senses, water: terrain.waterAt || null, get areaRadius() { return match.areaRadius; },
     /** 洞窟（world/cave-plan.js）：bot が中を道なりに歩く・口から出入りするのに使う */
     cave: terrain.land?.cave || null,
+    /** 地上の道案内（2026-12-19。game/land-route.js）：崖をまたぐ所へは、道（中嶽の螺旋の道ほか）をたどる。訓練場には無い */
+    route: !training && plan?.roads?.length ? createLandRoute({ heightAt: terrain.heightAt, roads: plan.roads }) : null,
+    /** 村の中か（bot が行く所を選ぶ：中嶽の上は頂の村だけ） */
+    villageAt: zones?.villageAt || null,
     /** f が今、致命攻撃・背刺を入れられる相手 { target, type } か null（bot が攻擊ボタンを押すか決める。game/critical.js） */
     criticalTarget: (f) => combat.criticalTarget(f),
     /** 隠れる・出る（動きをしてから。game/hide-acts.js） */

@@ -435,9 +435,14 @@ export const DIVE = { depth: 1.5, rate: 1.6, speed: 0.85, breath: 20, recover: 2
 /**
  * 落ちる（2026-11-22。天坑：地面の穴へ入ると、縦穴を落ちて下の池に飛び込む。利用者の指示）。足もとの床が start（m）より急に低くなると落ちる。
  *   gravity：重さで速くなる割合（m/秒²）、max：一番速い落ちる速さ（m/秒）、air：落ちている間に横へ動ける割合（歩く速さに対して）。
- *   落ちた先は池なので、傷は負わない（陸に落ちても、今は傷を付けない）
+ *   落ちた時の傷（2026-12-19。利用者の指示「落ちた時の傷を入れて」。数は Claude の案）：hurt
+ *     safe：この高さ（m）まで落ちても傷は無い、deadly：この高さから落ちると体力が全部なくなる（その間は落ちた高さに比べて増える。
+ *     例：8 m で 4 分の 1・12 m で半分・16 m で 4 分の 3）。天渠（25 m）から落ちれば助からない。
+ *     water：この深さ（m）より深い水に落ちれば傷は無い（天坑の池）。浅い水は深さの分だけ傷が減る。
+ *     reel：体力のこの割合より多く減ると重い被弾の動き、stagger：この割合より多いとよろめく（どちらも少し動けない）
+ *     落ちた高さは、落ち始めの足の高さと着いた足の高さの差（game/combat.js の fallHurt。プレイヤー・bot・クリーチャー・マルチの子も同じ）
  */
-export const FALL = { start: 1.2, gravity: 13, max: 26, air: 0.35 };
+export const FALL = { start: 1.2, gravity: 13, max: 26, air: 0.35, hurt: { safe: 4, deadly: 20, water: 1.2, reel: 0.1, stagger: 0.4 } };
 /**
  * まばたき（2026-12-05。利用者の指示「全キャラ共通でまばたきを追加し、一瞬画面が真っ暗になるように」「自動で相手の目にも、疲れると多い」）。
  *   every：ふだんの間（秒。この間のどこか）、tired：疲れきった時の間（秒）。time：閉じている秒（tiredTime：疲れきった時）。
@@ -528,7 +533,7 @@ export const BOT_NAMES = ['玄馬', '志乃', '伊吹', '颯', '朱音', '鐵心
  *   それ以降は、朝・昼・夕日・夜の順に繰り返す（PHASE_LOOP。長さは最初のめぐりと同じ：朝 3 分・昼 5 分・夕日 5 分・夜 10 分）。
  *   最後の 1 人になるまで刻はめぐり続ける（前の「終刻」と延長戰は無くした）。何番目の刻かは phaseAt(番号) で引く
  */
-export const AREA_RADIUS = 175;   // js/config.js の world.playRadius と同じ値（端から端まで 350m）
+export const AREA_RADIUS = 240;   // js/config.js の world.playRadius と同じ値（端から端まで 480m。2026-12-19：175 → 240）
 export const PHASES = [
   { name: '第1刻', duration: 180, radius: AREA_RADIUS, time: 'morning', note: '朝の森。息を潜め、敵を探せ' },
   { name: '第2刻', duration: 300, radius: AREA_RADIUS, time: 'day',     note: '日が高くなった' },
