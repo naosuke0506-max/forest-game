@@ -9,6 +9,7 @@ import { createLandform } from './world/landform.js';
 import { planVillages } from './world/villages.js';
 import { planHeights } from './world/heights-plan.js';
 import { createCave } from './world/cave.js';
+import { createSpire } from './world/spire.js';
 import { createWater } from './world/water.js';
 import { createVillage } from './world/castle.js';
 import { createFloors } from './world/floors.js';
@@ -134,7 +135,7 @@ async function boot() {
   ]);
 
   // 世界を組み立てる（置く順番が大事：木 → 岩 → 草。草は木や岩を避けて生える）。訓練場では、平らな場と壁だけ（world/arena.js）
-  let land, plan = null, zones = null, terrain, water, trees = null, props = null, village, cave, groundCover = null, obstacles, floors, sight, arenaWorld = null;
+  let land, plan = null, zones = null, terrain, water, trees = null, props = null, village, cave, spire = null, groundCover = null, obstacles, floors, sight, arenaWorld = null;
   const env = createEnvironment(app, CONFIG, sky);
   const wind = createWind(app, CONFIG);
   if (arena) {
@@ -146,7 +147,7 @@ async function boot() {
     arenaWorld.register({ sight });
   } else {
     // 地形の形（周りの山・川と谷・盆地の丘。world/landform.js）と、エリア分け（森・北西の深い森・東の大草原・南西の村・道）
-    land = createLandform(CONFIG.seed, { playRadius: CONFIG.world.playRadius, size: CONFIG.world.terrainSize });
+    land = createLandform(CONFIG.seed, { playRadius: CONFIG.world.playRadius, size: CONFIG.world.terrainSize, seg: CONFIG.world.terrainSegments });
     // 村 3 つ・道・橋の配置（world/villages.js）。家の下を平らにするので、地面より先に決める
     plan = planVillages(CONFIG.seed, land, { size: CONFIG.world.terrainSize, playRadius: CONFIG.world.playRadius });
     // 三階（天渠・望樓・懸橋。world/heights-plan.js）：木・小物・草・電柱が避けるので、エリア分けより先に決める（2026-12-19）
@@ -184,6 +185,9 @@ async function boot() {
     // 洞窟（world/cave.js。配置は world/cave-plan.js）：北西の岩山（風穴）の口から、マップの地下へ広がる。
     // 床・壁・天井の殻と、口の岩の面・口のまわりの細かい地面を作り、中の床と壁の当たり判定を登録する
     cave = createCave(app, land, { obstacles, floors, rockTex: tex.rock, seed: CONFIG.seed, terrain, waterMat: water.pondMaterial });   // waterMat：天坑の下の池の水面
+    // 垂冰窟（2026-12-20。world/spire.js。形は world/spire-plan.js）：北の段の縦穴と裂け目の岩の壁・細かい地面・底の池・凍った岩の針。
+    //   石段と古蹟の石は村の入れ物（world/ruins.js。createVillage が作る）
+    spire = createSpire(app, land, { obstacles, terrain, sight, rockTex: tex.rock, waterMat: water.lakeMaterial, seed: CONFIG.seed });
     // 地面を覆う草（自分の周りだけ。短い草・穂・白い花・大草原の背の高い草）
     groundCover = grassTex ? createGroundCover(app, CONFIG, CONFIG.seed, terrain, obstacles, grassTex, zones) : null;
   }
@@ -277,7 +281,7 @@ async function boot() {
   const IDLE = { attack: false, left: false, dodge: false, use: false, moveX: 0, moveY: 0 };
 
   // 今どこか：lobby（題の画面・大廳）→ intro（マップの紹介）→ coffin（棺桶の中）→ play（試合）。教練と ?intro=0 は lobby から play へ
-  let stage = 'lobby', session = null, deepK = 0, caveK = 0, lampK = 0;
+  let stage = 'lobby', session = null, deepK = 0, caveK = 0, spireK = 0, lampK = 0;
   app.on('update', (dt) => {
     // 題の画面・大廳にいる間は、その 3D だけを動かす（森は描かず、動かさない。森の音も止める）
     const lobbyOn = hall.active || titleScene.active || stage === 'lobby';
@@ -314,7 +318,10 @@ async function boot() {
     cave.update(dt, cp, Math.max(inCave, caveK), 1 - lampK);   // 近くの洞窟の殻だけ描く。天坑の光の筋は昼ほど濃い
     // 洞窟の中は霧も薄くする（霧の色は明るいので、奥が明るく光って見えてしまう）。塵・落ち葉・光の筋・太陽のまぶしさは出さない
     // マップの紹介の間は、遠くまで見えるように霧を薄くする（render/intro.js の fog）
-    timeOfDay.setLocal({ fog: (1 + 1.3 * deepK) * (1 - 0.85 * caveK) * (stage === 'intro' ? intro.fog : 1), light: (1 - 0.35 * deepK) * (1 - 0.5 * caveK), sun: 1 - 0.7 * caveK, fx: 1 - caveK });
+    // 垂冰窟の縦穴の中は、深いほど空と太陽の光が弱い（上は空へ開いているので、洞窟より明るい。world/spire-plan.js の dark）。霧は少しだけ薄く
+    spireK += ((land.spire?.dark(cp.x, cp.y, cp.z) ?? 0) - spireK) * Math.min(1, dt * 2);
+    const darkK = Math.max(caveK, spireK);
+    timeOfDay.setLocal({ fog: (1 + 1.3 * deepK) * (1 - 0.85 * caveK) * (1 - 0.4 * spireK) * (stage === 'intro' ? intro.fog : 1), light: (1 - 0.35 * deepK) * (1 - 0.5 * darkK), sun: 1 - 0.7 * darkK, fx: 1 - caveK });
     trees?.setDrawDistance?.(CONFIG.world.drawDistance * (1 - 0.45 * deepK));
     timeOfDay.update(dt);
     sunGlare.update(dt);
@@ -340,7 +347,7 @@ async function boot() {
   }
 
   // 確認用（自動テストから状態を読むため）
-  window.__forest = { app, player, obstacles, terrain, trees, props, wind, timeOfDay, zones, groundCover, village, skyLights, skyOcclusion, air, floors, sight, land, water, plan, cave, intro, coffins, arena: arenaWorld,
+  window.__forest = { app, player, obstacles, terrain, trees, props, wind, timeOfDay, zones, groundCover, village, skyLights, skyOcclusion, air, floors, sight, land, water, plan, cave, spire, intro, coffins, arena: arenaWorld,
     get stage() { return stage; } };
 
   // 設定のうち森に関わる分（視点）。変わるたびに反映する

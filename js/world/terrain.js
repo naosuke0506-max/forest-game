@@ -33,9 +33,11 @@ export function createTerrain(app, config, seed, textures = null, zones = null, 
   /**
    * 地点 (x, z) の地面の高さ（m）：**描かれる地面の網の高さ**（2026-11-14。前は計算の高さで、家の土台の土手・川岸・急な坂では、
    * 足が見えている地面から浮いたり埋まったりしていた。歩ける範囲の 7% で 10 cm より大きく、大きい所では 1 m をこえていた）。
-   * 洞窟の口のまわり（world/cave-plan.js の patchAt）は、地面を細かく作り直すので（world/cave.js）、計算の高さ
+   * 洞窟の口のまわり（world/cave-plan.js の patchAt）と垂冰窟（world/spire-plan.js の patchAt。2026-12-20）は、地面を細かく作り直すので
+   * （world/cave.js・world/spire.js）、計算の高さ
    */
-  const heightAt = (x, z) => (land.cave && land.cave.patchAt(x, z) ? analyticAt(x, z) : meshAt(x, z));
+  const patched = (x, z) => !!(land.cave?.patchAt(x, z) || land.spire?.patchAt(x, z));
+  const heightAt = (x, z) => (patched(x, z) ? analyticAt(x, z) : meshAt(x, z));
   /** 地点 (x, z) の川の水：{ surface（水面の高さ）, depth（水の深さ）} か、水が無ければ null */
   const riverAt = (x, z) => {
     const w = land.waterLevel(x, z);
@@ -137,7 +139,11 @@ export function createTerrain(app, config, seed, textures = null, zones = null, 
 
   const indices = [];
   // 洞窟の口の所は網を抜く（world/cave-plan.js の holeAt。四隅のどれかが入る升は描かない。そこは world/cave.js が細かい地面と岩の面を作る）
-  const hole = (ix, iz) => land.cave && land.cave.holeAt(-half + (ix / seg) * size, -half + (iz / seg) * size);
+  //   垂冰窟の縦穴と裂け目も抜く（world/spire-plan.js の holeAt。world/spire.js が岩の壁と細かい地面を作る。2026-12-20）
+  const hole = (ix, iz) => {
+    const x = -half + (ix / seg) * size, z = -half + (iz / seg) * size;
+    return !!(land.cave?.holeAt(x, z) || land.spire?.holeAt(x, z));
+  };
   for (let iz = 0; iz < seg; iz++) {
     for (let ix = 0; ix < seg; ix++) {
       if (hole(ix, iz) || hole(ix + 1, iz) || hole(ix, iz + 1) || hole(ix + 1, iz + 1)) continue;
@@ -176,7 +182,7 @@ export function createTerrain(app, config, seed, textures = null, zones = null, 
   return {
     entity, heightAt, normalAt, waterAt, riverAt, land,
     /** 地面と同じ見た目の物を作るとき用：マテリアル・頂点色・質感画像 1 枚の大きさ（m）・計算の高さ */
-    material, colorAt, uvTile: tile, analyticAt,
+    material, colorAt, uvTile: tile, analyticAt, patched,
     /** 草地と落ち葉の画像を貼る（起動の後に裏で読んだ物） */
     setGroundTextures: (grass, litter) => blend?.setTextures(grass, litter),
     /** 崖に横から貼る岩の画像（world/ground-blend.js。起動の時に読んだ mossy_rock。崖は高いので 1 枚 6 m にする） */

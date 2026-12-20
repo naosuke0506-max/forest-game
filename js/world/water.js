@@ -531,5 +531,7 @@ export function createWater(app, land, terrain = null) {
     triangles: tris,
     /** 天坑の下の池の水面の材質（world/cave.js） */
     pondMaterial: pondMat,
+    /** 湖の水面の材質（頂点の色で、岸の浅い所が透ける。垂冰窟の底の池も使う＝world/spire.js） */
+    lakeMaterial: lakeMat,
   };
 }

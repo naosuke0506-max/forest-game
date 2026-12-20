@@ -186,6 +186,37 @@ export function createSpirePlan(seed, base, { size = 640, seg = 256 } = {}) {
     ramps.push({ cx: mx, cz: mz, yaw: Math.atan2(b.x - a.x, b.z - a.z) / DEG, hw: ST.w / 2, hd: L / 2 + 0.06, y0: a.y, y1: b.y, th: (a.th + b.th) / 2, bridge: onBridge((a.th + b.th) / 2) });
   }
 
+  // 床の面（world/floors.js の addSurface。2026-12-20）：30° ずつの扇。中の高さは石段の線の高さ（向き θ で決まる）。
+  //   外の端は壁の中まで（0.4 m）伸ばす（前は 5° ごとの四角で、壁の揺れで四角の向きが変わり、壁ぎわと石橋の外の端にすき間ができて落ちた）
+  const RWT = [];
+  for (let k = 0; k <= 720; k++) RWT.push(Rw(k * 0.5));
+  const RwFast = (th) => { const t = mod360(th) * 2, i = Math.min(719, Math.floor(t)), f = t - i; return lerp(RWT[i], RWT[i + 1], f); };
+  const yAtTh = (th) => {
+    const k = th - th0;
+    if (k < 0 || k > ST.span) return null;
+    const i = Math.min(path.length - 2, Math.floor(k)), f = k - i;
+    return lerp(path[i].y, path[i + 1].y, f);
+  };
+  const surfaces = [];
+  for (let ta = th0; ta < th1 - 1e-6; ta += 30) {
+    const tb = Math.min(th1, ta + 30);
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let th = ta; th <= tb + 1e-6; th += 1) for (const r of [Rw(th) - ST.w - 0.3, Rw(th) + 0.6]) {
+      const x = cx + Math.cos(th * DEG) * r, z = cz + Math.sin(th * DEG) * r;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+    }
+    surfaces.push({
+      cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, yaw: 0, hw: (x1 - x0) / 2 + 0.2, hd: (z1 - z0) / 2 + 0.2,
+      at: (x, z) => {
+        const th = ta + mod360(Math.atan2(z - cz, x - cx) / DEG - ta);
+        if (th > tb) return null;
+        const r = Math.hypot(x - cx, z - cz), rw = RwFast(th);
+        if (r < rw - ST.w - 0.08 || r > rw + 0.4) return null;
+        return yAtTh(th);
+      },
+    });
+  }
+
   // ---- 壁の当たり判定（world/obstacles.js の addField）：縦穴と裂け目の中にいる人を、壁の外（岩の中）へ出さない ----
   const grad = (x, z) => { const e = 0.06; return [(sd(x + e, z) - sd(x - e, z)) / (2 * e), (sd(x, z + e) - sd(x, z - e)) / (2 * e)]; };
   /** 位置 p（{x, z, y}）を、半径 radius の円として壁から押し戻す。岩の上（台地・崖の上）にいる人には効かない */
@@ -193,10 +224,10 @@ export function createSpirePlan(seed, base, { size = 640, seg = 256 } = {}) {
     if (p.y === undefined || p.y === null || far(p.x, p.z)) return;
     const s = sd(p.x, p.z);
     if (s < -radius - 0.02) return;
-    // 押し出す先が岩の中（その場所の地面が足より 1 m 以上高い）のときだけ。浅い所（裂け目の口の外）は止めない
+    // 押し出す先が岩の中（その場所の地面が、足から上がれる段差 0.65 m より高い）のときだけ。浅い所（裂け目の口の外・石段の上の端）は止めない
     const [gx, gz] = grad(p.x, p.z), gl = Math.hypot(gx, gz) || 1;
     const ox = p.x + (gx / gl) * (radius + 0.05), oz = p.z + (gz / gl) * (radius + 0.05);
-    if (!(base(ox, oz) > p.y + 1.0)) return;
+    if (!(base(ox, oz) > p.y + 0.65)) return;
     const push = s + radius + 0.02;
     p.x -= (gx / gl) * push; p.z -= (gz / gl) * push;
   }
@@ -233,7 +264,7 @@ export function createSpirePlan(seed, base, { size = 640, seg = 256 } = {}) {
   return {
     ...S, x: cx, z: cz, thG, Rw, sd, sdPit, sdGorge, gNear, hwAt, floorAt, carve, water, poolR, beachK, base,
     gorge: { points: gpts, s: gs, length: gLen, mouthY, u: [ux, uz] },
-    stairs: { path, pathAt, length: pLen, y: stairY, th0, th1, yTop, yBot, grade, ramps, bridgeTh, onBridge, flats },
+    stairs: { w: ST.w, top: ST.top, path, pathAt, length: pLen, y: stairY, yAtTh, th0, th1, yTop, yBot, grade, ramps, surfaces, bridgeTh, onBridge, flats },
     bbox: BB, wallResolve, holeAt, patchAt, holedCells, area, dark,
     grid: { half, cell, seg },
   };
