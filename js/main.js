@@ -4,7 +4,8 @@ import { createApp } from './core/app.js';
 import { createTerrain } from './world/terrain.js';
 import { createEnvironment } from './world/environment.js';
 import { createTimeOfDay } from './world/time-of-day.js';
-import { installHeightFog } from './world/height-fog.js';
+import { installHeightFog, updateHeightFog } from './world/height-fog.js';
+import { installDarkSky, updateDarkSky } from './world/dark-sky.js';
 import { createLandform } from './world/landform.js';
 import { planVillages } from './world/villages.js';
 import { planHeights } from './world/heights-plan.js';
@@ -103,6 +104,7 @@ async function boot() {
   const canvas = document.getElementById('app');
   const { app } = await createApp(canvas, CONFIG.quality);
   installHeightFog(app.graphicsDevice);   // 高さで濃さが変わる霧（2026-12-20）：材質の shader が作られる前に、エンジンの霧の部品を差し替える
+  installDarkSky(app.graphicsDevice, CONFIG.qualityName);   // ダークファンタジーの空の色と雲（2026-12-21）：空の部品を差し替える
   // 題の画面の背景（時の輪）：森を読み込む間も動かして見せる（先に描き始める）
   titleScene = createTitleScene(app, CONFIG);
   titleScene.setActive(true);
@@ -351,6 +353,8 @@ async function boot() {
     baseFx?.update(dt, lampK, cp);
     spiritFire?.update(dt, lampK, player.camera);
     const shutK = Math.max(caveK, bunkerK);
+    updateDarkSky(dt);   // 雲を風で流す（world/dark-sky.js）
+    updateHeightFog(dt);   // 霧のむらを風で流す（world/height-fog.js）
     fogSea?.update(dt, player.camera, shutK);   // 霧の海（高い所から見下ろす時）と、夜の足もとを流れる霧（render/fog-sea.js）
     timeOfDay.setLocal({ fog: (1 + 1.3 * deepK) * (1 - 0.85 * shutK) * (1 - 0.4 * spireK) * (stage === 'intro' ? intro.fog : 1), light: (1 - 0.35 * deepK) * (1 - Math.max(0.5 * darkK, 0.6 * bunkerK)), sun: 1 - Math.max(0.7 * darkK, 0.92 * bunkerK), fx: 1 - shutK });
     trees?.setDrawDistance?.(CONFIG.world.drawDistance * (1 - 0.45 * deepK));

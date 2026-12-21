@@ -4,6 +4,7 @@
 // 2026-11-22（利用者の指示：「全ての時間帯で、建物や色んな障害物越しに太陽は見れないようにしてください」）：前は地面・木の幹・木の葉しか見ておらず、
 // 家や教会の向こう・家の中からでも、太陽のまぶしさが出ていた。同じ判定（createSkyOcclusion）を、太陽と月の円盤（render/sky-lights.js）も使う
 // 夕暮れは橙色。夜（月）はまぶしくしない。画面の上に重ねる HTML の飾りで描く（エンジンの描画を増やさないので軽い）
+import { cloudAt } from '../world/dark-sky.js';
 import * as pc from 'playcanvas';
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -123,7 +124,7 @@ export function createSunGlare(camera, sun, timeOfDay, { occlusion = null, ...oc
       if (g.strength <= 0.01 || align < 0.2 || dir.y < -0.02) { visible = 0; hide(); return; }
       // さえぎりの判定は 1 秒に 20 回まで（木が多いので）
       timer -= dt;
-      if (timer <= 0) { timer = 0.05; open = openSky(camPos, dir); }
+      if (timer <= 0) { timer = 0.05; open = openSky(camPos, dir) * (1 - 0.9 * cloudAt(dir)); }   // 雲の向こうの太陽はまぶしくない（world/dark-sky.js）
       // 急に変わらないよう、なめらかに追いかける（さえぎられたらすぐ消える）
       visible += (open - visible) * Math.min(1, dt * (open < visible ? 20 : 8));
       if (visible < 0.01) { hide(); return; }
