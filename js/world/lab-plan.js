@@ -15,6 +15,7 @@ const mod = (a, n) => ((a % n) + n) % n;
 
 /** 形の数（Claude の案） */
 export const LAB = {
+  ready: false,   // 作りかけの間は切っておく（見た目ができたら true。計算の試験は globalThis.__FG_LAB = true で入れる）
   name: '造獸所',
   c: [-7, -14.5],                          // 降坑の真ん中 (s, t)
   well: { rIn: 1.5, rOut: 4.4, wall: 0.4, top: 3.3 },   // 井（真ん中の吹き抜け）の半径・壁の中の面の半径・壁の厚さ・天井の高さ
