@@ -172,7 +172,7 @@ export function planPeak(land) {
     const out = [];
     let sd = 9157;
     const r = () => { sd = (sd * 16807) % 2147483647; return (sd - 1) / 2147483646; };
-    for (let s = 40; s < length - 30; s += 9 + r() * 8) {
+    for (let s = 40; s < length - 30; s += 6 + r() * 6) {
       if (PEAK.overhangs.some((o) => s > o.s0 - 6 && s < o.s1 + 6) || PEAK.bastions.some((b) => Math.abs(s - b.s) < b.r + 6) || inGate(s) || Math.abs(s - sAq) < 14) continue;
       const f = at(s), lat = f.eo + 3 + r() * 9, x = f.x + f.ux * lat, z = f.z + f.uz * lat, g = H0(x, z);
       if (f.y - g < 5) continue;   // 崖が低い所（ふもと）は置かない
@@ -191,6 +191,12 @@ export function planPeak(land) {
         if (n && Math.abs(n.s - b.s) > 40 && Math.abs(n.lat) < 13) continue;
         out.push({ id: 'rock_large', x, z, scale: 3.2 + r() * 2.2, yaw: r() * 360, pitch: (r() - 0.5) * 50, roll: (r() - 0.5) * 30, sink: 0.45, r: 0, vi: Math.floor(r() * 8) });
       }
+    }
+    // 崖に下りる門の塔の根元の岩
+    for (const g of PEAK.gates) for (const ds of [-1.8, 1.8]) {
+      const f = at(g.s + ds), lat = g.w / 2 + PEAK.tower.w + 1.8 + r() * 1.2, x = f.x + f.ux * lat, z = f.z + f.uz * lat, h = H0(x, z);
+      if (f.y - h < 5) continue;
+      out.push({ id: 'rock_large', x, z, scale: 3 + r() * 2, yaw: r() * 360, pitch: (r() - 0.5) * 50, roll: (r() - 0.5) * 30, sink: 0.45, r: 0, vi: Math.floor(r() * 8) });
     }
     return out;
   }

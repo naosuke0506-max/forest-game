@@ -141,6 +141,14 @@ export function buildPeakWorks(B, { peak: PK, terrain, obstacles, floors, sight 
       for (const du of [-T.w / 2, T.w / 2]) for (const dt of [-T.d / 2, T.d / 2]) { const q = add(c, du, dt); gmin = Math.min(gmin, H(q[0], q[2])); }
       const y0 = gmin - 1.2, top = yR + g.tall;
       box(B, 'ashlar', c[0], y0, c[2], T.w, T.d, top - y0, yaw, { shade: tone(0.9), grad: [0.5, 0.95] });
+      // 崖に下りる塔は、根元に一回り太い台（塔が崖に据わって見えるように。細い柱のままだと、宙に吊るしたように見えた）
+      if (yR - y0 > 5) {
+        let pmin = Infinity;
+        for (const du of [-T.w / 2 - 0.7, T.w / 2 + 0.7]) for (const dt of [-T.d / 2 - 0.7, T.d / 2 + 0.7]) { const q = add(c, du, dt); pmin = Math.min(pmin, H(q[0], q[2])); }
+        const p0 = pmin - 1.4, p1 = yR - 1.4;
+        box(B, 'ashlar', c[0], p0, c[2], T.w + 1.2, T.d + 1.2, p1 - p0, yaw, { shade: tone(0.78), grad: [0.45, 0.85] });
+        box(B, 'ashlar', c[0], p1 - 0.05, c[2], T.w + 1.4, T.d + 1.4, 0.35, yaw, { bottom: true, shade: tone(0.86) });
+      }
       // 上の張り出し（持ち送り）と凸
       box(B, 'ashlar', c[0], top - 0.05, c[2], T.w + 0.5, T.d + 0.5, 0.5, yaw, { bottom: true, shade: tone(0.82) });
       const hw = (T.w + 0.5) / 2 - 0.3, hd = (T.d + 0.5) / 2 - 0.3;
