@@ -278,13 +278,16 @@ export function buildCaveWorks(B, { land, terrain, obstacles, floors, sight = nu
     });
     // 土嚢：營穴へ向かう口（南東）の前に、弧に積む
     {
-      const gun = C.passages.find((p) => p.id === 'gun'), ex = gun?.samples.find((s) => Math.hypot(s.x - M.x, s.z - M.z) > M.r + 1.5);
+      // 通り道 gun の点は分かれ目 FJ1 → 兵窟 → 營穴 の順。兵窟の真ん中に近い点より後ろ（營穴の側）から探す
+      const gun = C.passages.find((p) => p.id === 'gun'), sp = gun?.samples || [];
+      let mi = 0; sp.forEach((s, i) => { if (Math.hypot(s.x - M.x, s.z - M.z) < Math.hypot(sp[mi].x - M.x, sp[mi].z - M.z)) mi = i; });
+      const ex = sp.slice(mi).find((s) => Math.hypot(s.x - M.x, s.z - M.z) > M.r + 1.5);
       if (ex) {
         // 口の片側に寄せる（もう片側は通れる）
         let dx = ex.x - M.x, dz = ex.z - M.z; const L = Math.hypot(dx, dz); dx /= L; dz /= L;
         for (const sd of [1, -1]) {
-          const cx = M.x + dx * (M.r - 2.4) - dz * sd * 1.9, cz = M.z + dz * (M.r - 2.4) + dx * sd * 1.9;
-          if (!open(cx, cz, 0.7) || segDist(cx, cz, M, ex) < 1.5) continue;
+          const cx = M.x + dx * (M.r - 2.4) - dz * sd * 2.3, cz = M.z + dz * (M.r - 2.4) + dx * sd * 2.3;
+          if (!open(cx, cz, 0.7) || segDist(cx, cz, M, ex) < 2.0) continue;
           sandbags(cx, cz, dx, dz, 2.0, 3);
           break;
         }

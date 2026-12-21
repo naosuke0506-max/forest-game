@@ -60,14 +60,14 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
   const rnd = () => ((rs = (Math.imul(rs, 1664525) + 1013904223) >>> 0) / 4294967296);
   const lights = [];   // { x, y, z, r（届く遠さ）, k（強さ）, tint: [r, g, b] }
   const TINTS = [[0.35, 0.9, 1.0], [0.45, 1.0, 0.75], [0.6, 0.75, 1.0]];
-  // ⑩（2026-12-21）で川が通るようになった通り道（前は乾いていた）：そこで水に入って置けなくなった明かりも、色の乱数は前と同じだけ使う
-  //   （使わないと、後の明かりの場所が全部ずれる＝前からある洞窟の見た目が変わる）
+  // ⑩（2026-12-21）で川が通るようになった通り道（前は乾いていた）：そこで水に入って置けなくなった明かりも、色と結晶の形の乱数は前と同じだけ使う
+  //   （使わないと、後の明かりの色と結晶の形が全部ずれる＝前からある洞窟の見た目が変わる）。印 ghost の明かりは光らず、結晶も描かない
   const WET10 = new Set(['dead3']);
   const addLight = (x, z, r, k, keep = false) => {
     const q = C.at(x, z);
     if (!q || q.d > -0.3 || q.open > 0.5) return;
     // 地底湖・地下の川の中と、水ぎわ 1.2 m には置かない（2026-12-21 に池を湖に広げた）
-    for (const [ox, oz] of [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) if (C.pondAt(x + ox, z + oz)) { if (keep) rnd(); return; }
+    for (const [ox, oz] of [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) if (C.pondAt(x + ox, z + oz)) { if (keep) lights.push({ ghost: true, x, y: 0, z, r: 0, k: 0, tint: TINTS[Math.floor(rnd() * TINTS.length)] }); return; }
     if (C.crypt && Math.hypot(x - C.crypt.x, z - C.crypt.z) < 1.6) return;   // 教会の縦穴の梯子の足もとにも
     lights.push({ x, y: q.floor + 0.5, z, r, k, tint: TINTS[Math.floor(rnd() * TINTS.length)] });
   };
@@ -140,7 +140,7 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
     }
   }
   const LB = 12, lightBins = new Map();
-  for (const l of lights) for (let gx = Math.floor((l.x - l.r) / LB); gx <= Math.floor((l.x + l.r) / LB); gx++) for (let gz = Math.floor((l.z - l.r) / LB); gz <= Math.floor((l.z + l.r) / LB); gz++) {
+  for (const l of lights) if (!l.ghost) for (let gx = Math.floor((l.x - l.r) / LB); gx <= Math.floor((l.x + l.r) / LB); gx++) for (let gz = Math.floor((l.z - l.r) / LB); gz <= Math.floor((l.z + l.r) / LB); gz++) {
     const k = gx * 4096 + gz;
     if (!lightBins.has(k)) lightBins.set(k, []);
     lightBins.get(k).push(l);
@@ -368,7 +368,9 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
   }
   // ---- 結晶の形：明かりごとに、とがった柱を 3〜6 本（光って見える。影は付けない） ----
   for (const l of lights) {
-    const t = tileAt(l.x, l.z), g = t.gem, n = 3 + Math.floor(rnd() * 4);
+    const n = 3 + Math.floor(rnd() * 4);
+    if (l.ghost) { for (let k = 0; k < n * 6; k++) rnd(); continue; }   // 水に入った明かり：乱数だけ前と同じ数を使う
+    const t = tileAt(l.x, l.z), g = t.gem;
     for (let k = 0; k < n; k++) {
       const a = rnd() * 6.28, d = rnd() * 0.55, bx = l.x + Math.cos(a) * d, bz = l.z + Math.sin(a) * d, by = l.y - 0.55;
       const h = 0.35 + rnd() * 0.75, w = 0.07 + h * 0.1, tilt = 0.35, tx = (rnd() - 0.5) * tilt, tz = (rnd() - 0.5) * tilt;
