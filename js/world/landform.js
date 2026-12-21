@@ -444,7 +444,7 @@ export function createLandform(seed, { playRadius, size, seg = 256 }) {
     const cf = cave.fall;
     if (cf && cf.top != null && cf.surface != null) {
       falls.push({ id: 'deep', name: cf.name, x: cf.x, z: cf.z, dx: cf.dir[1], dz: -cf.dir[0], run: 0, bulge: 0.45,
-        width: cf.w, top: cf.top - 0.1, bottom: cf.surface, toCave: true, spring: true });
+        width: cf.w, top: cf.top - 0.1, bottom: cf.surface, toCave: true, spring: true, dim: 0.45 });   // dim：日の光の届かない洞窟の中なので、幕・泡・しぶきを暗く
     }
   }
 

@@ -366,7 +366,8 @@ export function createWater(app, land, terrain = null) {
             * (1 - 0.55 * smooth(0.8, 1, tt))                                    // 下の端（しぶきが覆う）
             * (L.off ? smooth(0.03, 0.16, tt) : 1);                              // 手前の白い筋は、落ちてから出る
           // 天坑へ落ちる滝：ふちより下は穴の中で暗い（2026-12-20 の 2 回目：洞窟の中で白く光る柱に見えた）
-          const dark = f.toCave ? lerp(1, 0.5, smooth(0, 6, f.top - y)) : 1;
+          // dim：洞窟の中の滝（冥瀑。⑩）は全体を暗く（日の光が届かない）
+          const dark = (f.toCave ? lerp(1, 0.5, smooth(0, 6, f.top - y)) : 1) * (f.dim ?? 1);
           const rgb = L.rgb.map((c, j) => lerp(c, GLASS[j], glass) * dark);
           const v = fallTime(f.top - y) * L.k;
           for (const a of COLS) {
@@ -418,7 +419,8 @@ export function createWater(app, land, terrain = null) {
       for (let j = 0; j < RINGS.length; j++) for (let k = 0; k <= SEG; k++) {
         const a = (k / SEG) * Math.PI * 2;
         fp.push(p.x + Math.cos(a) * Rf * RINGS[j], p.y + 0.04, p.z + Math.sin(a) * Rf * RINGS[j]);
-        fn.push(0, 1, 0); fu.push((k / SEG) * 3, (RINGS[j] * Rf) / 2.2); fc.push(1, 1, 1, ALPHA[j]);
+        const d = f.dim ?? 1;
+        fn.push(0, 1, 0); fu.push((k / SEG) * 3, (RINGS[j] * Rf) / 2.2); fc.push(d, d, d, ALPHA[j]);
       }
       for (let j = 0; j < RINGS.length - 1; j++) for (let k = 0; k < SEG; k++) {
         const a = base + j * (SEG + 1) + k, b = a + 1, c = a + SEG + 1, d = c + 1;
@@ -452,8 +454,8 @@ export function createWater(app, land, terrain = null) {
       // 霧の玉の大きさ（高く広い滝ほど大きい）。湧泉は小さく薄い（2026-12-20 の 2 回目：前は 6 m の滝に 4 m の白い玉が出ていた）
       const S = f.small ? 0.3 : Math.min(1.4, Math.max(0.45, Math.sqrt(drop / 40) * (f.width / 6.5)));
       const n = f.small ? 6 : f.toCave ? 10 : 16;
-      const amax = f.small ? 0.3 : 0.8;
-      const lum = f.toCave ? 0.55 : 1;   // 天坑の穴の中は暗い
+      const amax = f.small ? 0.3 : f.dim ? 0.55 : 0.8;
+      const lum = (f.toCave ? 0.55 : 1) * (f.dim ?? 1) ** 1.5;   // 天坑の穴の中は暗い。洞窟の中の滝（dim）はもっと暗い
       for (let i = 0; i < n; i++) puffs.push({ p, S, amax, lum, ph: i / n + rp() * 0.2, life: 3 + rp() * 2.5, lat: (rp() - 0.5) * 2, fwd: rp(), rise: 0.6 + rp() * 0.8, hw: f.width / 2 + 0.6 });
     }
   }
