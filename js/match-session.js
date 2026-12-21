@@ -93,7 +93,7 @@ export function planRoster(myChar, count = 3, exclude = []) {
  *   net：マルチ（2026-12-03。net/）。{ role: 'host', transport } ＝親（試合を計算する。roster の peer のある人は、ほかの人の iPad が動かす）・
  *        { role: 'guest', transport, start } ＝子（試合の計算はせず、親から届く様子を写す。start：親が決めた顔ぶれと出る場所）
  */
-export async function startPracticeMatch({ app, config, terrain, obstacles, player, myChar, loadout = null, timeOfDay = null, zones = null, buildings = [], trees = [], groundAt = null, insideHouse = null, hides = [], covers = [], furniture = null, sight = null, debug = false, phaseDuration = null, houses = [], tutorial = null, doors = null, church = null, roster = null, staged = false, trunks = [], villageMaterials = null, forest = null, net = null, plan = null, creatures: creaturesOn = true, training = false }) {
+export async function startPracticeMatch({ app, config, terrain, obstacles, player, myChar, loadout = null, timeOfDay = null, zones = null, buildings = [], trees = [], groundAt = null, insideHouse = null, hides = [], covers = [], furniture = null, sight = null, debug = false, phaseDuration = null, houses = [], tutorial = null, doors = null, church = null, labGate = null, roster = null, staged = false, trunks = [], villageMaterials = null, forest = null, net = null, plan = null, creatures: creaturesOn = true, training = false }) {
   const rng = createRandom(config.seed + 9000);
 
   // マルチ（2026-12-03）：親（host）は試合を計算し、ほかの人の体を、その人の iPad から届く操作で動かす。子（guest）は計算せず、親の様子を写す
@@ -797,6 +797,18 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   if (slab) slab.listeners = [({ open, by }) => { sfx.slab?.(by || { x: slab.cx, z: slab.cz, y: slab.y }, open); if (by) { senses.noise(by, 'search'); views.get(by)?.doorPush?.(); } }];
   /** 扉のボタンで開け閉めできる石板（近くにいて、同じ高さ・梯子に掴まっていない） */
   const nearSlab = () => (slab && !player.ladder && Math.abs((me.y ?? slab.y) - slab.y) < 1.3 && Math.hypot(me.x - slab.cx, me.z - slab.cz) < 1.7 ? slab : null);
+  // 造獸所の水門の台（world/lab.js。2026-12-21）：扉のボタンで水門を開け閉め。親が動かし、子へは知らせ labGate で届く
+  if (labGate) {
+    labGate.listeners = [({ open, by, released }) => {
+      if (released) { if (terrain.land?.bunker?.nameAt?.(me.x, me.z, me.y ?? 0)) hud.addFeed('巨きな影が放水路の奥へ消えた'); return; }
+      sfx.labGate?.(by || { x: labGate.cx, z: labGate.cz, y: labGate.y }, open);
+      if (by) { senses.noise(by, 'search'); views.get(by)?.doorPush?.(); }
+      if (terrain.land?.bunker?.nameAt?.(me.x, me.z, me.y ?? 0)) hud.addFeed(open ? '水門が開いた。警報が鳴っている' : '水門を閉めた');
+      if (!isGuest) combat.notify('labGate', { open, by: by || null });
+    }];
+    combat.on('labGate', ({ open }) => { if (isGuest) labGate.set(open); });
+  }
+  const nearLabGate = () => (labGate && Math.abs((me.y ?? labGate.y) - labGate.y) < 1.3 && Math.hypot(me.x - labGate.cx, me.z - labGate.cz) < 1.4 ? labGate : null);
   /** 掴める梯子の端（'top'：上の床から下りる・'bottom'：下の間から上る）。上は石板が開いているときだけ */
   const ladderEnd = () => {
     const L = ladderDef;
@@ -1583,7 +1595,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         }
         searchBtn.hidden = !nearSpot;
         // 扉のボタン
-        nearDoor = free && !me.hidden && !me.cover ? (doors?.nearest(me.x, me.z, me.y ?? null) || (isGuest ? null : nearSlab())) : null;
+        nearDoor = free && !me.hidden && !me.cover ? (doors?.nearest(me.x, me.z, me.y ?? null) || (isGuest ? null : nearSlab() || nearLabGate())) : null;
         if (doorBtn) {
           doorBtn.hidden = !nearDoor;
           const dm = nearDoor ? (nearDoor.open ? 'close' : 'open') : '';
@@ -1760,8 +1772,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         zoneTimer = 0.5;
         const z = zones.zoneAt(me.x, me.z);
         // 村は 3 つあるので、村の中なら村の名前（山邑・川邑・野邑）
-        const name = zones.caveAt?.(me.x, me.z, me.y) > 0.5 ? (zones.caveName?.(me.x, me.z) || '風穴')   // 洞窟の中（風穴・地底洞・大空洞）
-          : z === 'castle' ? (zones.villageAt?.(me.x, me.z)?.name || ZONE_NAMES.castle) : ZONE_NAMES[z];
+        const bk = terrain.land?.bunker?.nameAt?.(me.x, me.z, me.y ?? 0);   // 地下壕・造獸所（と、その部屋の名前）
+        const name = bk || (zones.caveAt?.(me.x, me.z, me.y) > 0.5 ? (zones.caveName?.(me.x, me.z) || '風穴')   // 洞窟の中（風穴・地底洞・大空洞）
+          : z === 'castle' ? (zones.villageAt?.(me.x, me.z)?.name || ZONE_NAMES.castle) : ZONE_NAMES[z]);
         if (name !== zoneNow) { zoneNow = name; hud.addFeed(`${name}に入った`); }
       }
       // 敵の頭上の体力の棒（2026-12-05。利用者の指示）：捕捉している相手と、自分が傷を与えた相手（6 秒）だけに出す

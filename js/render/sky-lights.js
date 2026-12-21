@@ -6,6 +6,7 @@
 //   光の筋：森の中で、木の葉の間から地面へ差す細長い光の帯。葉の近くを通る所にだけ出る（空が開けた所には出ない）。
 //     太陽の方を向くほど濃く見える（光は前へ散るため）。ゆっくり明滅し、しばらくすると別の場所へ移る
 // どれも光を足すだけの板（加算）で、影や霧の計算をしないので軽い。強さは時間帯の fx（world/time-of-day.js）で決まる
+import { cloudAt } from '../world/dark-sky.js';
 import * as pc from 'playcanvas';
 import { fbm } from '../core/random.js';
 
@@ -179,6 +180,7 @@ export function createSkyLights(app, camera, sun, timeOfDay, { canopies = [], he
   for (let i = 0; i < N; i++) shafts.push({ active: false, timer: 0 });
   let t = 0, inited = false;
   let occTimer = 0, occOpen = 1, occVis = 1;   // 円盤がさえぎられていないか（1 秒に 10 回調べ、なめらかに追う。さえぎられたらすぐ消える）
+  let cloudVis = 1;   // 雲の向こうの太陽・月の見え方（0〜1）
 
   return {
     /** 確認用：今出ている光の筋の数と、いちばん濃い筋の濃さ */
@@ -201,7 +203,10 @@ export function createSkyLights(app, camera, sun, timeOfDay, { canopies = [], he
         if (occTimer <= 0) { occTimer = 0.1; occOpen = occlusion(cam, discDir, { leaves: false }); }
         occVis += (occOpen - occVis) * Math.min(1, dt * (occOpen < occVis ? 20 : 6));
       } else occVis = occlusion ? 0 : 1;
-      const seen = above * occVis;
+      // 流れる雲の陰（2026-12-21。world/dark-sky.js の雲と同じ形）：雲の向こうの太陽・月は薄くなる
+      const cloud = cloudAt(discDir);
+      cloudVis += (1 - 0.9 * cloud - cloudVis) * Math.min(1, dt * 4);
+      const seen = above * occVis * cloudVis;
       sunDisc.enabled = fx.sun > 0.01 && seen > 0.01;
       if (sunDisc.enabled) {
         tmp.copy(discDir).mulScalar(D).add(cam);
@@ -216,7 +221,7 @@ export function createSkyLights(app, camera, sun, timeOfDay, { canopies = [], he
         tmp.copy(discDir).mulScalar(D).add(cam);
         moonDisc.setPosition(tmp); moonDisc.lookAt(cam); moonDisc.setLocalScale(moonSize, moonSize, 1);
         moonMat.emissive.set(0.86, 0.9, 1.0);
-        moonMat.emissiveIntensity = 1.6 * fx.moon * occVis;
+        moonMat.emissiveIntensity = 1.6 * fx.moon * occVis * cloudVis;
         moonMat.update();
       }
 

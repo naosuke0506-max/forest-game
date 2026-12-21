@@ -12,6 +12,8 @@
 //   縦穴の上（縦坑舎の床の下）も網を抜く（縦坑舎の床が覆う）
 // 床（world/floors.js の地面の下の層）：通路・部屋・縦穴の階段・縦坑舎の床。中にいる人（足が床と天井の間）だけが立つ
 // 壁（world/obstacles.js の場）：厚みのある線分（高さの範囲つき）。視線（game/sight.js）は中の空いた所だけ見通せる（voidAt）
+import { createLabPlan, LAB } from './lab-plan.js';
+
 const DEG = Math.PI / 180;
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mod = (a, n) => ((a % n) + n) % n;
@@ -57,6 +59,8 @@ export function createBunkerPlan(seed, base, { size = 640, seg = 256 } = {}) {
   const S = { x: u[0] * B.r, z: u[1] * B.r };
   const toW = (s, t) => [S.x + u[0] * s + v[0] * t, S.z + u[1] * s + v[1] * t];
   const toL = (x, z) => { const dx = x - S.x, dz = z - S.z; return [dx * u[0] + dz * u[1], dx * v[0] + dz * v[1]]; };
+  // 造獸所（2026-12-21。⑨。world/lab-plan.js）：通路の奥の左の壁の扉 → 前室 → 降坑（2 本目の螺旋の階段）→ 地下 3 階
+  const lab = LAB.ready || globalThis.__FG_LAB ? createLabPlan({ toW }) : null;
   /** 縦穴のまわりの向き（度）：0 が入口の向き（-s）、t が正の向きへ増える */
   const phiOf = (s, t) => mod(Math.atan2(t, -s) / DEG, 360);
   const pitch = (Sh.y1 - Sh.y0) / Sh.turns;
@@ -154,6 +158,7 @@ export function createBunkerPlan(seed, base, { size = 640, seg = 256 } = {}) {
       if (d >= Sh.rOut - 0.02 && y > Sh.y1 - 1.5 && y < Sh.y1 + Ho.h) best = Math.max(best, Sh.y1);
     }
     if (d >= Sh.rOut - 0.02 && d <= Ho.r + 0.05 && y > Sh.y1 - 1.5 && y < Sh.y1 + Ho.h) best = Math.max(best, Sh.y1);
+    if (lab) best = Math.max(best, lab.layer(s, t, y));   // 造獸所（前室・降坑・地下 3 階）
     return best > -Infinity ? { floor: best } : null;
   }
 
@@ -169,7 +174,7 @@ export function createBunkerPlan(seed, base, { size = 640, seg = 256 } = {}) {
     const d = Math.hypot(s, t);
     if (d < Sh.rOut - margin && y > Sh.y0 - 0.2 + margin && y < Sh.y1 + Ho.h - margin) return true;
     if (d < Ho.r - margin && y > Sh.y1 - 0.2 + margin && y < Sh.y1 + Ho.h - margin) return true;
-    return false;
+    return !!lab && lab.voidAt(s, t, y, margin);
   }
 
   /** 中にいる度合い（0〜1。暗さ・角燈。入口の近くは外の光が入るので薄い。縦坑舎の中は 0＝ふつうの家と同じ） */
@@ -178,6 +183,8 @@ export function createBunkerPlan(seed, base, { size = 640, seg = 256 } = {}) {
     const dx = x - S.x, dz = z - S.z;
     if (Math.abs(dx) > 70 || Math.abs(dz) > 70) return 0;
     const [s, t] = toL(x, z);
+    const li = lab ? lab.inside(s, t, y) : 0;   // 造獸所の中は真っ暗（灯りだけ）
+    if (li) return li;
     const d = Math.hypot(s, t);
     if (d < Sh.rOut + 0.3 && y > Sh.y0 - 1 && y < Sh.y1 - 0.5) return 1 - 0.5 * smooth(Sh.y1 - 12, Sh.y1 - 0.5, y);   // 縦穴：上ほど縦坑舎の灯りが届く
     for (const b of boxes) {
@@ -226,7 +233,9 @@ export function createBunkerPlan(seed, base, { size = 640, seg = 256 } = {}) {
   }
   // 通路の左右の壁（部屋の出入り口を空ける）
   for (const side of [-1, 1]) {
-    const gaps = B.rooms.filter((r) => Math.sign(r.t0 + r.t1) === side).map((r) => [r.door - B.roomDoor / 2, r.door + B.roomDoor / 2]).sort((p, q) => p[0] - q[0]);
+    const gaps = B.rooms.filter((r) => Math.sign(r.t0 + r.t1) === side).map((r) => [r.door - B.roomDoor / 2, r.door + B.roomDoor / 2]);
+    if (side < 0 && lab) gaps.push([lab.vest.door - lab.vest.doorW / 2, lab.vest.door + lab.vest.doorW / 2]);   // 造獸所の前室の扉
+    gaps.sort((p, q) => p[0] - q[0]);
     let s = hallS0 - 0.3;
     for (const [g0, g1] of gaps) { wseg(s, side * (Hl.half + Hl.wall / 2), g0, side * (Hl.half + Hl.wall / 2), Hl.wall / 2, -1, Hl.ceil + 0.2, 'hall'); s = g1; }
     // 縦穴の壁まで（縦穴の壁の外の面で止める）
@@ -274,6 +283,9 @@ export function createBunkerPlan(seed, base, { size = 640, seg = 256 } = {}) {
   const doorHalf = (Math.asin(Ho.doorW / 2 / Ho.r) / DEG);
   ring(Ho.r + Ho.wall / 2, Ho.wall / 2, Sh.y1 - 1, Sh.y1 + Ho.h + 0.5, Ho.door + doorHalf, Ho.door - doorHalf, 'house', 40);
 
+  // 造獸所の壁
+  for (const w of lab?.walls || []) wseg(w.s0, w.t0, w.s1, w.t1, w.h, w.y0, w.y1, w.kind);
+
   // 線分の格子（8 m）
   const WCELL = 8, wgrid = new Map(), wkey = (i, j) => i * 4096 + j;
   for (const w of walls) {
@@ -307,11 +319,21 @@ export function createBunkerPlan(seed, base, { size = 640, seg = 256 } = {}) {
 
   /** 三人称のカメラを置いてよい所（中の空いた所の、壁・天井から 0.25 m 内） */
   const camOk = (x, y, z) => voidAt(x, y, z, 0.25);
+  /** 今いる所の名前（地下壕・造獸所とその部屋。外なら null。match-session.js の知らせ） */
+  function nameAt(x, z, y) {
+    if (y === null || y === undefined) return null;
+    const dx = x - S.x, dz = z - S.z;
+    if (Math.abs(dx) > 70 || Math.abs(dz) > 70) return null;
+    const [s, t] = toL(x, z);
+    const n = lab ? lab.nameAt(s, t, y) : null;
+    if (n) return n;
+    return inside(x, z, y) > 0.3 && y < Sh.y1 - 0.5 ? B.name : null;
+  }
 
   return {
     ...B, S, u, v, toW, toL, phiOf, pitch, lowEnd, openHalf, hallS0, doorS, notchEnd, wallTop, faceTop,
     carve, holeAt, patchAt, notchCells, area, layer, voidAt, inside, dark, camOk, walls, wallResolve, boxes, leaves,
-    stairU, onLanding,
+    stairU, onLanding, lab, nameAt,
     /** 縦穴の階段の、道のり（0〜1）の所：{ x, z, y, phi }（真ん中の線。半径は rIn と rOut の真ん中） */
     stairAt(f, R = (Sh.rIn + Sh.rOut) / 2) {
       const phi = Sh.start + f * Sh.turns * 360, p = phi * DEG;

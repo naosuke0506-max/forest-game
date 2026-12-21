@@ -99,6 +99,24 @@
     形・床・当たり判定・視線は `js/world/summit.js`（村の入れ物。火の場所 `lamps`）。天祠の山の形は `landform.js` の `LAND.temple`（岩の筋 `rib`・尾根の切れ込み `recess`。台へは段からしか上れない）、山の大岩は `summit-plan.js` の `rocks`（props.js の `fixed`）。
     青白い火と鬼火は `js/render/spirit-fire.js`（炎の舌は `miracle-fx.js` の `FIRE_VS`・`FIRE_FS` の色替え）、霧の海と流れる霧は `js/render/fog-sea.js`（時刻ごとの濃さ `SEA`・`MIST`・高さ `SEA_Y`。地面の高さの絵で崖のふもとを薄く）、時刻の霧の色は `time-of-day.js` の `fogTint`。
     **天祠の山・尾根・段を変えたら**、作業用の場所の `m8/sumtest.mjs`（計算だけ。段・塔・橋・道・堂・台へ段のない所から上れない）と `m8/templeflood5.mjs`（ゲームと同じ坂の決まりで、地面から台へ歩いて着けない）・m6／m7 の試験を回し、`templeshot.js`（`VIEWS=tviews4.json`・`TOD`・`EVE`）で撮る
+  - **ダークファンタジーの仕上げ**（2026-12-21。利用者の指示「さらにダークファンタジーの雰囲気にするため、出来ることを全てしてください」。Claude が 5 回に分けた：⑥ 空と雲と霧・⑦ 中嶽の山道の城・⑧ 洞窟の口と地底湖と地下の川・⑨ 廢營の地下 3 階の研究所と巨大水槽・⑩ 地下のつながり。`docs/DESIGN.md` の「ダークファンタジーの仕上げ」）
+    - **⑥ 空と雲と霧**（2026-12-21 に作った）：空の色と厚みのある雲は `js/world/dark-sky.js`（エンジンの空の部品 skyboxPS に `darkSky()` を差し込む。重ねる空のドームにも `skyDomeChunk`。`main.js` が高さの霧の後に `installDarkSky`）。
+      時刻ごとの空の調子は `time-of-day.js` の `mood`（雲の色 `dark`・`lit` は地平線の空の色に掛ける倍率。朝の写真は地平線がとても明るいので小さい値）、霧の色は `fogTint`・`fogMax`、森の色の調子は `grade`（`height-fog.js` の `setSceneGrade`）、
+      霧のむらは `fogH` の `amp`・`vary`（`height-fog.js`。雲と同じ模様 `skyNoise`）。雲が太陽・月を隠すと、円盤とまぶしさも弱める（`cloudAt`）。
+      確かめは作業用の場所の `m9/live.js`（本物のページを 1 回開き、`live_cmd.json` の番号を変えるたびに JS を動かして撮る。`set` で時刻を替えて撮る）
+    - **⑦ 中嶽の山道の城「嶽道」**（2026-12-21 に作った）：配置は `js/world/peak-plan.js`（`plan.peak`。道のり s m で書く。`main.js` が天祠の後に作り、庇の下の崖を `land.setCarve` で削る）、形・床・当たり判定・視線は `js/world/peak-works.js`
+      （門・胸壁・角樓・石垣は村の入れ物。庇の板・氷柱の棘・胸壁の下の岩の帯は `createPeakRock` の 1 つの形）。崖の大岩は `rocks`（props.js の `fixed`）。木・草は `peak.clear`、電柱は `peak.blockAt` で避ける。
+      **嶽道を変えたら**、作業用の場所の `m10/peaktest.mjs`（計算だけ。`node --import ./stub.mjs`）と m6／m7／m8 の試験を回し、`m9/live.js` で空から撮る（空にカメラを置くには、`update` でカメラを置き直す差し込みを `code` に書く＝`spawn` の y では浮かない）
+    - **⑧ 洞窟の口・地底湖・地下の川・嶽窟**（2026-12-21 に作った）：口の上と両脇の岩の肩は `cave.js` の `skinMouth`（岩の面と同じ形に足す）。地底湖「冥湖」は `cave-plan.js` の `LAKE`（底の形・壁ぎわの浜・岸の外は水面より上）、
+      地下の川「冥川」は `RIVER`（通り道 mid の床に溝。水面は床より 0.35 m 下で下るだけ）。水は `pondAt`（湖と川）、水面は `cave.js`（湖は 1 m の升目・川は帯。材質は `water.js` の `pondMaterial`・`caveRiverMaterial`）。
+      大空洞の真ん中が湖なので、bot の洞窟の道順は岸の輪（`shoreRing`。道順だけに使う）を回る。**湖・川・洞窟の形を変えたら**、作業用の場所の `m10/laketest.mjs`（計算だけ）と `m6/cavecheck.mjs`・`routetest.mjs` を回す。
+      中嶽の東の崖の抜け穴「嶽窟」は `cave-plan.js` の `GAKU` と NODES の K1・KC・K2・KD（置き直した後の地図で書く。地下の洞窟とはつながらない＝升目は 1 層なので、地下の通り道の上に重ねない）。
+      道順は出発と同じつながりの組の中で選ぶ（`compOf`）。直したら作業用の場所の `m11/gakutest.mjs`（計算だけ）
+    - **⑨ 造獸所（廢營の地下 3 階の研究所）**（2026-12-21 に作った）：形・床・壁・名前の計算は `js/world/lab-plan.js`（`land.bunker.lab`。`bunker-plan.js` が作る。`LAB` に部屋・扉・窓・巨槽・水門の台。
+      地下壕の通路の扉は `vest.door`＝返す `vest` は箱なので、設定の値は箱にも入れる。2026-12-21：入れ忘れて地下壕の通路の壁が一部消えた）、形・家具・灯り（`bunker.js` の灯りの並びに足す）は `js/world/lab.js` の `buildLab`（`buildBunker` が呼ぶ）、
+      透ける物・動く物（ガラス・液・画面・巨槽の濁りと光の筋・水門・警告灯・巨槽の影）と水門の台 `gate`（扉のボタン。石板と同じ custom の扉。子へは知らせ `labGate`）は `createLab`（`main.js` が呼ぶ）。
+      巨槽の獸の模型は利用者が作る（繪の指示文は `docs/creature-models.md`。届くまでは CPU で曲げる影）。部屋の名前の知らせは `land.bunker.nameAt`。
+      **造獸所を変えたら**、作業用の場所の `m12/labwalk.mjs`（計算だけ 34 項目）・`m12/labfurn.mjs`（家具を入れた後 17 項目）と `m7/bkwalk.mjs`・`bkfurn.mjs` を回し、`m9/live.js` で撮る（撮る所は `m12/views*.mjs` が書き出す）
   - **三階：天渠と望樓**（2026-12-19。利用者の指示「3 階の層である建造物を、橋などで、地上の森以外の高いものを作りましょう」。形・名前は Claude の案）：森の上 25 m を渡る古い石の水道橋「天渠」・螺旋の段で上る塔「望樓」3 つ・川の上の崩れた所の吊り橋「懸橋」。配置は `js/world/heights-plan.js`（今の種 20261031 の時だけ）、形・床・当たり判定・視線は `js/world/heights.js`（`castle.js` が呼ぶ。村と同じ入れ物＝描画命令は増えない）。木・小物・草・電柱が避ける所は `plan.heights` の `clear`・`inTower`・`footAt`。人は止めるが矢・奇跡は通す円は `obstacles.add` の `air`、矢・奇跡が当たるかは `obstacles.blocksShot`。bot は塔を上らない（❓）。落ちた時の傷（2026-12-19。4 m まで無し・20 m で体力全部・深い水は無し）は `combat.js` の `fallHurt`（数は `data.js` の `FALL.hurt`。確かめは作業用の場所の `fall/falltest.mjs`）。直したら、作業用の場所の `l3/walktest.mjs`（計算だけ。上る・渡る・落ちない・くぐる・矢・視線）と `l3shot.js`（本物のページで撮る）を回す
 - **クリーチャーとボス**（2026-12-04）：利用者の案と Claude の案は `docs/DESIGN.md` の「クリーチャーとボス（案）」。
   模型は、利用者が ChatGPT で作った絵をそのまま Tripo に上げて作る（Tripo の指示文は要らない。利用者の指示）

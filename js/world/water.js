@@ -247,12 +247,23 @@ export function createWater(app, land, terrain = null) {
   const pondMat = mat.clone();
   pondMat.opacityVertexColor = false;
   pondMat.diffuse = new pc.Color(0.11, 0.17, 0.18);
-  pondMat.emissive = new pc.Color(0.025, 0.04, 0.045);   // 真っ黒な穴に見えないよう、ごく弱く
+  pondMat.emissive = new pc.Color(0.04, 0.066, 0.072);   // 真っ黒な穴に見えないよう、ごく弱く（2026-12-21：湖が広くなり、光の届かない所が黒い穴に見えたので少し上げた）
   pondMat.useSkybox = false;
   pondMat.opacity = 1;
   pondMat.blendType = pc.BLEND_NONE;
   pondMat.depthWrite = true;
+  // 光の届かない洞窟の中でも水と分かるよう、さざ波の模様をごく弱く光らせる（2026-12-21。ゆっくり漂う）
+  pondMat.emissiveMap = ripple; pondMat.emissiveMapTiling = new pc.Vec2(1.3, 1.3);
   pondMat.update();
+  // 地下の川（冥川。2026-12-21。world/cave.js）：池と同じ暗い水で、さざ波は川と同じ速さで下へ流れる。
+  // 縁は透けて消える（頂点の色の a。川床の岸に水の縁の直線が見えないように）
+  const caveRiverMat = pondMat.clone();
+  caveRiverMat.opacityVertexColor = true; caveRiverMat.opacityVertexColorChannel = 'a';
+  caveRiverMat.blendType = pc.BLEND_NORMAL;
+  caveRiverMat.depthWrite = false;
+  caveRiverMat.emissive = new pc.Color(0.05, 0.085, 0.095);
+  caveRiverMat.emissiveMapTiling = new pc.Vec2(1, 1);
+  caveRiverMat.update();
   const surf = new pc.Entity('river');
   surf.addComponent('render', { meshInstances: [new pc.MeshInstance(meshOf(device, pos, nor, uv, idx, col), mat)], castShadows: false, receiveShadows: true });
   app.root.addChild(surf);
@@ -521,7 +532,12 @@ export function createWater(app, land, terrain = null) {
       lakeMat.update();
       pondMat.normalMapOffset.set(t * 0.03, t * 0.02);   // 池はほとんど流れない
       pondMat.normalDetailMapOffset.set(-t * 0.02, t * 0.03);
+      pondMat.emissiveMapOffset.set(t * 0.012, -t * 0.009);
       pondMat.update();
+      caveRiverMat.normalMapOffset.set(0, -t * 0.16);
+      caveRiverMat.normalDetailMapOffset.set(t * 0.02, -t * 0.26);
+      caveRiverMat.emissiveMapOffset.set(0, -t * 0.2);
+      caveRiverMat.update();
       fallMat.opacityMapOffset.set(0, -t * SCROLL);
       fallMat.update();
       foamMat.opacityMapOffset.set(t * 0.02, -t * 0.22);   // 回りながら外へ
@@ -531,6 +547,8 @@ export function createWater(app, land, terrain = null) {
     triangles: tris,
     /** 天坑の下の池の水面の材質（world/cave.js） */
     pondMaterial: pondMat,
+    /** 地下の川の水面の材質（world/cave.js。uv の縦が流れの向き） */
+    caveRiverMaterial: caveRiverMat,
     /** 湖の水面の材質（頂点の色で、岸の浅い所が透ける。垂冰窟の底の池も使う＝world/spire.js） */
     lakeMaterial: lakeMat,
   };

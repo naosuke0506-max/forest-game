@@ -15,7 +15,7 @@ const BLUE_FS = FIRE_FS
   .replace('vec3(1.0, 0.58, 0.14)', 'vec3(0.22, 0.52, 1.0)')
   .replace('vec3(1.0, 0.86, 0.55)', 'vec3(0.55, 0.82, 1.0)')
   .replace('vec3 c = col * a * vIntensity', 'vec3 c = col * a * vIntensity * uGlobal');
-const TONGUES = 24;
+const TONGUES = 48;   // 2026-12-21：中嶽の門の石燈と角樓の火の鉢の分を足した
 const SPARKS = 14;
 // 鬼火の群れ：どこに何個（深い森・古蹟・天祠）。色は少しずつ違う
 const WISP_SETS = { deep: 14, ruins: 8, temple: 6 };

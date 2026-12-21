@@ -22,6 +22,7 @@ import { buildRuins } from './ruins.js';
 import { buildBunker } from './bunker.js';
 import { buildBase } from './base.js';
 import { buildSummit } from './summit.js';
+import { buildPeakWorks } from './peak-works.js';
 import { placeVillageLife } from './village-life.js';
 import { buildPlaza } from './plaza.js';
 import { createVillageItems } from './village-items.js';
@@ -195,6 +196,9 @@ export function createVillage(app, config, terrain, obstacles, zones, floors, si
   // 天祠・天梯・鐵梯・嶺道の道標（2026-12-20。マップの完成の ⑤。world/summit.js。配置は world/summit-plan.js）。同じ入れ物に貯める
   const summit = plan?.summit ? buildSummit(B, { summit: plan.summit, terrain, obstacles, floors, sight, seed: config.seed }) : null;
   if (summit) footprints.push(...summit.footprints);
+  // 中嶽の山道の城（2026-12-21。マップ⑦。world/peak-works.js。配置は world/peak-plan.js）：門・胸壁・角樓・石垣・石燈。同じ入れ物に貯める
+  const peak = plan?.peak ? buildPeakWorks(B, { peak: plan.peak, terrain, obstacles, floors, sight, seed: config.seed }) : null;
+  if (peak) footprints.push(...peak.footprints);
   const life = plan ? placeVillageLife({ plan, terrain, land, obstacles, sight, items, solid, seed: config.seed, used: usedList, avoid: plan.specials || [] }) : null;
 
   // ---- 形にして描く（質感ごとに 1 つ） ----
@@ -248,5 +252,5 @@ export function createVillage(app, config, terrain, obstacles, zones, floors, si
       m.update();
     });
   }
-  return { houses, triangles: tris, footprints, hides, covers, insideHouse, furniture, doors, materials, roadside, landmarks, heights, ruins, bunker, base, summit, items, life, interior };   // roadside：街灯を夜に点ける（update）   // materials：村の質感（棺桶 render/coffin.js が木の質感を使う）
+  return { houses, triangles: tris, footprints, hides, covers, insideHouse, furniture, doors, materials, roadside, landmarks, heights, ruins, bunker, base, summit, peak, items, life, interior };   // roadside：街灯を夜に点ける（update）   // materials：村の質感（棺桶 render/coffin.js が木の質感を使う）
 }

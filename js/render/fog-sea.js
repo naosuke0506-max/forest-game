@@ -87,10 +87,11 @@ void main() {
 }`;
 
 // 時刻ごとの濃さ（霧の海・流れる霧）と、霧の海の高さ（m）
-const SEA = { morning: 0.95, day: 0, dusk: 0.35, night: 0.6 };
+const SEA = { morning: 0.95, day: 0.3, dusk: 0.35, night: 0.6 };   // 昼も薄い雲海（2026-12-21。前は 0）
 const SEA_Y = { morning: 13, day: 13, dusk: 9, night: 10 };
-const MIST = { morning: 0.55, day: 0, dusk: 0.25, night: 1 };
-const MISTS = 14;
+// 2026-12-21（ダークファンタジー）：昼と夕暮れにも薄く流れる霧を出し、数を 14 → 20 に
+const MIST = { morning: 0.7, day: 0.3, dusk: 0.5, night: 1 };
+const MISTS = 20;
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /**

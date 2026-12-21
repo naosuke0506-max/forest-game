@@ -7,6 +7,7 @@ import * as pc from 'playcanvas';
 import { box as kbox, obox, prism, v3 } from './build-kit.js';
 import { createMesh, sceneBudget } from '../core/mesh-utils.js';
 import { glowTexture } from './roadside.js';
+import { buildLab } from './lab.js';
 import { createRandom, fbm } from '../core/random.js';
 
 const DEG = Math.PI / 180;
@@ -17,7 +18,7 @@ const OLIVE = [0.34, 0.37, 0.25], DGREEN = [0.2, 0.25, 0.19], GREY = [0.46, 0.47
 const KHAKI = [0.55, 0.5, 0.36], ARMY = [0.3, 0.33, 0.22], WHITE = [0.85, 0.85, 0.82], RUST = [0.42, 0.26, 0.16];
 const YELLOW = [0.86, 0.66, 0.1], BLACK = [0.07, 0.07, 0.07], RED = [0.55, 0.08, 0.06], PAINT_LOW = [0.29, 0.34, 0.29];
 // 灯りの色
-const LAMP = { white: [1.0, 0.92, 0.78], cold: [0.78, 0.88, 1.0], red: [1.0, 0.16, 0.1], amber: [1.0, 0.55, 0.15], screen: [0.35, 0.85, 0.6] };
+const LAMP = { white: [1.0, 0.92, 0.78], cold: [0.78, 0.88, 1.0], red: [1.0, 0.16, 0.1], amber: [1.0, 0.55, 0.15], screen: [0.35, 0.85, 0.6], green: [0.4, 1.0, 0.45], teal: [0.3, 0.9, 0.9] };   // green・teal は造獸所（world/lab.js）
 
 /**
  * 村の入れ物に地下壕の形を貯め、床・壁・視線・当たり判定を登録する
@@ -188,7 +189,8 @@ export function buildBunker(B, { land, terrain, obstacles, floors, sight = null,
   // =================================================================
   const hw = Hl.half, s0 = K.hallS0, sEndIn = -Math.sqrt(Sh.rOut * Sh.rOut - hw * hw);   // 縦穴の壁の中の面と通路の壁が出会う所
   const sides = [-1, 1];
-  const doorsOn = (sd) => K.rooms.filter((r) => Math.sign(r.t0 + r.t1) === sd).map((r) => r.door).sort((a, b) => a - b);
+  // 造獸所の前室の出入り口も、−t の側の壁に空ける（world/lab-plan.js。幅は部屋の出入り口と同じ 1.4 m）
+  const doorsOn = (sd) => [...K.rooms.filter((r) => Math.sign(r.t0 + r.t1) === sd).map((r) => r.door), ...(sd < 0 && K.lab ? [K.lab.vest.door] : [])].sort((a, b) => a - b);
   const DW = K.roomDoor / 2, DH = 2.25;
   // 床・天井
   hq('concrete', [[s0, -hw], [s0, hw], [sEndIn, hw], [sEndIn, -hw]], Y0, UP, 0.62);
@@ -678,11 +680,14 @@ export function buildBunker(B, { land, terrain, obstacles, floors, sight = null,
     }
   }
 
+  // 造獸所（地下 3 階。world/lab.js）
+  const lab = K.lab ? buildLab(B, K, { obstacles, sight, lamps, seed }) : null;
+
   const stat = {};
   for (const [k, g] of Object.entries(B.parts)) { const n = g.indices.length / 3 - (tri0[k] || 0); if (n) stat[k] = n; }
   stat.lamps = lamps.length;
   const [hx, hz] = K.toW(0, 0);
-  return { lamps, stat, footprints: [{ x: hx, z: hz, r: Ho.r + Ho.wall + 0.5 }] };
+  return { lamps, stat, lab, footprints: [{ x: hx, z: hz, r: Ho.r + Ho.wall + 0.5 }] };
 }
 const B_DOOR_HALF = (K) => K.door.w / 2;
 
@@ -806,6 +811,7 @@ export function createBunker(app, land, { terrain, lamps = [] }) {
     pool.push({ e, src: null });
   }
   const [bx, bz] = K.toW(-20, 0);
+  const [lx, lz] = K.lab ? K.toW(-2, -26) : [1e9, 1e9];   // 造獸所の真ん中あたり
   // 廢營の灯り（地上）のまわりでも本物の光を選ぶ
   const extra = lamps.filter((L) => L.base);
   const ex = extra.length ? extra.reduce((a, L) => a + L.p[0], 0) / extra.length : 0, ez = extra.length ? extra.reduce((a, L) => a + L.p[2], 0) / extra.length : 0;
@@ -828,8 +834,9 @@ export function createBunker(app, land, { terrain, lamps = [] }) {
       pick -= dt;
       if (pick <= 0) {
         pick = 0.3;
-        const far = Math.hypot(cx - bx, cz - bz) > 90 && Math.hypot(cx - K.S.x, cz - K.S.z) > 40 && (!extra.length || Math.hypot(cx - ex, cz - ez) > 60);
-        const near = far ? [] : sources.map((s) => ({ s, d: Math.hypot(s.p[0] - cx, s.p[1] - cy, s.p[2] - cz) })).filter((q) => q.d < REACH).sort((a, b) => a.d - b.d).slice(0, POOL);
+        const far = Math.hypot(cx - bx, cz - bz) > 90 && Math.hypot(cx - K.S.x, cz - K.S.z) > 40 && Math.hypot(cx - lx, cz - lz) > 45 && (!extra.length || Math.hypot(cx - ex, cz - ez) > 60);
+        const near = far ? [] : sources.map((s) => ({ s, d: Math.hypot(s.p[0] - cx, (s.p[1] - cy) * 3, s.p[2] - cz) })).filter((q) => q.d < REACH)   // 上下は 3 倍に数える（ほかの階の灯りを選ばない。造獸所）
+       .sort((a, b) => a.d - b.d).slice(0, POOL);
         pool.forEach((q, i) => {
           const s = near[i]?.s || null;
           q.src = s;
@@ -838,13 +845,13 @@ export function createBunker(app, land, { terrain, lamps = [] }) {
             q.e.setPosition(s.p[0] + s.n[0] * 0.3, s.p[1] + s.n[1] * 0.3, s.p[2] + s.n[2] * 0.3);
             const c = LAMP[s.kind] || LAMP.white;
             q.e.light.color = new pc.Color(c[0], c[1], c[2]);
-            q.e.light.range = s.kind === 'red' || s.kind === 'amber' ? 4.5 : 8;
+            q.e.light.range = s.kind === 'red' || s.kind === 'amber' || s.kind === 'green' ? 4.5 : 8;
           }
         });
       }
       for (const q of pool) {
         if (!q.src) continue;
-        const base = q.src.kind === 'red' ? 0.5 : q.src.kind === 'amber' ? 0.9 : 1.5;
+        const base = q.src.kind === 'red' || q.src.kind === 'green' ? 0.5 : q.src.kind === 'amber' ? 0.9 : q.src.kind === 'teal' ? 1.1 : 1.5;
         q.e.light.intensity = base * (q.src.flicker ? flickV : 1);
       }
     },

@@ -74,7 +74,7 @@ export function createZones(seed, radius, land = null, plan = null) {
   // 天坑のまわり（skyArea）と、垂冰窟の縦穴・裂け目の中とふち（world/spire-plan.js の area。2026-12-20）も
   const caveArea = (x, z) => (land?.cave ? Math.max(land.cave.area(x, z), land.cave.skyArea(x, z), land.spire?.area(x, z) ?? 0, land.bunker?.area(x, z) ?? 0) : 0);
   /** 三階（天渠・望樓）の下とまわり（0〜1。木・森の小物を置かない。world/heights-plan.js。2026-12-19） */
-  const highArea = (x, z) => Math.max(plan?.heights ? plan.heights.clear(x, z) : 0, plan?.ruins ? plan.ruins.clear(x, z) : 0, plan?.base ? plan.base.clear(x, z) : 0, plan?.summit ? plan.summit.clear(x, z) : 0);   // 天祠・天梯・嶺道（2026-12-20）も   // 廢營（2026-12-20）も   // 古蹟のまわり（2026-12-20）も
+  const highArea = (x, z) => Math.max(plan?.heights ? plan.heights.clear(x, z) : 0, plan?.ruins ? plan.ruins.clear(x, z) : 0, plan?.base ? plan.base.clear(x, z) : 0, plan?.summit ? plan.summit.clear(x, z) : 0, plan?.peak ? plan.peak.clear(x, z) : 0);   // 中嶽の山道の城（2026-12-21）も   // 天祠・天梯・嶺道（2026-12-20）も   // 廢營（2026-12-20）も   // 古蹟のまわり（2026-12-20）も
   /** 望樓（塔）の中か（草を生やさない） */
   const inTower = (x, z) => !!plan?.heights?.inTower(x, z);
   /** 洞窟の中か（0〜1。y があれば岩山の上は外） */

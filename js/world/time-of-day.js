@@ -3,7 +3,8 @@
 // 写真ごとに明るさがばらばらなので、「昼の何割の明るさにするか（level）」でそろえる
 import * as pc from 'playcanvas';
 import { loadSky, prepareSky, toSrgbColor } from './sky.js';
-import { setHeightFog, fogVisibility } from './height-fog.js';
+import { setHeightFog, setSceneGrade, fogVisibility } from './height-fog.js';
+import { setSkyMood, skyDomeChunk } from './dark-sky.js';
 
 /**
  * sky：空の写真の名前（assets/sky/<名前>_*）
@@ -14,32 +15,46 @@ import { setHeightFog, fogVisibility } from './height-fog.js';
  * minElevation：太陽の高さの下限（度）。地平線すれすれだと地面がほぼ照らされないため
  * fogDensity：霧の濃さ、fogMax：霧の色の明るさの上限（朝焼け・夕焼けの地平線は明るすぎて、霧が白く飛ぶため）、fogTint：霧の色合い（赤・緑・青の倍率）
  * fogH：高さで変わる霧（world/height-fog.js。2026-12-20）。base：霧の底（m。これより下は前と同じ濃さ）、H：濃さが e 分の 1（約 37%）になる高さ（m）、
- *   haze：どんなに高くても残る靄の割合。朝は谷に低く溜まる朝霧（H が小さい）、昼は高くまで薄く、夜は低い所に濃く（山と塔が霧の上に浮かぶ）
+ *   amp・vary：霧のむら（霧の底が場所で上下する幅 m・濃さの揺れの割合。2026-12-21）、haze：どんなに高くても残る靄の割合。朝は谷に低く溜まる朝霧（H が小さい）、昼は高くまで薄く、夜は低い所に濃く（山と塔が霧の上に浮かぶ）
  * exposure：画面全体の明るさ
+ * mood：ダークファンタジーの空の調子（world/dark-sky.js。2026-12-21）。sat：空の鮮やかさ、tint：空に掛ける色、top：真上の明るさの倍率、
+ *   glow：地平線の光の帯（地平線の空の色に掛ける）、cover：雲の量、density：雲の濃さ、dark・lit：雲の陰と日の当たる所の色（地平線の空の色に掛ける）、rim：太陽（月）のまわりの雲の縁の光
+ * grade：森の色の調子 [鮮やかさ, 赤, 緑, 青]（world/height-fog.js。2026-12-21。霧を混ぜた後の色に掛ける）
  * fx：雰囲気の飾りの強さ（0〜1。render/sky-lights.js と render/air-particles.js が使う）
  *   sun：太陽の円盤、moon：月の円盤、shafts：木漏れ日の光の筋、dust：光に舞う塵、leaves：舞い落ちる葉、fireflies：蛍
  *   birds：鳥のさえずり（朝だけ）、insects：夜の虫の声（夜だけ）、crows：カラス（昼・夕暮れ・夜）（audio/ambience.js）
  */
 export const TIMES = {
-  morning: { name: '黎明',   sky: 'qwantani_sunrise', level: 0.55, sun: 0.6,  sunWhite: 0.45, minElevation: 12, fogDensity: 0.014, fogMax: 0.42, exposure: 1.0,
-             fogH: { base: 3, H: 8, haze: 0.1 },
+  morning: { name: '黎明',   sky: 'qwantani_sunrise', level: 0.55, sun: 0.6,  sunWhite: 0.7, minElevation: 12, fogDensity: 0.014, fogMax: 0.24, exposure: 1.0,
+             fogH: { base: 3, H: 8, haze: 0.1, amp: 3.5, vary: 0.4 }, fogTint: [0.75, 0.95, 1.2],   // 朝の霧は冷たい灰色に（2026-12-21。前は桃色がかった白）
              glare: 0.6,  glareColor: [1.0, 0.86, 0.7],
+             // 朝焼けの写真は地平線が昼の 5 倍明るいので、雲の色の倍率（dark・lit）をうんと小さくして灰色の重い雲に
+             mood: { sat: 0.25, tint: [0.4, 0.42, 0.47], top: 0.5, glow: [0.05, 0.03, 0.025], cover: 0.8, density: 0.5, dark: [0.028, 0.038, 0.055], lit: [0.065, 0.088, 0.12], rim: 0.8 },
+             grade: [0.72, 0.95, 0.97, 1.02],
              fx: { sun: 1, moon: 0, shafts: 1, dust: 1, leaves: 0.8, fireflies: 0, birds: 1, insects: 0, crows: 0 } },
-  day:     { name: '白晝',   sky: 'kloofendal_48d',   level: 1.05, sun: 1.6,  sunColor: [1.0, 0.96, 0.88], minElevation: 0, fogDensity: 0.012, fogMax: 1, exposure: 1.08,
-             fogH: { base: 3, H: 18, haze: 0.08 },
+  day:     { name: '白晝',   sky: 'kloofendal_48d',   level: 1.05, sun: 1.3,  sunColor: [1.0, 0.96, 0.88], minElevation: 0, fogDensity: 0.012, fogMax: 0.3, exposure: 1.0,
+             fogH: { base: 3, H: 18, haze: 0.08, amp: 2, vary: 0.25 }, fogTint: [1.15, 1.08, 0.9],   // 昼の霧は青白い壁ではなく、暗い灰色に（2026-12-21）
              glare: 1.0,  glareColor: [1.0, 0.98, 0.92],
+             mood: { sat: 0.22, tint: [0.7, 0.75, 0.8], top: 0.5, glow: [0, 0, 0], cover: 0.8, density: 0.55, dark: [0.25, 0.21, 0.15], lit: [0.55, 0.45, 0.3], rim: 0.35 },
+             grade: [0.78, 0.97, 1.0, 1.0],
              fx: { sun: 1, moon: 0, shafts: 0.6, dust: 0.7, leaves: 1, fireflies: 0, birds: 0, insects: 0, crows: 0.8 } },
-  dusk:    { name: '黃昏',   sky: 'kloppenheim_06',   level: 0.09, sun: 0.8,  sunWhite: 0.1,  minElevation: 7,  fogDensity: 0.015, fogMax: 0.22, exposure: 1.1,
-             fogH: { base: 3, H: 13, haze: 0.1 }, fogTint: [1.12, 0.93, 0.86],   // 夕暮れの霧は少し赤い靄に（2026-12-20。マップ⑤）
+  dusk:    { name: '黃昏',   sky: 'kloppenheim_06',   level: 0.09, sun: 0.8,  sunWhite: 0.1,  minElevation: 7,  fogDensity: 0.015, fogMax: 0.14, exposure: 1.1,
+             fogH: { base: 3, H: 13, haze: 0.1, amp: 3, vary: 0.35 }, fogTint: [1.0, 0.72, 0.8],   // 夕暮れの霧は暗い紅の靄に（2026-12-21。前は 2026-12-20 の少し赤い靄）
              glare: 0.8,  glareColor: [1.0, 0.58, 0.28],
+             mood: { sat: 0.75, tint: [1.0, 0.72, 0.74], top: 0.35, glow: [0.9, 0.08, 0.04], cover: 0.66, density: 0.6, dark: [0.06, 0.03, 0.05], lit: [1.1, 0.32, 0.22], rim: 1.6 },
+             grade: [0.78, 1.0, 0.9, 0.95],
              fx: { sun: 1, moon: 0, shafts: 1, dust: 0.9, leaves: 0.8, fireflies: 0.35, birds: 0, insects: 0, crows: 1 } },
-  night:   { name: '丑三',   sky: 'kloppenheim_02',   level: 0.06, sun: 0.22, sunWhite: 0,    minElevation: 25, fogDensity: 0.02,  fogMax: 1,    exposure: 1.5,
-             fogH: { base: 3, H: 9, haze: 0.12 }, fogTint: [0.8, 1.0, 1.06],   // 夜の霧は青緑に寄せる（ダークファンタジーの夜。2026-12-20。マップ⑤）
+  night:   { name: '丑三',   sky: 'kloppenheim_02',   level: 0.06, sun: 0.22, sunWhite: 0,    minElevation: 25, fogDensity: 0.02,  fogMax: 0.08, exposure: 1.5,
+             fogH: { base: 3, H: 9, haze: 0.12, amp: 4, vary: 0.45 }, fogTint: [0.85, 0.95, 0.8],   // 夜の霧は暗い青灰に（2026-12-21。前は明るい青の壁に見えた）
              glare: 0,    glareColor: [0.7, 0.8, 1.0],   // 月はまぶしくしない
+             mood: { sat: 0.35, tint: [0.7, 0.86, 0.92], top: 0.45, glow: [0, 0.02, 0.03], cover: 0.62, density: 0.55, dark: [0.12, 0.15, 0.17], lit: [0.55, 0.66, 0.74], rim: 1.2 },
+             grade: [0.55, 0.9, 1.0, 0.98],
              fx: { sun: 0, moon: 1, shafts: 0, dust: 0, leaves: 0.3, fireflies: 1, birds: 0, insects: 1, crows: 0.6 } },
 };
 
 const lerp = (a, b, t) => a + (b - a) * t;
+/** 空の調子を混ぜる（数は混ぜ、色の並びは 1 つずつ混ぜる） */
+const mixMood = (a, b, t) => Object.fromEntries(Object.keys(a).map((k) => [k, Array.isArray(a[k]) ? a[k].map((v, i) => lerp(v, b[k][i], t)) : lerp(a[k], b[k], t)]));
 
 /**
  * @param {object} base createEnvironment() の結果（昼の値。空の写真が読めなかったときは daySky が null）
@@ -91,6 +106,9 @@ export function createTimeOfDay(app, base, config, camera = null) {
       fog: [fog.r, fog.g, fog.b],
       fogDensity: t.fogDensity,
       fogH: { ...t.fogH },
+      mood: { ...t.mood },
+      grade: [...t.grade],
+      horizon: sky ? [...sky.meta.horizonLinear] : null,
       exposure: t.exposure,
       fx: { ...t.fx },
     };
@@ -117,6 +135,7 @@ export function createTimeOfDay(app, base, config, camera = null) {
   domeMat.blendType = pc.BLEND_NORMAL;
   domeMat.depthWrite = false;
   domeMat.cull = pc.CULLFACE_FRONT;     // 球の内側から見る
+  domeMat.getShaderChunks(pc.SHADERLANGUAGE_GLSL).set('emissivePS', skyDomeChunk());   // 重ねる空にも、同じ空の色と雲（world/dark-sky.js）
   domeMat.update();
   const dome = new pc.Entity('sky-dome');
   dome.addComponent('render', {
@@ -171,6 +190,8 @@ export function createTimeOfDay(app, base, config, camera = null) {
     scene.fog.color = fog.set(s.fog[0], s.fog[1], s.fog[2]);
     scene.fog.density = s.fogDensity * local.fog;
     setHeightFog(s.fogH, scene.fog.density);
+    setSkyMood(s.mood, s.horizon, s.photoDir);   // 空の色と雲（world/dark-sky.js）
+    setSceneGrade(s.grade);   // 森の色の調子（world/height-fog.js）
     scene.exposure = s.exposure;
     lastState = s;
     glare.strength = s.glare * local.fx;
@@ -188,7 +209,10 @@ export function createTimeOfDay(app, base, config, camera = null) {
     photoDir: a.photoDir.map((v, i) => lerp(v, b.photoDir[i], t)),
     fog: a.fog.map((v, i) => lerp(v, b.fog[i], t)),
     fogDensity: lerp(a.fogDensity, b.fogDensity, t),
-    fogH: { base: lerp(a.fogH.base, b.fogH.base, t), H: lerp(a.fogH.H, b.fogH.H, t), haze: lerp(a.fogH.haze, b.fogH.haze, t) },
+    fogH: { base: lerp(a.fogH.base, b.fogH.base, t), H: lerp(a.fogH.H, b.fogH.H, t), haze: lerp(a.fogH.haze, b.fogH.haze, t), amp: lerp(a.fogH.amp ?? 0, b.fogH.amp ?? 0, t), vary: lerp(a.fogH.vary ?? 0, b.fogH.vary ?? 0, t) },
+    mood: mixMood(a.mood, b.mood, t),
+    grade: a.grade.map((v, i) => lerp(v, b.grade[i], t)),
+    horizon: a.horizon && b.horizon ? a.horizon.map((v, i) => lerp(v, b.horizon[i], t)) : (b.horizon || a.horizon),
     exposure: lerp(a.exposure, b.exposure, t),
     glare: lerp(a.glare, b.glare, t),
     glareColor: a.glareColor.map((v, i) => lerp(v, b.glareColor[i], t)),
