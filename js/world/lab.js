@@ -735,7 +735,7 @@ export function createLab(app, land, { water = null, made = null } = {}) {
     const g = geo();
     const COL = { teal: [0.03, 0.12, 0.11], green: [0.035, 0.13, 0.05], red: [0.16, 0.02, 0.015], amber: [0.15, 0.08, 0.02] };
     for (const sc of made.screens || []) {
-      const r = createRandom(sc.seed), c = COL[sc.kind] || COL.teal, n = sc.n;
+      const r = createRandom(sc.seed), big = sc.w * sc.h > 1 ? 0.5 : 1, c = (COL[sc.kind] || COL.teal).map((v) => v * big), n = sc.n;   // 大きい画面は暗めに
       const a = v3.norm(v3.cross([0, 1, 0], n)), up = [0, 1, 0];
       const at = (u, v, d = 0.002) => v3.add(v3.add(sc.c, v3.mul(n, d)), v3.add(v3.mul(a, u * sc.w / 2), v3.mul(up, v * sc.h / 2)));
       quad(g, at(-1, -1), at(1, -1), at(1, 1), at(-1, 1), n, [...c, 1]);
@@ -782,7 +782,7 @@ export function createLab(app, land, { water = null, made = null } = {}) {
   // ---- 光の筋（水面の上の灯りから、水の中へ。加算。真ん中が明るく、縁と下で消える） ----
   {
     const g = geo(), quadC = (pts, nn, cs) => { const base = g.positions.length / 3; pts.forEach((p, k) => { g.positions.push(...p); g.normals.push(...nn); g.uvs.push(0, 0); g.colors.push(...cs[k]); }); g.indices.push(base, base + 1, base + 2, base, base + 2, base + 3); };
-    const c = [0.05, 0.12, 0.11, 1], z = [0, 0, 0, 1];
+    const c = [0.03, 0.075, 0.07, 1], z = [0, 0, 0, 1];   // 3 枚が重なる真ん中で強くなりすぎないよう、弱く
     for (const [s, t] of [[-4, -41], [7, -39]]) for (const ang of [0, 60, 120]) {
       const r = ang * DEG, ax = D(Math.cos(r), Math.sin(r)), yT = T.water - 0.1, yB = T.y0 + 2;
       const at = (u, y, w) => v3.add(P(s, t, y), v3.mul(ax, u * w));
@@ -940,6 +940,18 @@ export function createLab(app, land, { water = null, made = null } = {}) {
     set(open) { if (this.open !== !!open) this.toggle(null); },
     listeners: [],
   };
+  // 水門の上の警告灯（閉じている間は暗い琥珀色・開けると赤く点滅・警報の後は赤）
+  const warnMat = addMat(glow);
+  {
+    const g = geo();
+    for (const sd of [-1, 1]) {
+      const c = P(sd * (T.gate.w / 2 + 1.2), T.t0 + 0.1, T.gate.y1 + 1.0), a = v3.mul(D(1, 0), 0.6), up = [0, 0.6, 0];
+      quad(g, v3.sub(v3.sub(c, a), up), v3.sub(v3.add(c, a), up), v3.add(v3.add(c, a), up), v3.add(v3.sub(c, a), up), D(0, 1), [1, 1, 1, 1]);
+    }
+    add('lab-gate-warn', g, warnMat);
+  }
+  let warnLast = '';
+  const setWarn = (key, r, g, b) => { if (key === warnLast) return; warnLast = key; warnMat.emissive.set(r, g, b); warnMat.update(); };
   let gateY = 0, alarm = 0, near = false, check = 0, shapeT = 0;
   const gateTop = T.gate.y1 - T.gate.y0 + 0.6;
   return {
@@ -975,6 +987,9 @@ export function createLab(app, land, { water = null, made = null } = {}) {
       if (!near) { if (head) pushTrail(head); return; }
       gateE.setLocalPosition(0, T.gate.y0 - 0.2 + gateY, 0);
       leverE.setLocalEulerAngles(gate.open ? -35 : 35, 0, 0);
+      if (!gate.open) setWarn('c', 0.5, 0.28, 0.05);
+      else if (alarm > 0 && (clock * 2) % 1 < 0.5) setWarn('off', 0.08, 0.01, 0.01);
+      else setWarn('r', 1.0, 0.1, 0.06);
       beastE.enabled = eyeE.enabled = !released;
       // 形は 1 秒に 30 回まで作り直す（iPad の重さ）
       if (head && (shapeT -= dt) <= 0) { shapeT = 1 / 30; shapeBeast(head); } else if (head) pushTrail(head);
