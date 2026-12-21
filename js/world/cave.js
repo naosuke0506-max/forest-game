@@ -333,7 +333,68 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
   // ---- 口：岩の面と、まわりの細かい地面（口ごとに 1 つずつの形。見えない口は描かれない） ----
   const groundAt = terrain ? terrain.analyticAt : land.heightAt;
   const footprints = [];
-  let patchTris = 0;
+  let patchTris = 0, skinTris = 0;
+  /**
+   * 口の岩の肩（2026-12-21。利用者の指摘「洞窟の入り口が不自然で、切り口が見えたり、入り口の外側、上側がのっぺりとしています」）：
+   * 口のまわりの岩山の上と、岩の面の両端に、岩の肌をかぶせる（地面の高さに沿う網。でこぼこに盛り上げ、外の縁は地面の下へもぐらせる＝縁が切れて見えない）。
+   *   ・岩の面の上の縁：手前へ丸く垂れ下がる（面の上の切り口を隠す）
+   *   ・岩の面の両端：切り通しの脇へ回り込む岩の塊（面の端の縦の切り口を隠す）
+   *   ・後ろ：岩山の上を、口から 4〜10 m ほど岩の肌に（奥ほど苔むして、草の中へもぐる）
+   *   ・通り道（切り通しの床と、口の穴）にはかぶせない
+   * 岩の面と同じ形（face）に足す＝描画命令は増えない
+   */
+  function skinMouth(m, at, cols, face) {
+    const P = 0.7, L = m.hw + 13, S0 = -3.2, S1 = 10.5;
+    const ss = [];
+    for (let s = S0; s < -0.7; s += P) ss.push(s);
+    ss.push(-0.55, -0.25, 0.35);
+    for (let s = 0.35 + P; s <= S1 + 1e-6; s += P) ss.push(s);
+    const nl = Math.round((2 * L) / P), ls = Array.from({ length: nl + 1 }, (_, j) => -L + (2 * L * j) / nl);
+    // 岩の面の上の高さ・穴の上の高さ（柱 cols から近い物を引く）
+    const colAt = (l) => { let best = null, bd = 1e9; for (const c of cols) { const d = Math.abs(c.l - l); if (d < bd) { bd = d; best = c; } } return bd < 0.8 ? best : null; };
+    const W = Math.max(...cols.map((c) => Math.abs(c.l)));
+    const ids = ss.map(() => new Array(nl + 1).fill(-1));
+    ss.forEach((s, i) => ls.forEach((l, j) => {
+      const al = Math.abs(l), [x, z] = at(s, l), g = groundAt(x, z);
+      const nb = fbm(l * 0.21 + 11, s * 0.21 + 5, seed + 141), big = fbm(l * 0.32 + 3, s * 0.32 + 9, seed + 143), fine = fbm(l * 0.9 + 1, s * 0.9 + 2, seed + 145);
+      const ridge = Math.abs(Math.sin(l * 0.6 + big * 5 + s * 0.25));
+      let y, rockK;
+      if (s >= 0.35) {
+        // 後ろ（岩山の上）
+        const kl = 1 - smooth(m.hw + 5 + 3 * nb, m.hw + 10.5 + 2 * nb, al), kb = 1 - smooth(3.5 + 3 * nb, 8 + 2.5 * nb, s);
+        const k = kl * kb;
+        y = g + k * (0.35 + 1.1 * big + 0.3 * fine + 0.35 * ridge) - 0.75 * (1 - k);
+        rockK = k;
+      } else {
+        // 前（岩の面の上の縁が垂れる所と、両端の岩の塊）
+        const c = colAt(l), corridor = al < m.hw + 1.4;
+        const cheek = smooth(m.hw + 1.4, m.hw + 3.6, al) * (1 - smooth(W + 2.5 + 2 * nb, W + 6 + 2 * nb, al)) * smooth(-3.2, -1.7, s);
+        let yc = g + cheek * (0.7 + 1.5 * big + 0.35 * fine) - 0.75 * (1 - cheek);
+        let yr = -Infinity;
+        if (c && s >= -0.6) {
+          const room = c.hole ? c.top - c.hole[1] - 0.35 : 9;   // 穴の上の岩の厚み：縁を垂らしすぎて穴をふさがないように
+          yr = c.top + 0.05 - Math.min(Math.max(0, room), 0.35 + 1.1 * -s) - 0.25 * fine;
+        }
+        if (corridor && yr === -Infinity) return;   // 通り道（切り通しの床・口の穴）にはかぶせない
+        y = corridor ? yr : Math.max(yc, yr);
+        rockK = Math.max(cheek, yr > yc ? 1 : 0);
+      }
+      face.positions.push(x, y, z); face.uvs.push((l + s * 0.3) / 3, (y + s * 0.6) / 3);
+      // 色：岩の面と同じ灰色。後ろの奥・縁ほど苔の色へ
+      const sh = (0.56 + 0.26 * fine) * (0.85 + 0.25 * ridge);
+      const moss = 1 - smooth(0.25, 0.85, rockK);
+      face.colors.push(sh * (1 - 0.18 * moss), sh * (1 + 0.04 * moss), sh * (0.92 - 0.22 * moss), 1);
+      ids[i][j] = face.positions.length / 3 - 1;
+    }));
+    // 面：上から見て表（法線が上・外を向く）。抜けた点のある升は作らない
+    for (let i = 0; i + 1 < ss.length; i++) for (let j = 0; j < nl; j++) {
+      const a = ids[i][j], b = ids[i][j + 1], c = ids[i + 1][j], d = ids[i + 1][j + 1];
+      if (a < 0 || b < 0 || c < 0 || d < 0) continue;
+      const q = face.positions, ux = q[c * 3] - q[a * 3], uz = q[c * 3 + 2] - q[a * 3 + 2], vx = q[b * 3] - q[a * 3], vz = q[b * 3 + 2] - q[a * 3 + 2];
+      if (uz * vx - ux * vz > 0) face.indices.push(a, c, b, b, c, d); else face.indices.push(a, b, c, b, d, c);   // まわりの細かい地面と同じ向き
+      skinTris += 2;
+    }
+  }
   for (const m of C.mouths) {
     const face = { positions: [], uvs: [], colors: [], indices: [] };   // 向き（法線）は形から計算する
     const patch = { positions: [], uvs: [], colors: [], indices: [] };
@@ -398,6 +459,7 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
       if (a.hole && b.hole) quad(a, b, a.hole[1], a.top, b.hole[1], b.top, 0.5, 0.8);   // 穴の上
       else quad(a, b, a.bottom, a.top, b.bottom, b.top, 0.62, 0.8);
     }
+    skinMouth(m, at, cols, face);
     // まわりの細かい地面：口の面をはさんで、前（切り通しと、その両脇）と後ろ（岩山の上）。
     // 前の最後の列は、口の面の少し奥まで延ばす（高さは口の面の手前のまま。殻の床の下にもぐり、床との間にすき間を作らない）
     const S0 = -m.len - PATCH.front, S1 = PATCH.back, LW = m.hw + PATCH.side, PS = 0.7;
@@ -597,7 +659,7 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
 
   let shown = -1, timer = 0;
   return {
-    triangles: tris + patchTris, shellTriangles: tris, patchTriangles: patchTris, footprints, chunks,
+    triangles: tris + patchTris, shellTriangles: tris, patchTriangles: patchTris, skinTriangles: skinTris, footprints, chunks,
     /**
      * 毎フレーム：近くの殻だけ描く。地上にいて口から遠いときは、どれも描かない
      * @param {{x: number, z: number}} cam カメラの位置、inside：洞窟の中にいる度合い（0〜1）、day：昼の明るさ（0〜1。天坑の光の筋の濃さ）
