@@ -25,7 +25,7 @@ const MOUTH_NEAR = 60;  // 地上にいるとき、口からこの距離より�
  * @param {object} land world/landform.js（cave と uncarved）
  * @param {{ obstacles, floors, rockTex, seed, terrain }} o terrain：world/terrain.js（地面の質感・色・計算の高さ）
  */
-export function createCave(app, land, { obstacles, floors, rockTex = null, seed = 1, terrain = null, waterMat = null }) {
+export function createCave(app, land, { obstacles, floors, rockTex = null, seed = 1, terrain = null, waterMat = null, riverMat = null }) {
   const C = land.cave, B = C.baked, G = B.G, nx = B.nx, nz = B.nz;
   const device = app.graphicsDevice;
   const SK = C.sky;   // 天坑（world/cave-plan.js の SKY と、決めた高さ）
@@ -63,7 +63,8 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
   const addLight = (x, z, r, k) => {
     const q = C.at(x, z);
     if (!q || q.d > -0.3 || q.open > 0.5) return;
-    if (Math.hypot(x - SK.x, z - SK.z) < SK.pond + 1.2) return;   // 天坑の下の池の中には置かない
+    // 地底湖・地下の川の中と、水ぎわ 1.2 m には置かない（2026-12-21 に池を湖に広げた）
+    for (const [ox, oz] of [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) if (C.pondAt(x + ox, z + oz)) return;
     if (C.crypt && Math.hypot(x - C.crypt.x, z - C.crypt.z) < 1.6) return;   // 教会の縦穴の梯子の足もとにも
     lights.push({ x, y: q.floor + 0.5, z, r, k, tint: TINTS[Math.floor(rnd() * TINTS.length)] });
   };
@@ -508,6 +509,7 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
 
   // ---- 天坑（2026-11-22）：縦穴の岩の壁・穴のまわりの細かい地面・池の水面・空から差し込む光の筋 ----
   const skyParts = [];   // 近くにいるときだけ描く物（水面と光の筋）
+  let riverEnt = null, riverTris = 0;   // 地下の川の水面（洞窟の中か口の近くにいるときだけ描く）
   let skyTris = 0, beamMat = null, beamEnt = null, glintMat = null;
   {
     const groundH = terrain ? terrain.analyticAt : land.heightAt;
@@ -580,20 +582,58 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
       patchTris += ring.indices.length / 3;
     }
 
-    // 池の水面：川と同じ材質（さざ波が流れる）。岸の線は、床が水面より上に出る所（床のでこぼこに沿ってくねる）
+    // 地底湖「冥湖」の水面（2026-12-21 に池から広げた）：1 m の升目で、水のある升とそのまわり 1 升だけ。
+    // 岸の線は、床が水面より上に出る所（升目の端は浜の床の下に隠れる）。川と同じ材質（さざ波）
     if (waterMat) {
-      const N = 48, R = SK.pond + 0.5, wp = [SK.x, SK.surface, SK.z], wn = [0, 1, 0], wu = [SK.x / 3, SK.z / 3], wi = [];
-      for (let i = 0; i < N; i++) {
-        const a = (i / N) * Math.PI * 2, x = SK.x + Math.cos(a) * R, z = SK.z + Math.sin(a) * R;
-        wp.push(x, SK.surface, z); wn.push(0, 1, 0); wu.push(x / 3, z / 3);
-        wi.push(0, 1 + ((i + 1) % N), 1 + i);
+      const LK = C.lake, S0 = LK.surface, GW = 1.0, RR = LK.r * 1.45 + 3;
+      const n = Math.ceil((RR * 2) / GW) + 1, x0 = LK.x - RR, z0 = LK.z - RR;
+      const wet = new Uint8Array(n * n);
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const w = C.pondAt(x0 + i * GW, z0 + j * GW);
+        if (w && Math.abs(w.surface - S0) < 0.01) wet[j * n + i] = 1;
       }
-      const ent = new pc.Entity('sky-pond');
-      ent.addComponent('render', { meshInstances: [new pc.MeshInstance(createMesh(device, { positions: wp, normals: wn, uvs: wu, indices: wi }), waterMat)], castShadows: false, receiveShadows: false });
-      ent.enabled = false;
-      app.root.addChild(ent);
-      skyParts.push(ent);
-      skyTris += N;
+      const wp = [], wn = [], wu = [], wi = [], vid = new Int32Array(n * n).fill(-1);
+      const vert = (i, j) => {
+        const k = j * n + i;
+        if (vid[k] < 0) { const x = x0 + i * GW, z = z0 + j * GW; vid[k] = wp.length / 3; wp.push(x, S0, z); wn.push(0, 1, 0); wu.push(x / 3, z / 3); }
+        return vid[k];
+      };
+      for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
+        // その升の 4 隅か、となりの升の隅に水があれば水面を張る（岸の床の下まで伸ばして、すき間を残さない）
+        let any = false;
+        for (let dj = -1; dj <= 2 && !any; dj++) for (let di = -1; di <= 2 && !any; di++) { const a = i + di, b = j + dj; if (a >= 0 && b >= 0 && a < n && b < n && wet[b * n + a]) any = true; }
+        if (!any) continue;
+        const a = vert(i, j), b = vert(i + 1, j), c = vert(i, j + 1), d = vert(i + 1, j + 1);
+        wi.push(a, c, b, b, c, d);
+      }
+      if (wi.length) {
+        const ent = new pc.Entity('cave-lake');
+        ent.addComponent('render', { meshInstances: [new pc.MeshInstance(createMesh(device, { positions: wp, normals: wn, uvs: wu, indices: wi }), waterMat)], castShadows: false, receiveShadows: false });
+        ent.enabled = false;
+        app.root.addChild(ent);
+        skyParts.push(ent);
+        skyTris += wi.length / 3;
+      }
+    }
+    // 地下の川「冥川」の水面：川の線に沿った帯（幅は川幅 + 両側 0.45 m。はみ出た所は岸の床の下）。uv の縦は流れに沿う（さざ波が下へ流れる）
+    if (riverMat && C.river.length > 1) {
+      const R = C.river, rp = [], rn = [], ru = [], ri = [];
+      let s = 0;
+      for (let i = 0; i < R.length; i++) {
+        const p = R[i], a = R[Math.max(0, i - 1)], b = R[Math.min(R.length - 1, i + 1)];
+        let tx = b.x - a.x, tz = b.z - a.z; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+        if (i) s += Math.hypot(p.x - R[i - 1].x, p.z - R[i - 1].z);
+        const hw = p.rw + 0.45, y = p.y + 0.02;   // 湖の水面と重なる所で、ちらつかないよう少し上
+        rp.push(p.x + tz * hw, y, p.z - tx * hw, p.x - tz * hw, y, p.z + tx * hw);
+        rn.push(0, 1, 0, 0, 1, 0);
+        ru.push(-hw / 3, s / 3, hw / 3, s / 3);
+        if (i) { const q = (i - 1) * 2; ri.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+      }
+      riverEnt = new pc.Entity('cave-river');
+      riverEnt.addComponent('render', { meshInstances: [new pc.MeshInstance(createMesh(device, { positions: rp, normals: rn, uvs: ru, indices: ri }), riverMat)], castShadows: false, receiveShadows: false });
+      riverEnt.enabled = false;
+      app.root.addChild(riverEnt);
+      riverTris = ri.length / 3;
     }
 
     // 空から差し込む光の筋：天井の穴から池へ下りる、ぼんやりした光の幕（足し合わせて光る。昼は明るく、夜はほとんど見えない）。
@@ -650,7 +690,7 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
       skyTris += gi.length / 3;
     }
   }
-  tris += skyTris;
+  tris += skyTris + riverTris;
   sceneBudget.triangles += tris + patchTris;
 
   // ---- 歩く・ぶつかる ----
@@ -683,6 +723,7 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
       if (nearSky) near = true;
       if (KR && Math.hypot(cam.x - KR.x, cam.z - KR.z) < 30) near = true;   // 教会の中：隠し扉の縦穴から下の間が見える
       for (const e of skyParts) if (e.enabled !== nearSky) e.enabled = nearSky;
+      if (riverEnt && riverEnt.enabled !== near) riverEnt.enabled = near;
       let n = 0;
       for (const c of chunks) {
         const on = near && Math.hypot(cam.x - c.x, cam.z - c.z) < SHOW;

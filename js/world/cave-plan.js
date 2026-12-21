@@ -137,6 +137,19 @@ export const SKY = { x: -40, z: 2, r: 4.3, low: 5.4, lip: 1.1, dip: 0.75, pond: 
  * 穴・ふち・縦穴・天井の穴の半径に掛ける（池と、地面を作り直す範囲は丸いまま）。world/cave.js も同じ形を使う
  */
 export const skyWarp = (a) => 1 + 0.08 * Math.sin(3 * a + 1.3) + 0.06 * Math.sin(5 * a + 0.4) + 0.035 * Math.sin(9 * a + 2.1);
+/**
+ * 地底湖「冥湖」（2026-12-21。利用者の指示「洞窟内の湖が狭いのでもう少し広くして」。形・名前・数は Claude の案）：
+ * 天坑の下の池（半径 7.6 m）を、大空洞の床いっぱいに広げた湖にした。天坑の穴は湖の上にある（落ちると湖に飛び込む）。岩の柱は湖の中に立つ。
+ *   x・z：真ん中（前の地形の時の数。PLACE で置き直す）、r：半径の目安（向きで lakeWarp 倍）、depth：一番深い所（m）
+ */
+export const LAKE = { x: -39.5, z: 5, r: 12.5, depth: 3.6, name: '冥湖' };
+/** 地底湖の岸の形（向き a ラジアンで、半径に掛ける倍率 0.8〜1.2） */
+export const lakeWarp = (a) => 1 + 0.1 * Math.sin(2 * a + 0.7) + 0.07 * Math.sin(3 * a + 2.2) + 0.035 * Math.sin(7 * a + 1.1);
+/**
+ * 地下の川「冥川」（2026-12-21。利用者の指示「川なども追加」）：東の間から、真ん中の通り道（mid）の床の溝を流れて、地底湖へ注ぐ。
+ *   passage：流れる通り道、depth：真ん中の深さ（歩いて渡れる浅さ）、w：川幅の半分の目安（通り道の幅の割合・最小・最大）
+ */
+export const RIVER = { passage: 'mid', depth: 0.42, w: [0.42, 0.45, 1.2], name: '冥川' };
 
 /**
  * 洞窟の置き場所（2026-12-19。地形を作り直した＝真ん中に中嶽・北に段・南東に鏡湖。利用者の了承で、洞窟の口・教会は置き直す）。
@@ -156,6 +169,7 @@ export const PLACE = { rot: 25, from: [-38, 12], to: [-110, 0] };
   for (const m of Object.values(MOUTHS)) m.from = put(m.from[0], m.from[1]);
   for (const p of PILLARS) move(p);
   move(SKY);
+  move(LAKE);
   move(CRYPT);
   CRYPT.yaw -= PLACE.rot;   // 向き（北から… atan2(x, z) の度）は回した分だけ減る
 }
@@ -500,30 +514,75 @@ export function createCavePlan(seed) {
       C[k] = fl + wallH + (hd - wallH) * dome * (0.86 + 0.28 * fbm(x * 0.16, z * 0.16, seed + 909));
       S[k] = sd; O[k] = od; W[k] = wallH;
     }
-    // 天坑の下：池（床をすり鉢にくぼませる）と、穴のまわりの天井（穴へ向かって持ち上げ、縦穴の壁と丸くつなぐ）。
-    // 天井は床から決めたので、床をくぼませるのは天井を決めた後（池の所の天井まで下がらないように）
+    // 天坑の下：地底湖（床をすり鉢にくぼませる。2026-12-21 に池を湖に広げた）と、穴のまわりの天井（穴へ向かって持ち上げ、縦穴の壁と丸くつなぐ）。
+    // 天井は床から決めたので、床をくぼませるのは天井を決めた後（湖の所の天井まで下がらないように）
     {
-      const ix0 = Math.max(0, Math.floor((SKY.x - SKY.pond - 4 - x0) / G)), ix1 = Math.min(nx - 1, Math.ceil((SKY.x + SKY.pond + 4 - x0) / G));
-      const iz0 = Math.max(0, Math.floor((SKY.z - SKY.pond - 4 - z0) / G)), iz1 = Math.min(nz - 1, Math.ceil((SKY.z + SKY.pond + 4 - z0) / G));
+      const R = LAKE.r * 1.25 + 4;
+      const ix0 = Math.max(0, Math.floor((LAKE.x - R - x0) / G)), ix1 = Math.min(nx - 1, Math.ceil((LAKE.x + R - x0) / G));
+      const iz0 = Math.max(0, Math.floor((LAKE.z - R - z0) / G)), iz1 = Math.min(nz - 1, Math.ceil((LAKE.z + R - z0) / G));
       let a = 0, n = 0;
       for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
         const k = iz * nx + ix;
-        if (D[k] < 0 && Math.hypot(x0 + ix * G - SKY.x, z0 + iz * G - SKY.z) < SKY.pond) { a += F[k]; n++; }
+        if (D[k] < 0 && lakeN(x0 + ix * G, z0 + iz * G) < LAKE.r) { a += F[k]; n++; }
       }
-      // 水面：池のあたりの床の高さのならしより少し下（岸の線は、床のでこぼこに沿ってくねる）
+      // 水面：湖のあたりの床の高さのならしより少し下（岸の線は、床のでこぼこに沿ってくねる）
       sky.surface = (n ? a / n : -20) - 0.22;
       for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
         const k = iz * nx + ix, x = x0 + ix * G, z = z0 + iz * G, ds = Math.hypot(x - SKY.x, z - SKY.z);
         if (D[k] > 2.9) continue;
         const dn = ds / skyWarp(Math.atan2(z - SKY.z, x - SKY.x));   // 穴の形にならした距離
         C[k] += SKY.lift * (1 - smooth(SKY.low, SKY.low + 3.6, dn));
-        if (ds < SKY.pond) {
-          const bowl = sky.surface + 0.3 - (SKY.depth + 0.3) * (1 - smooth(SKY.pond * 0.15, SKY.pond, ds)) + (fbm(x * 0.4, z * 0.4, seed + 913) - 0.5) * 0.35;
+        const ln = lakeN(x, z);
+        if (ln < LAKE.r) {
+          // 湖の底：真ん中の広い所は深く、岸の 6〜7 m でなだらかに浅く（泳ぐ所から歩いて上がれる）
+          let bowl = sky.surface + 0.3 - (LAKE.depth + 0.3) * (1 - smooth(LAKE.r * 0.45, LAKE.r, ln)) + (fbm(x * 0.4, z * 0.4, seed + 913) - 0.5) * 0.35;
+          // 壁ぎわは浜を残す（壁から 1.6 m は乾いた床。湖を歩いて一周できる）
+          bowl = lerp(bowl, sky.surface + 0.35, smooth(-4.6, -1.6, D[k]));
           F[k] = Math.min(F[k], bowl);
+        }
+        // 天坑の真下はいつも深い（落ちてきた人が水に落ちる。前の池と同じ深さ）
+        if (ds < SKY.pond + 2) F[k] = Math.min(F[k], sky.surface + 0.3 - (SKY.depth + 0.3) * (1 - smooth(SKY.r * 1.25 + 0.6, SKY.pond + 2, ds)));
+      }
+    }
+    // 地下の川（2026-12-21）：通り道 RIVER.passage の床に溝を掘る。上の端（東の間）から湖へ、水面は下るだけ（上り坂の所は溝を深く）
+    const RV = new Float32Array(nx * nz).fill(NaN);
+    const riverPts = [];
+    {
+      const pas = passages.find((q) => q.id === RIVER.passage);
+      const list = pas ? [...pas.samples].reverse() : [];   // 東の間 → 大空洞
+      let sfc = Infinity;
+      for (const q of list) {
+        if (lakeN(q.x, q.z) < LAKE.r * 0.95) break;   // 湖に入ったら終わり
+        const k = Math.round((q.z - z0) / G) * nx + Math.round((q.x - x0) / G);
+        const fl = F[k] ?? q.y;
+        sfc = Math.min(sfc, fl - 0.12);
+        // 湖の近くでは、湖の水面へ寄せる（最後は小さな早瀬で湖へ）
+        const toLake = 1 - smooth(LAKE.r * 1.0, LAKE.r * 1.6, lakeN(q.x, q.z));
+        const y = Math.max(sky.surface, sfc + (sky.surface + 0.12 - sfc) * toLake * 0.6);
+        const rw = Math.min(RIVER.w[2], Math.max(RIVER.w[1], q.hw * RIVER.w[0]));
+        riverPts.push({ x: q.x, z: q.z, y: Math.min(y, riverPts.length ? riverPts[riverPts.length - 1].y : y), rw });   // 水面は下るだけ
+      }
+      // 溝：川の線からの横の距離で、真ん中ほど深く。岸は rw の外 0.8 m でなだらかに床へ
+      for (let i = 0; i + 1 < riverPts.length; i++) {
+        const A = riverPts[i], B = riverPts[i + 1], dx = B.x - A.x, dz = B.z - A.z, L2 = dx * dx + dz * dz || 1;
+        const rr = Math.max(A.rw, B.rw) + 1.2;
+        const jx0 = Math.max(0, Math.floor((Math.min(A.x, B.x) - rr - x0) / G)), jx1 = Math.min(nx - 1, Math.ceil((Math.max(A.x, B.x) + rr - x0) / G));
+        const jz0 = Math.max(0, Math.floor((Math.min(A.z, B.z) - rr - z0) / G)), jz1 = Math.min(nz - 1, Math.ceil((Math.max(A.z, B.z) + rr - z0) / G));
+        for (let iz = jz0; iz <= jz1; iz++) for (let ix = jx0; ix <= jx1; ix++) {
+          const k = iz * nx + ix;
+          if (D[k] > 0.3) continue;
+          const x = x0 + ix * G, z = z0 + iz * G, t = Math.min(1, Math.max(0, ((x - A.x) * dx + (z - A.z) * dz) / L2));
+          const e = Math.hypot(A.x + dx * t - x, A.z + dz * t - z), rw = lerp(A.rw, B.rw, t), y = lerp(A.y, B.y, t);
+          const W2 = rw + 0.8;
+          if (e > W2) continue;
+          // 川床：真ん中ほど深い。岸：水際から 0.8 m で水面の 0.6 m 上まで（それより高い床＝上り坂の所は、ここまで削る）
+          const bed = e < rw ? y - 0.03 - RIVER.depth * (1 - (e / rw) ** 2) + (fbm(x * 0.7, z * 0.7, seed + 917) - 0.5) * 0.08 : y - 0.03 + 0.63 * smooth(rw, W2, e);
+          F[k] = Math.min(F[k], bed);
+          if (e < rw + 0.5 && (isNaN(RV[k]) || y < RV[k])) RV[k] = y;
         }
       }
     }
-    return { G, x0, z0, nx, nz, D, F, C, S, O, W };
+    return { G, x0, z0, nx, nz, D, F, C, S, O, W, RV, riverPts };
   }
   // 天坑の高さ（settle が決める）：top 地面の穴のふちの高さ、ceil 縦穴の下の端（天井）の高さ、surface 池の水面
   const sky = { ...SKY, top: 0, ceil: -10, surface: -20 };
@@ -531,6 +590,8 @@ export function createCavePlan(seed) {
   const skyDist = (x, z) => Math.hypot(x - SKY.x, z - SKY.z);
   /** 天坑の穴の形にならした距離（穴のゆがみで割る。SKY の r・lip・low と比べる） */
   const skyN = (x, z) => skyDist(x, z) / skyWarp(Math.atan2(z - SKY.z, x - SKY.x));
+  /** 地底湖の岸の形にならした距離（LAKE.r と比べる） */
+  const lakeN = (x, z) => Math.hypot(x - LAKE.x, z - LAKE.z) / lakeWarp(Math.atan2(z - LAKE.z, x - LAKE.x));
   /** 縦穴の、高さ y での半径（下ほど広い。地面のふちより上・天井より下は穴の半径） */
   const shaftR = (y) => lerp(SKY.low, SKY.r, smooth(sky.ceil, sky.top - SKY.lip * 0.6, y));
   // 教会の隠し扉の縦穴（CRYPT）：教会の向きの座標（真ん中から。lx 横・lz 前）と、地面の網を抜く・作り直す半径
@@ -644,6 +705,61 @@ export function createCavePlan(seed) {
     }
     return true;
   };
+
+  // 地底湖の岸の輪（2026-12-21。bot の道順だけに使う）：大空洞の真ん中は湖になったので、通り道どうしを岸に沿ってつなぐ。
+  // 深い水の点（wetAt）は道順で 8 倍の長さに数える（泳いで渡るのは、ほかに道が無い時だけ）
+  const wetMemo = new Map();
+  const wetAt = (q) => {
+    let v = wetMemo.get(q);
+    if (v === undefined) { const w = api.pondAt(q.x, q.z); v = !!w && w.depth > 1.0; wetMemo.set(q, v); }
+    return v;
+  };
+  const extraLinks = new Map();
+  const linksOf = (q) => { const e = extraLinks.get(q); return e ? (q.adj ? q.adj.concat(e) : e) : q.adj || []; };
+  const addLink = (a, b) => { const L = Math.hypot(a.x - b.x, a.z - b.z); for (const [p, o] of [[a, b], [b, a]]) { if (!extraLinks.has(p)) extraLinks.set(p, []); extraLinks.get(p).push([o, L]); } };
+  /** 2 点の間が、壁にも深い水にもかからずに歩けるか（4 か所を見る） */
+  const walkable = (a, b) => {
+    for (let i = 1; i <= 4; i++) {
+      const t = i / 5, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t, q = at(x, z);
+      if (!q || q.d > -0.5) return false;
+      const w = api.pondAt(x, z); if (w && w.depth > 1.0) return false;
+    }
+    return true;
+  };
+  let shore = null;
+  function shoreRing() {
+    if (shore) return shore;
+    const N = 64, ring = [];
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+      let r = 3, found = false;
+      for (; r < 32; r += 0.4) if (!api.pondAt(LAKE.x + ca * r, LAKE.z + sa * r)) { found = true; break; }
+      if (!found) { ring.push(null); continue; }
+      // 岸から 0〜2.4 m の乾いた所で、壁からいちばん遠い所
+      let best = null, bd = -0.55;
+      for (let t = 0.2; t <= 2.4; t += 0.2) {
+        const x = LAKE.x + ca * (r + t), z = LAKE.z + sa * (r + t), q = at(x, z);
+        if (!q || api.pondAt(x, z)) continue;
+        const d = at(x, z).d;
+        if (d < bd) { bd = d; best = { x, z }; }
+      }
+      ring.push(best);
+    }
+    const nodes = ring.filter(Boolean);
+    for (let i = 0; i < N; i++) {
+      const a = ring[i], b = ring[(i + 1) % N];
+      if (a && b && Math.hypot(a.x - b.x, a.z - b.z) < 4.5 && walkable(a, b)) addLink(a, b);
+    }
+    // 岸の近くの乾いた通り道の点を、いちばん近い岸の点とつなぐ
+    for (const s of samples) {
+      if (wetAt(s) || Math.hypot(s.x - LAKE.x, s.z - LAKE.z) > LAKE.r * 1.3 + 10) continue;
+      let b = null, bd = 6;
+      for (const n of nodes) { const d = Math.hypot(n.x - s.x, n.z - s.z); if (d < bd) { bd = d; b = n; } }
+      if (b && walkable(s, b)) addLink(s, b);
+    }
+    shore = { nodes };
+    return shore;
+  }
 
   const api = {
     CAVE, mouths, passages, samples, pillars: PILLARS, hill, carve, settle, at, frame, mouthRocks, skyRocks,
@@ -765,12 +881,24 @@ export function createCavePlan(seed) {
     inShaft,
     /** 天坑の下の池の水：{ surface（水面）, depth（深さ）} か、池でなければ null（world/terrain.js の waterAt が川と合わせる） */
     pondAt(x, z) {
-      if (skyDist(x, z) > SKY.pond + 0.6) return null;
+      const q0 = lakeN(x, z) < LAKE.r * 1.25 + 0.6;
+      let surface = q0 ? sky.surface : null;
+      if (surface == null) {   // 地下の川
+        const b = baked, ix = Math.round((x - b.x0) / b.G), iz = Math.round((z - b.z0) / b.G);
+        if (ix < 0 || iz < 0 || ix >= b.nx || iz >= b.nz) return null;
+        const r = b.RV[iz * b.nx + ix];
+        if (isNaN(r)) return null;
+        surface = r;
+      }
       const q = at(x, z);
       if (!q) return null;
-      const depth = sky.surface - q.floor;
-      return depth > 0 ? { surface: sky.surface, depth } : null;
+      const depth = surface - q.floor;
+      return depth > 0 ? { surface, depth } : null;
     },
+    /** 地底湖：{ x, z, r, depth, name, surface, radius(a)（向き a の岸までの半径の目安）} */
+    get lake() { return { ...LAKE, surface: sky.surface, radius: (a) => LAKE.r * lakeWarp(a) }; },
+    /** 地下の川の線：[{ x, z, y（水面）, rw（川幅の半分）}]（上の端から湖へ） */
+    get river() { return baked?.riverPts || []; },
     /** 天坑から入る空の光（0〜1）：穴の真下は 1、まわり 12 m で 0。洞窟の中の暗さを弱める（main.js） */
     skyLight(x, z) { return 1 - smooth(SKY.low - 1.5, SKY.low + 12, skyDist(x, z)); },
     /** 木・草・小物を置かない所（天坑のまわり。0〜1）。村の配置は変えないため、area とは分ける（world/zones.js が合わせる） */
@@ -781,20 +909,28 @@ export function createCavePlan(seed) {
      *   x・z：洞窟の中の行き先、mouth：その口から外へ出る（最後は切り通しの外）、room：広間のどれか（pick は 0〜1 の乱数）
      */
     route(x, z, to) {
-      const nearestTo = (px, pz) => { let b = null, bd = Infinity; for (const s of samples) { const d = Math.hypot(s.x - px, s.z - pz); if (d < bd) { bd = d; b = s; } } return bd < 30 ? b : null; };
+      const sh = shoreRing();
+      // 深い水（地底湖の真ん中）の点は行き先・出発に選ばない（岸の輪の点を使う）
+      const nearestTo = (px, pz) => {
+        let b = null, bd = Infinity;
+        for (const s of samples) { if (wetAt(s)) continue; const d = Math.hypot(s.x - px, s.z - pz); if (d < bd) { bd = d; b = s; } }
+        for (const s of sh.nodes) { const d = Math.hypot(s.x - px, s.z - pz); if (d < bd) { bd = d; b = s; } }
+        return bd < 30 ? b : null;
+      };
       const start = nearestTo(x, z);
       if (!start) return null;
       let goal = null, tail = [];
       if (to.mouth) { const m = mouthOf[to.mouth]; goal = nodeSample[m.id]; tail = [{ x: m.from[0] - m.in[0] * 2.5, z: m.from[1] - m.in[1] * 2.5 }]; }
       else if (to.room) { const rooms = samples.filter((q) => q.room && q !== start); goal = rooms[Math.min(rooms.length - 1, Math.floor(to.pick * rooms.length))]; }
       else goal = nearestTo(to.x, to.z);
+      if (goal && wetAt(goal)) goal = nearestTo(goal.x, goal.z);   // 大空洞の真ん中（湖の中）へ行く bot は、いちばん近い岸へ
       if (!goal) return null;
       const prev = new Map([[start, null]]), dist = new Map([[start, 0]]), queue = [start];
       while (queue.length) {
         queue.sort((a, b) => dist.get(a) - dist.get(b));
         const q = queue.shift();
         if (q === goal) break;
-        for (const [t, L] of q.adj) { const d = dist.get(q) + L; if (d < (dist.get(t) ?? Infinity)) { dist.set(t, d); prev.set(t, q); queue.push(t); } }
+        for (const [t, L] of linksOf(q)) { const d = dist.get(q) + L * (wetAt(t) ? 8 : 1); if (d < (dist.get(t) ?? Infinity)) { dist.set(t, d); prev.set(t, q); queue.push(t); } }
       }
       if (!prev.has(goal)) return null;
       const pts = [];

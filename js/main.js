@@ -207,7 +207,7 @@ async function boot() {
     village = createVillage(app, CONFIG, terrain, obstacles, zones, floors, sight, plan, land);
     // 洞窟（world/cave.js。配置は world/cave-plan.js）：北西の岩山（風穴）の口から、マップの地下へ広がる。
     // 床・壁・天井の殻と、口の岩の面・口のまわりの細かい地面を作り、中の床と壁の当たり判定を登録する
-    cave = createCave(app, land, { obstacles, floors, rockTex: tex.rock, seed: CONFIG.seed, terrain, waterMat: water.pondMaterial });   // waterMat：天坑の下の池の水面
+    cave = createCave(app, land, { obstacles, floors, rockTex: tex.rock, seed: CONFIG.seed, terrain, waterMat: water.pondMaterial, riverMat: water.caveRiverMaterial });   // waterMat：天坑の下の池の水面
     // 垂冰窟（2026-12-20。world/spire.js。形は world/spire-plan.js）：北の段の縦穴と裂け目の岩の壁・細かい地面・底の池・凍った岩の針。
     //   石段と古蹟の石は村の入れ物（world/ruins.js。createVillage が作る）
     spire = createSpire(app, land, { obstacles, terrain, sight, rockTex: tex.rock, waterMat: water.lakeMaterial, seed: CONFIG.seed });
