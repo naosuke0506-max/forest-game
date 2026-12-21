@@ -112,6 +112,11 @@
       大空洞の真ん中が湖なので、bot の洞窟の道順は岸の輪（`shoreRing`。道順だけに使う）を回る。**湖・川・洞窟の形を変えたら**、作業用の場所の `m10/laketest.mjs`（計算だけ）と `m6/cavecheck.mjs`・`routetest.mjs` を回す。
       中嶽の東の崖の抜け穴「嶽窟」は `cave-plan.js` の `GAKU` と NODES の K1・KC・K2・KD（置き直した後の地図で書く。地下の洞窟とはつながらない＝升目は 1 層なので、地下の通り道の上に重ねない）。
       道順は出発と同じつながりの組の中で選ぶ（`compOf`）。直したら作業用の場所の `m11/gakutest.mjs`（計算だけ）
+    - **⑨ 造獸所（廢營の地下 3 階の研究所）**（2026-12-21 に作った）：形・床・壁・名前の計算は `js/world/lab-plan.js`（`land.bunker.lab`。`bunker-plan.js` が作る。`LAB` に部屋・扉・窓・巨槽・水門の台。
+      地下壕の通路の扉は `vest.door`＝返す `vest` は箱なので、設定の値は箱にも入れる。2026-12-21：入れ忘れて地下壕の通路の壁が一部消えた）、形・家具・灯り（`bunker.js` の灯りの並びに足す）は `js/world/lab.js` の `buildLab`（`buildBunker` が呼ぶ）、
+      透ける物・動く物（ガラス・液・画面・巨槽の濁りと光の筋・水門・警告灯・巨槽の影）と水門の台 `gate`（扉のボタン。石板と同じ custom の扉。子へは知らせ `labGate`）は `createLab`（`main.js` が呼ぶ）。
+      巨槽の獸の模型は利用者が作る（繪の指示文は `docs/creature-models.md`。届くまでは CPU で曲げる影）。部屋の名前の知らせは `land.bunker.nameAt`。
+      **造獸所を変えたら**、作業用の場所の `m12/labwalk.mjs`（計算だけ 34 項目）・`m12/labfurn.mjs`（家具を入れた後 17 項目）と `m7/bkwalk.mjs`・`bkfurn.mjs` を回し、`m9/live.js` で撮る（撮る所は `m12/views*.mjs` が書き出す）
   - **三階：天渠と望樓**（2026-12-19。利用者の指示「3 階の層である建造物を、橋などで、地上の森以外の高いものを作りましょう」。形・名前は Claude の案）：森の上 25 m を渡る古い石の水道橋「天渠」・螺旋の段で上る塔「望樓」3 つ・川の上の崩れた所の吊り橋「懸橋」。配置は `js/world/heights-plan.js`（今の種 20261031 の時だけ）、形・床・当たり判定・視線は `js/world/heights.js`（`castle.js` が呼ぶ。村と同じ入れ物＝描画命令は増えない）。木・小物・草・電柱が避ける所は `plan.heights` の `clear`・`inTower`・`footAt`。人は止めるが矢・奇跡は通す円は `obstacles.add` の `air`、矢・奇跡が当たるかは `obstacles.blocksShot`。bot は塔を上らない（❓）。落ちた時の傷（2026-12-19。4 m まで無し・20 m で体力全部・深い水は無し）は `combat.js` の `fallHurt`（数は `data.js` の `FALL.hurt`。確かめは作業用の場所の `fall/falltest.mjs`）。直したら、作業用の場所の `l3/walktest.mjs`（計算だけ。上る・渡る・落ちない・くぐる・矢・視線）と `l3shot.js`（本物のページで撮る）を回す
 - **クリーチャーとボス**（2026-12-04）：利用者の案と Claude の案は `docs/DESIGN.md` の「クリーチャーとボス（案）」。
   模型は、利用者が ChatGPT で作った絵をそのまま Tripo に上げて作る（Tripo の指示文は要らない。利用者の指示）

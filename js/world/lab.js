@@ -765,17 +765,18 @@ export function createLab(app, land, { water = null, made = null } = {}) {
   }
   {
     const g = geo();
-    // 上ほど明るく（上の灯りの光）、下ほど暗い。奥の板ほど濃い
+    // 上ほど明るく（上の灯りの光）、下ほど暗い。奥の板ほど濃い。
+    // 色は暗めに（2026-12-21：初めの 2.5 倍の明るさでは、觀察廊から見ると水族館のような明るい青緑だった）
     const n = 5, quadC = (a, b, c2, d, nn, cs) => { const base = g.positions.length / 3; [a, b, c2, d].forEach((p, k) => { g.positions.push(...p); g.normals.push(...nn); g.uvs.push(0, 0); g.colors.push(...cs[k]); }); g.indices.push(base, base + 1, base + 2, base, base + 2, base + 3); };
     for (let i = 0; i < n; i++) {
       const t = lerp(T.t1 - 1.6, T.t0 + 0.8, i / (n - 1)), a = 0.2 + 0.05 * i;
-      const lo = [0.008, 0.03, 0.035, a + 0.12], hi = [0.05, 0.16, 0.15, a];
+      const lo = [0.0032, 0.012, 0.014, a + 0.12], hi = [0.02, 0.064, 0.06, a];
       quadC(P(T.s0, t, T.y0), P(T.s1, t, T.y0), P(T.s1, t, T.water - 0.05), P(T.s0, t, T.water - 0.05), D(0, 1), [lo, lo, hi, hi]);
     }
     // 放水路の中の濁り（水門の先）
     for (let i = 1; i <= 3; i++) {
       const t = T.t0 - i * 6, gw = T.gate.w / 2;
-      quad(g, P(-gw, t, T.gate.y0), P(gw, t, T.gate.y0), P(gw, t, T.gate.y1), P(-gw, t, T.gate.y1), D(0, 1), [0.01, 0.04, 0.04, 0.45]);
+      quad(g, P(-gw, t, T.gate.y0), P(gw, t, T.gate.y0), P(gw, t, T.gate.y1), P(-gw, t, T.gate.y1), D(0, 1), [0.004, 0.016, 0.016, 0.45]);
     }
     add('lab-murk', g, murkMat);
   }
@@ -943,12 +944,25 @@ export function createLab(app, land, { water = null, made = null } = {}) {
   // 水門の上の警告灯（閉じている間は暗い琥珀色・開けると赤く点滅・警報の後は赤）
   const warnMat = addMat(glow);
   {
+    // 光の板は丸い光の絵を板いっぱいに貼る（quad の uv は世界の座標なので、光の絵には使えない）
+    const quad = (g, a, b, c, d, n, col) => {
+      const base = g.positions.length / 3;
+      [a, b, c, d].forEach((p, k) => { g.positions.push(...p); g.normals.push(...n); g.uvs.push(k === 1 || k === 2 ? 1 : 0, k >= 2 ? 1 : 0); g.colors.push(...col); });
+      g.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    };
     const g = geo();
     for (const sd of [-1, 1]) {
-      const c = P(sd * (T.gate.w / 2 + 1.2), T.t0 + 0.1, T.gate.y1 + 1.0), a = v3.mul(D(1, 0), 0.6), up = [0, 0.6, 0];
+      const c = P(sd * (T.gate.w / 2 + 1.2), T.t0 + 0.1, T.gate.y1 + 1.0), a = v3.mul(D(1, 0), 0.85), up = [0, 0.85, 0];
       quad(g, v3.sub(v3.sub(c, a), up), v3.sub(v3.add(c, a), up), v3.add(v3.add(c, a), up), v3.add(v3.sub(c, a), up), D(0, 1), [1, 1, 1, 1]);
     }
     add('lab-gate-warn', g, warnMat);
+    // 水門の下の縁の灯りの列（水門と一緒に上がる。暗い水の中でも、開いたのが見て分かる）
+    const ge = geo(), gw = T.gate.w / 2;
+    for (let k = 0; k < 7; k++) {
+      const c = P(lerp(-gw + 0.5, gw - 0.5, k / 6), T.t0 + 0.75, 0.25), a = v3.mul(D(1, 0), 0.32), up = [0, 0.32, 0];
+      quad(ge, v3.sub(v3.sub(c, a), up), v3.sub(v3.add(c, a), up), v3.add(v3.add(c, a), up), v3.add(v3.sub(c, a), up), D(0, 1), [1, 1, 1, 1]);
+    }
+    add('lab-gate-edge', ge, warnMat, gateE);
   }
   let warnLast = '';
   const setWarn = (key, r, g, b) => { if (key === warnLast) return; warnLast = key; warnMat.emissive.set(r, g, b); warnMat.update(); };
@@ -987,9 +1001,9 @@ export function createLab(app, land, { water = null, made = null } = {}) {
       if (!near) { if (head) pushTrail(head); return; }
       gateE.setLocalPosition(0, T.gate.y0 - 0.2 + gateY, 0);
       leverE.setLocalEulerAngles(gate.open ? -35 : 35, 0, 0);
-      if (!gate.open) setWarn('c', 0.5, 0.28, 0.05);
+      if (!gate.open) setWarn('c', 0.9, 0.5, 0.09);
       else if (alarm > 0 && (clock * 2) % 1 < 0.5) setWarn('off', 0.08, 0.01, 0.01);
-      else setWarn('r', 1.0, 0.1, 0.06);
+      else setWarn('r', 1.8, 0.18, 0.1);
       beastE.enabled = eyeE.enabled = !released;
       // 形は 1 秒に 30 回まで作り直す（iPad の重さ）
       if (head && (shapeT -= dt) <= 0) { shapeT = 1 / 30; shapeBeast(head); } else if (head) pushTrail(head);
