@@ -238,11 +238,14 @@ export function buildPeakWorks(B, { peak: PK, terrain, obstacles, floors, sight 
     const at = (th, rr, y) => [c0[0] + (u[0] * Math.cos(th) + t[0] * Math.sin(th)) * rr, y, c0[2] + (u[2] * Math.cos(th) + t[2] * Math.sin(th)) * rr];
     const NS = 16, ths = Array.from({ length: NS + 1 }, (_, i) => -Math.PI / 2 + (Math.PI * i) / NS);
     // 外の壁：崖の下まで（盆地から見える丸い塔）
-    const bottom = (th) => { const p = at(th, R + 0.6, 0); return H(p[0], p[2]) - 1.2; };
+    const bottom = (th) => { const p = at(th, R + 1.5, 0); return H(p[0], p[2]) - 1.2; };
     const top = yF + W.h;
     for (let i = 0; i < NS; i++) {
       const a = ths[i], b = ths[i + 1], m = (a + b) / 2, n = v3.norm([u[0] * Math.cos(m) + t[0] * Math.sin(m), 0, u[2] * Math.cos(m) + t[2] * Math.sin(m)]);
-      face('ashlar', [at(a, R, bottom(a)), at(b, R, bottom(b)), at(b, R, top), at(a, R, top)], n, tone(0.88), [0.45, 0.45, 1, 1]);
+      // 下ほど広がる（崖に据えた塔の根。まっすぐだと崖に吊るした籠に見えた）
+      const rb = (th) => R + 0.4 + 0.07 * (yF - bottom(th));
+      face('ashlar', [at(a, rb(a), bottom(a)), at(b, rb(b), bottom(b)), at(b, R, yF - 1.1), at(a, R, yF - 1.1)], n, tone(0.82), [0.45, 0.45, 0.9, 0.9]);
+      face('ashlar', [at(a, R, yF - 1.1), at(b, R, yF - 1.1), at(b, R, top), at(a, R, top)], n, tone(0.88), [0.9, 0.9, 1, 1]);
       face('ashlar', [at(a, R - T, yF - 0.1), at(b, R - T, yF - 0.1), at(b, R - T, top), at(a, R - T, top)], v3.mul(n, -1), tone(0.8, 0.2));
       face('ashlar', [at(a, R - T, top), at(b, R - T, top), at(b, R, top), at(a, R, top)], [0, 1, 0], tone(0.92));
       // 床（敷石）
@@ -376,7 +379,7 @@ export function createPeakRock(app, { peak: PK, terrain, floors, sight = null, r
     ss.push(o.s1);
     const L0 = (f) => f.eo - 1.4;
     // 板の上の高さ（棚の縁の地面から、外へ少し下がる）。板の内の端は地面に少し埋まる
-    const topY = (s, f, l) => G(f, L0(f)) + 0.06 - 0.06 * Math.max(0, l - f.eo) + 0.05 * bump(s, l);
+    const topY = (s, f, l) => G(f, L0(f)) - 0.04 - 0.07 * Math.max(0, l - f.eo) + 0.03 * bump(s, l) * smooth(f.eo, f.eo + 1.5, l);   // 内の端は地面と同じ高さ（段にならない）
     const thick = (s, f, l, rim) => {   // 板の厚さ：内の端は地面の中まで、縁の外は 1〜1.6 m
       const w = smooth(L0(f), f.eo + 0.6, l);
       return lerp(3.2, 1.1 + 0.5 * hash(Math.floor(s * 1.3) + Math.floor(l * 2)), w) + 0.25 * Math.max(0, bump(s * 1.4, l * 1.7));

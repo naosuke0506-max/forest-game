@@ -95,6 +95,14 @@ export function createIntro({ camera, land, plan, terrain, zones = null }) {
         a: new pc.Vec3(T.x + 34, 86, T.z + 66), b: new pc.Vec3(T.x + 20, 100, T.z + 44),
         la: new pc.Vec3(T.x, T.y + 3, T.z), lb: new pc.Vec3(T.x, T.y + 5, T.z - 2) });
     }
+    // 4e. 嶽道：中嶽の螺旋の道の城（2026-12-21。world/peak-plan.js）。中門へ、道の外の空から近づく。下の崖には垂冰の庇の牙
+    const PK = plan?.peak;
+    if (PK) {
+      const g = PK.PEAK.gates[1], A = PK.at(g.s - 34), B2 = PK.at(g.s - 15), G0 = PK.at(g.s);
+      shots.push({ name: '嶽道', note: '中嶽の螺旋の道。古い城の門と胸壁が残り、道の下の岩から氷柱の牙が垂れる。胸壁の崩れた所からは飛び降りられる', fog: 0.5,
+        a: new pc.Vec3(A.x + A.ux * 18, A.y + 10, A.z + A.uz * 18), b: new pc.Vec3(B2.x + B2.ux * 8, B2.y + 5, B2.z + B2.uz * 8),
+        la: new pc.Vec3(G0.x, G0.y + 5, G0.z), lb: null });
+    }
     // 5. 天渠：北の段と中嶽の棚をつなぐ古い水道橋を、下の森の上から見上げる
     const hp = plan?.heights;
     if (hp) {

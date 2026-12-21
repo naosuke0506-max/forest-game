@@ -141,7 +141,7 @@ export function planPeak(land) {
 
   // ---- 木・小物・草を置かない所 ----
   const items = [];   // { s0, s1, lat0, lat1 }：道の枠の中の帯
-  for (const g of PEAK.gates) items.push({ s0: g.s - 6, s1: g.s + 6, lat0: -14, lat1: 9 });
+  for (const g of PEAK.gates) items.push({ s0: g.s - 10, s1: g.s + 10, lat0: -18, lat1: 12 });   // 木の枝が塔に刺さらないよう広めに
   for (const r of wallRuns) items.push({ s0: r.s0 - 1, s1: r.s1 + 1, lat0: 3.5, lat1: 13 });
   for (const b of PEAK.bastions) items.push({ s0: b.s - b.r - 2, s1: b.s + b.r + 2, lat0: 3, lat1: 14 });
   for (const o of PEAK.overhangs) items.push({ s0: o.s0 - 2, s1: o.s1 + 2, lat0: 3, lat1: 20 });
@@ -167,5 +167,21 @@ export function planPeak(land) {
     return false;
   }
 
-  return { PEAK, S, length, at, nearest, rimLat, overAt, wallRuns, sAq, carve, clear, blockAt, inGate, inBreach };
+  // ---- 崖の大岩（棚と棚の間の崖に。のっぺりした斜面に岩の肌を出す。props.js の fixed＝前からある岩の模型を使い回す） ----
+  function rocks() {
+    const out = [];
+    let sd = 9157;
+    const r = () => { sd = (sd * 16807) % 2147483647; return (sd - 1) / 2147483646; };
+    for (let s = 40; s < length - 30; s += 9 + r() * 8) {
+      if (PEAK.overhangs.some((o) => s > o.s0 - 6 && s < o.s1 + 6) || PEAK.bastions.some((b) => Math.abs(s - b.s) < b.r + 6) || inGate(s) || Math.abs(s - sAq) < 14) continue;
+      const f = at(s), lat = f.eo + 3 + r() * 9, x = f.x + f.ux * lat, z = f.z + f.uz * lat, g = H0(x, z);
+      if (f.y - g < 5) continue;   // 崖が低い所（ふもと）は置かない
+      const n = nearest(x, z, 40);
+      if (n && Math.abs(n.s - s) > 40 && Math.abs(n.lat) < 13) continue;   // 下の棚の道の近く
+      out.push({ id: 'rock_large', x, z, scale: 2.6 + r() * 3.4, yaw: r() * 360, pitch: (r() - 0.5) * 70, roll: (r() - 0.5) * 40, sink: 0.35, r: 0, vi: Math.floor(r() * 8) });
+    }
+    return out;
+  }
+
+  return { PEAK, S, length, at, nearest, rimLat, overAt, wallRuns, sAq, carve, clear, blockAt, inGate, inBreach, rocks };
 }

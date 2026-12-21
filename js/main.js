@@ -188,7 +188,7 @@ async function boot() {
       : (createTrees(app, CONFIG, CONFIG.seed, terrain, obstacles, tex.bark), null);
     // 森の小物（岩・切り株・落ち枝・シダ・草）：Poly Haven の模型。読み込めなかったときは仮の岩と草
     if (propTypes) {
-      props = createProps(app, CONFIG, CONFIG.seed, terrain, obstacles, propTypes, zones, { fixed: [...land.cave.mouthRocks(), ...land.cave.skyRocks(), ...(land.spring?.rocks() || []), ...(plan.summit?.rocks() || [])] });   // 洞窟の口と天坑のふちの岩（world/cave-plan.js）・湧泉の岩（world/landform.js）
+      props = createProps(app, CONFIG, CONFIG.seed, terrain, obstacles, propTypes, zones, { fixed: [...land.cave.mouthRocks(), ...land.cave.skyRocks(), ...(land.spring?.rocks() || []), ...(plan.summit?.rocks() || []), ...(plan.peak?.rocks() || [])] });   // 中嶽の崖の大岩（2026-12-21）   // 洞窟の口と天坑のふちの岩（world/cave-plan.js）・湧泉の岩（world/landform.js）
     } else {
       createRocks(app, CONFIG, CONFIG.seed, terrain, obstacles, tex.rock);
       createGrass(app, CONFIG, CONFIG.seed, terrain, obstacles);
