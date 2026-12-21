@@ -185,18 +185,18 @@ export const PLACE = { rot: 25, from: [-38, 12], to: [-110, 0] };
 export const GAKU = { x: 40, z: 15, r: 24, name: '嶽窟' };   // 名前の知らせに使う円（真ん中と半径）
 Object.assign(NODES, {
   K1: { x: 40.06, z: 31.31 },                              // 口（道のり s 316 の内の崖）
-  KC: { x: 39.24, z: 13.78, r: 4.6, h: 5.2, y: 27.4 },     // 鍾乳石の間
+  KC: { x: 39.24, z: 13.78, r: 4.6, h: 5.2, y: 27.4, spikes: 4 },     // 鍾乳石の間（spikes：鍾乳石の多さの倍率。world/cave.js）
   K2: { x: 47.42, z: -0.48 },                               // 口（道のり s 360 の内の崖）
-  KD: { x: 34.0, z: 12.4, r: 2.7, h: 3.6, y: 27.8 },      // 奥の行き止まりの小さな間
+  KD: { x: 34.0, z: 12.4, r: 2.7, h: 3.6, y: 27.8, spikes: 3 },      // 奥の行き止まりの小さな間
 });
 PASSAGES.push(
-  { id: 'gaku-a', pts: ['K1', [36.8, 22.0], 'KC'], w: [4.8, 2.6, 3.4], h: [4.2, 3.0, 3.8] },
-  { id: 'gaku-b', pts: ['KC', [41.0, 5.8], 'K2'], w: [3.4, 2.2, 4.6], h: [3.8, 2.9, 4.1] },
-  { id: 'gaku-d', pts: ['KC', 'KD'], w: [2.4, 2.0], h: [3.2, 3.0] },
+  { id: 'gaku-a', pts: ['K1', [36.8, 22.0], 'KC'], w: [4.8, 2.6, 3.4], h: [4.2, 3.0, 3.8], gaku: true },
+  { id: 'gaku-b', pts: ['KC', [41.0, 5.8], 'K2'], w: [3.4, 2.2, 4.6], h: [3.8, 2.9, 4.1], gaku: true },
+  { id: 'gaku-d', pts: ['KC', 'KD'], w: [2.4, 2.0], h: [3.2, 3.0], gaku: true },
 );
 Object.assign(MOUTHS, {
-  K1: { from: [46.05, 35.99], drop: 0, name: '嶽窟' },
-  K2: { from: [55.02, -0.56], drop: 0, name: '嶽窟' },
+  K1: { from: [46.05, 35.99], drop: 0, cliff: true, name: '嶽窟' },   // cliff：崖の口（口の上の大岩を置かない・岩の肩を短く。world/cave.js）
+  K2: { from: [55.02, -0.56], drop: 0, cliff: true, name: '嶽窟' },
 });
 
 /** なめらかな線（Catmull-Rom）で、step m ごとに区切る */
@@ -226,7 +226,7 @@ export function createCavePlan(seed) {
   // ---- 1. 口の向き（外 → 口）と、口の枠（s：口から奥へ、l：横） ----
   const mouths = Object.entries(MOUTHS).map(([id, m]) => {
     const n = NODES[id], dx = n.x - m.from[0], dz = n.z - m.from[1], L = Math.hypot(dx, dz);
-    return { id, name: m.name, x: n.x, z: n.z, from: m.from, len: L, in: [dx / L, dz / L], drop: m.drop, mound: m.mound || null, hw: 1.7, h: 3.6, y: 0, yFrom: 0 };
+    return { id, name: m.name, x: n.x, z: n.z, from: m.from, len: L, in: [dx / L, dz / L], drop: m.drop, mound: m.mound || null, cliff: !!m.cliff, hw: 1.7, h: 3.6, y: 0, yFrom: 0 };
   });
   const mouthOf = Object.fromEntries(mouths.map((m) => [m.id, m]));
   /** 口の枠での座標：s（口の面から奥へ +）、l（横。右が +） */
@@ -291,7 +291,9 @@ export function createCavePlan(seed) {
     return { ...p, samples: list };
   });
   // 広間の点：半径と天井は広間の大きさ
-  for (const [id, n] of Object.entries(NODES)) if (nodeSample[id] && n.r) { nodeSample[id].room = { r: n.r, h: n.h }; }
+  for (const [id, n] of Object.entries(NODES)) if (nodeSample[id] && n.r) { nodeSample[id].room = { r: n.r, h: n.h, spikes: n.spikes || 1 }; }
+  // 嶽窟の点の印（world/cave.js は、嶽窟の明かり・鍾乳石を別の乱数で置く＝地下の洞窟の形は前のまま）
+  for (const p of passages) if (p.gaku) for (const s of p.samples) s.gaku = true;
   for (const m of mouths) { const s = nodeSample[m.id]; m.hw = s.hw; m.h = s.h; }
 
   // ---- 3. 岩山：風穴の大きな岩山（上の段の通り道の上）と、口ごとの小さな岩山。口の前（切り通しの通る所）には盛らない ----
@@ -671,8 +673,8 @@ export function createCavePlan(seed) {
         // 壁ぎわに落ちた小さな岩（通り道の端。真ん中は空ける）
         put('rock_medium', -1.8 - r() * Math.max(1, m.len - 3), sd * (m.hw - 0.1 + r() * 0.3), 0.55 + r() * 0.3, { sink: 0.28, r: 0.45 });
       }
-      // 口の上：岩山の上から、口の前へかぶさる大岩 3 つ（ひさし。下の通り道より十分高い）
-      for (const k of [-1, 0, 1]) put('rock_large', 1.5 + r() * 1.4, k * m.hw * 0.8 + (r() - 0.5) * 1.2, 2.4 + r() * 0.6, { pitch: (r() - 0.5) * 20, roll: (r() - 0.5) * 20, sink: 0.38, r: 1.4 });
+      // 口の上：岩山の上から、口の前へかぶさる大岩 3 つ（ひさし。下の通り道より十分高い）。崖の口は置かない（急な崖に浮いて見えた）
+      if (!m.cliff) for (const k of [-1, 0, 1]) put('rock_large', 1.5 + r() * 1.4, k * m.hw * 0.8 + (r() - 0.5) * 1.2, 2.4 + r() * 0.6, { pitch: (r() - 0.5) * 20, roll: (r() - 0.5) * 20, sink: 0.38, r: 1.4 });
     });
     return out;
   }

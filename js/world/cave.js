@@ -69,7 +69,7 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
     lights.push({ x, y: q.floor + 0.5, z, r, k, tint: TINTS[Math.floor(rnd() * TINTS.length)] });
   };
   for (const sm of C.samples) {
-    if (!sm.room) continue;
+    if (!sm.room || sm.gaku) continue;   // 嶽窟は下で別の乱数で置く（地下の洞窟の結晶の場所・形を前のままにする）
     // 広間：壁ぎわに、広さに合わせた数（大空洞は 8 つ）
     const n = Math.max(2, Math.round(sm.room.r / 2.7));
     for (let k = 0; k < n; k++) {
@@ -81,6 +81,7 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
   }
   for (const pl of C.pillars) { const a = rnd() * 6.28; addLight(pl.x + Math.cos(a) * (pl.r + 1.1), pl.z + Math.sin(a) * (pl.r + 1.1), 10, 0.9); }
   for (const ps of C.passages) {
+    if (ps.gaku) continue;
     // 通り道：約 34 m ごとに 1 つ、壁ぎわ（口の近く 14 m は外の光があるので置かない）
     let acc = 14 + rnd() * 20;
     for (let i = 1; i < ps.samples.length - 1; i++) {
@@ -90,6 +91,21 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
       acc = 28 + rnd() * 14;
       const sd = rnd() < 0.5 ? -1 : 1, off = Math.max(0.2, b.hw - 0.55);
       addLight(b.x - ((b.z - a.z) / L) * sd * off, b.z + ((b.x - a.x) / L) * sd * off, 7.5, 0.6 + rnd() * 0.3);
+    }
+  }
+  // 嶽窟（中嶽の東の崖の抜け穴。2026-12-21）：鍾乳石の間と奥の間に 2 つずつ。別の乱数
+  let rk = (seed * 7741 + 1299709) >>> 0;
+  const rndK = () => ((rk = (Math.imul(rk, 1664525) + 1013904223) >>> 0) / 4294967296);
+  {
+    for (const sm of C.samples) {
+      if (!sm.room || !sm.gaku) continue;
+      for (let k = 0; k < 2; k++) {
+        const a = ((k + rndK() * 0.7) / 2) * Math.PI * 2;
+        let r = sm.room.r * 0.3;
+        while (r < sm.room.r + 3 && sample(D, sm.x + Math.cos(a) * (r + 0.8), sm.z + Math.sin(a) * (r + 0.8)) < -0.5) r += 0.5;
+        const q = C.at(sm.x + Math.cos(a) * r, sm.z + Math.sin(a) * r);
+        if (q && q.d < -0.3) lights.push({ x: sm.x + Math.cos(a) * r, y: q.floor + 0.5, z: sm.z + Math.sin(a) * r, r: 7 + sm.room.r * 0.3, k: 0.55 + rndK() * 0.25, tint: TINTS[Math.floor(rndK() * TINTS.length)] });
+      }
     }
   }
   const LB = 12, lightBins = new Map();
@@ -192,15 +208,17 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
     const [gx, gz] = gradOf(B.C, p.x, p.z), l = Math.hypot(gx, 1, gz);
     return vert(t, 'c' + p.key, p.x, p.C, p.z, gx / l, -1 / l, gz / l, p.x / 3.4, p.z / 3.4, shadeOf(p.S) * 0.92);
   };
-  const wallVert = (t, p, row) => {
+  const wallVert = (t, p, row, alongZ) => {
     // 壁の向き：中へ向く（距離が減る向き）
     let [gx, gz] = gradOf(D, p.x, p.z);
     const l = Math.hypot(gx, gz) || 1; gx /= l; gz /= l;
     const h = [0, 0.52, 1][row] * (p.C - p.F);
     // 真ん中の段は、外へ少しふくらませる（岩のごつごつ。まっすぐな板に見えないように）
     const out = row === 1 ? 0.08 + 0.3 * fbm(p.x * 0.9 + p.F, p.z * 0.9, seed + 71) : 0;
-    const u = Math.abs(gx) > Math.abs(gz) ? p.z : p.x;
-    return vert(t, `w${row}` + p.key, p.x + gx * out, p.F + h + (row === 0 ? 0.02 : 0), p.z + gz * out, -gx, 0, -gz, u / 3, (p.F + h) / 3, shadeOf(p.S) * (0.78 + 0.12 * row));
+    // 模様の横の向き：壁の 1 枚（2 つの点）ごとに決める（alongZ）。前は点ごとに決めていて、壁の向きが x と z の間で変わる所で、
+    // 1 枚の両端の u が大きく食い違い、模様が縦の筋に引き伸ばされていた（2026-12-21 に撮って直した）。向きの違う点は別の点にする
+    const u = alongZ ? p.z : p.x;
+    return vert(t, `w${row}${alongZ ? 'z' : 'x'}` + p.key, p.x + gx * out, p.F + h + (row === 0 ? 0.02 : 0), p.z + gz * out, -gx, 0, -gz, u / 3, (p.F + h) / 3, shadeOf(p.S) * (0.78 + 0.12 * row));
   };
   const onMouthPlane = (p) => p.mouth;
 
@@ -233,7 +251,8 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
       if (onMouthPlane(p) && onMouthPlane(q)) continue;
       const mx = (p.x + q.x) / 2, mz = (p.z + q.z) / 2;
       const [gx, gz] = gradOf(D, mx, mz);
-      const rows = [0, 1, 2].map((r) => [wallVert(t, p, r), wallVert(t, q, r)]);
+      const alongZ = Math.abs(gx) > Math.abs(gz);   // 壁の表が x を向く＝壁は z に沿って延びる
+      const rows = [0, 1, 2].map((r) => [wallVert(t, p, r, alongZ), wallVert(t, q, r, alongZ)]);
       for (let r = 0; r < 2; r++) {
         tri(t, rows[r][0], rows[r][1], rows[r + 1][1], -gx, 0, -gz);
         tri(t, rows[r][0], rows[r + 1][1], rows[r + 1][0], -gx, 0, -gz);
@@ -243,18 +262,18 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
   }
 
   // ---- 鍾乳石：広間の天井から下がる岩のつらら（通り道の天井には、高い所だけ）。頭の上 2.6 m は空ける ----
-  const cone = (t, x, yTop, z, len, r, shade) => {
+  const cone = (t, x, yTop, z, len, r, shade, R = rnd) => {
     const SIDES = 5, base = [];
-    const a0 = rnd() * 6.28;
+    const a0 = R() * 6.28;
     for (let i = 0; i < SIDES; i++) {
       const a = a0 + (i / SIDES) * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a);
       base.push(pushVert(t, x + cx * r, yTop + 0.25, z + cz * r, cx, -0.25, cz, i / SIDES, 0, shade));
     }
-    const tip = pushVert(t, x + (rnd() - 0.5) * r * 0.5, yTop - len, z + (rnd() - 0.5) * r * 0.5, 0, -1, 0, 0.5, len / 2, shade * 0.9);
+    const tip = pushVert(t, x + (R() - 0.5) * r * 0.5, yTop - len, z + (R() - 0.5) * r * 0.5, 0, -1, 0, 0.5, len / 2, shade * 0.9);
     for (let i = 0; i < SIDES; i++) t.indices.push(base[i], tip, base[(i + 1) % SIDES]);
   };
   for (const sm of C.samples) {
-    if (!sm.room) continue;
+    if (!sm.room || sm.gaku) continue;
     const n = Math.round((Math.PI * sm.room.r * sm.room.r) / 26);
     for (let k = 0; k < n; k++) {
       const a = rnd() * 6.28, r = Math.sqrt(rnd()) * sm.room.r * 0.95, x = sm.x + Math.cos(a) * r, z = sm.z + Math.sin(a) * r;
@@ -265,6 +284,33 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
       const room = q.ceil - q.floor, len = Math.min(room - 2.6, (0.4 + rnd() * rnd() * 3.2) * Math.min(1, room / 7));
       if (len < 0.35) continue;
       cone(tileAt(x, z), x, q.ceil, z, len, 0.14 + len * 0.11, shadeOf(q.dist) * 0.9);
+    }
+  }
+  // 嶽窟の鍾乳石（2026-12-21。利用者の指示「氷柱のようなトゲが生えている洞窟の天井のような感じ」）：間の天井には密に（spikes 倍）、
+  // 大きいつららのまわりに小さいつららを 1〜2 本。通り道の天井にも、頭の上 2.45 m を空けて短いつらら。別の乱数（rndK）
+  {
+    const drip = (x, z, len, k) => {
+      const q = C.at(x, z);
+      if (!q || q.d > -0.9 || q.open > 0.5) return;
+      const l = Math.min(q.ceil - q.floor - 2.45, len);
+      if (l < 0.22) return;
+      cone(tileAt(x, z), x, q.ceil, z, l, 0.08 + l * 0.1, shadeOf(q.dist) * k, rndK);
+    };
+    for (const sm of C.samples) {
+      if (!sm.gaku) continue;
+      if (sm.room) {
+        const n = Math.round(((Math.PI * sm.room.r * sm.room.r) / 26) * sm.room.spikes);
+        for (let k = 0; k < n; k++) {
+          const a = rndK() * 6.28, r = Math.sqrt(rndK()) * sm.room.r * 0.95, x = sm.x + Math.cos(a) * r, z = sm.z + Math.sin(a) * r;
+          const len = 0.5 + rndK() * rndK() * 2.6;
+          drip(x, z, len, 0.95);
+          const m = 1 + Math.floor(rndK() * 2);
+          for (let j = 0; j < m; j++) { const b = rndK() * 6.28, d = 0.35 + rndK() * 0.4; drip(x + Math.cos(b) * d, z + Math.sin(b) * d, len * (0.25 + rndK() * 0.35), 1.0); }
+        }
+      } else if (rndK() < 0.7) {
+        const off = (rndK() - 0.5) * sm.hw * 1.2, a = rndK() * 6.28;
+        drip(sm.x + Math.cos(a) * off, sm.z + Math.sin(a) * off, 0.25 + rndK() * 0.55, 1.0);
+      }
     }
   }
   // ---- 結晶の形：明かりごとに、とがった柱を 3〜6 本（光って見える。影は付けない） ----
@@ -345,7 +391,8 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
    * 岩の面と同じ形（face）に足す＝描画命令は増えない
    */
   function skinMouth(m, at, cols, face) {
-    const P = 0.7, L = m.hw + 13, S0 = -3.2, S1 = 10.5;
+    // 崖の口（嶽窟。cliff）：後ろの岩は短く（5.2 m）。崖の急な坂の上へ長く張ると、粗い地面の網から、のこぎりの歯のように突き出た（2026-12-21 に撮って直した）
+    const P = 0.7, L = m.hw + 13, S0 = -3.2, S1 = m.cliff ? 5.2 : 10.5;
     const ss = [];
     for (let s = S0; s < -0.7; s += P) ss.push(s);
     ss.push(-0.55, -0.25, 0.35);
@@ -362,7 +409,7 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
       let y, rockK;
       if (s >= 0.35) {
         // 後ろ（岩山の上）
-        const kl = 1 - smooth(m.hw + 5 + 3 * nb, m.hw + 10.5 + 2 * nb, al), kb = 1 - smooth(3.5 + 3 * nb, 8 + 2.5 * nb, s);
+        const kl = 1 - smooth(m.hw + 5 + 3 * nb, m.hw + 10.5 + 2 * nb, al), kb = m.cliff ? 1 - smooth(1.6 + 1.2 * nb, 3.8 + 0.8 * nb, s) : 1 - smooth(3.5 + 3 * nb, 8 + 2.5 * nb, s);
         const k = kl * kb;
         y = g + k * (0.35 + 1.1 * big + 0.3 * fine + 0.35 * ridge) - 0.75 * (1 - k);
         rockK = k;
