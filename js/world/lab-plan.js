@@ -15,7 +15,7 @@ const mod = (a, n) => ((a % n) + n) % n;
 
 /** 形の数（Claude の案） */
 export const LAB = {
-  ready: false,   // 作りかけの間は切っておく（見た目ができたら true。計算の試験は globalThis.__FG_LAB = true で入れる）
+  ready: true,   // 作りかけの間は切っておく（計算の試験は globalThis.__FG_LAB = true でも入れる）
   name: '造獸所',
   c: [-7, -14.5],                          // 降坑の真ん中 (s, t)
   well: { rIn: 1.5, rOut: 4.4, wall: 0.4, top: 3.3 },   // 井（真ん中の吹き抜け）の半径・壁の中の面の半径・壁の厚さ・天井の高さ
@@ -121,7 +121,7 @@ export function createLabPlan(K) {
   }
   // 前室（地下壕の通路の扉 → 降坑の 90° の扉）
   const V = L.vest;
-  const vest = { s0: V.s0, s1: V.s1, t0: ct + Math.sqrt(W.rOut ** 2 - ((V.s1 - V.s0) / 2) ** 2) - 0.05, t1: -2.4, floor: 0, ceil: V.ceil, vest: true };
+  const vest = { s0: V.s0, s1: V.s1, t0: ct + Math.sqrt(W.rOut ** 2 - ((V.s1 - V.s0) / 2) ** 2) - 0.05, t1: -2.4, floor: 0, ceil: V.ceil, vest: true, door: V.door, doorW: V.doorW };   // door・doorW：地下壕の通路の壁の出入り口（返す vest は、この箱）
   boxes.push(vest);
   boxes.push({ s0: V.door - V.doorW / 2, s1: V.door + V.doorW / 2, t0: -2.42, t1: -1.98, floor: 0, ceil: 2.25, door: true });   // 地下壕の通路の壁の厚み
 
