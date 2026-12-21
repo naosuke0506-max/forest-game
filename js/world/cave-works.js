@@ -212,7 +212,7 @@ export function buildCaveWorks(B, { land, terrain, obstacles, floors, sight = nu
     }
     stoneBox(x, gy + 1.08 * k, z, 0.72 * k, 0.72 * k, 0.1 * k, yaw, mul(STONE, 0.9));
     stoneBox(x, gy + 1.18 * k, z, 0.46 * k, 0.46 * k, 0.12 * k, yaw, mul(STONE, 0.86));
-    fires.push({ kind: 'lantern', p: [x, gy + 0.96 * k, z], size: 0.42 * k, deep: true });   // 火袋の中（0.3 では小さくて、昼の明るさでは火に見えなかった）
+    fires.push({ kind: 'lantern', p: [x, gy + 0.75 * k + 0.12, z], size: 0.38 * k, k: 1.25, deep: true });   // 火袋の中：舌の根元を火袋の床（0.74k）に置き、明るく（前は高すぎて笠に隠れ、撮ってもほとんど見えなかった）
     circle(x, z, 0.42 * k, gy - 1, gy + 1.4 * k);
   }
 

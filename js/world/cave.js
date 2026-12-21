@@ -41,7 +41,7 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
     let d = B.D[k];
     for (const m of C.mouths) {
       const [s, l] = C.frame(m, x, z);
-      if (s < 4 && s > -m.len - m.behind && Math.abs(l) < m.hw + 7) d = Math.max(d, -s);   // behind：切り通しの始まりより奥へ何 m まで（ふつうは 8 m。cave-plan.js の MOUTHS）
+      if (s < 4 && s > -m.len - m.behind && Math.abs(l) < m.hw + (s < -m.len ? m.behindW : 7)) d = Math.max(d, -s);   // behind・behindW：切り通しの始まりより奥へ何 m まで・そこの横の幅（ふつうは 8 m・7 m。cave-plan.js の MOUTHS）
     }
     D[k] = d;
   }

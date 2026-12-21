@@ -232,7 +232,7 @@ PASSAGES.push(
   { id: 'lakeout', pts: ['WF', [67, 117], [62, 135], 'LM'], w: [4.0, 2.8, 3.2, 5.0], h: [4.4, 3.4, 4.0, 5.6], link: true },
 );
 Object.assign(MOUTHS, {
-  BM: { from: [53, -124], drop: 0, cliff: true, band: 30, behind: 2.5, name: '營穴' },   // behind：下の「殻の口の前は外」を切り通しの始まりから 2.5 m まで（8 m だと、後ろの兵窟の南の壁まで外になって穴が開いた）
+  BM: { from: [53, -124], drop: 0, cliff: true, band: 30, behind: 2.5, behindW: 4, name: '營穴' },   // behind：下の「殻の口の前は外」を切り通しの始まりから 2.5 m まで（8 m だと、後ろの兵窟の南の壁まで外になって穴が開いた）。behindW：そこの横の幅（7 m だと、兵窟の南の端の壁が 1 枚抜けた）
   LM: { from: [41, 156], drop: CAVE.drop, mound: { h: 7.5, r: 20 }, band: 30, name: '湖穴' },
 });
 /**
@@ -268,7 +268,7 @@ export function createCavePlan(seed) {
   // ---- 1. 口の向き（外 → 口）と、口の枠（s：口から奥へ、l：横） ----
   const mouths = Object.entries(MOUTHS).map(([id, m]) => {
     const n = NODES[id], dx = n.x - m.from[0], dz = n.z - m.from[1], L = Math.hypot(dx, dz);
-    return { id, name: m.name, x: n.x, z: n.z, from: m.from, len: L, in: [dx / L, dz / L], drop: m.drop, mound: m.mound || null, cliff: !!m.cliff, band: m.band || 0, behind: m.behind ?? 8, hw: 1.7, h: 3.6, y: 0, yFrom: 0 };
+    return { id, name: m.name, x: n.x, z: n.z, from: m.from, len: L, in: [dx / L, dz / L], drop: m.drop, mound: m.mound || null, cliff: !!m.cliff, band: m.band || 0, behind: m.behind ?? 8, behindW: m.behindW ?? 7, hw: 1.7, h: 3.6, y: 0, yFrom: 0 };
   });
   const mouthOf = Object.fromEntries(mouths.map((m) => [m.id, m]));
   /** 口の枠での座標：s（口の面から奥へ +）、l（横。右が +） */

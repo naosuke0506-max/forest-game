@@ -56,7 +56,7 @@ export function createSpiritFire(app, { lamps = [], terrain, zones = null, plan 
     } else if (f.kind === 'altar') {
       tongue(x, y - 0.02, z, 0.8 * S, 1.1 * S, 0.9);
       for (const d of [-0.45, 0.45]) tongue(x + d * S, y - 0.03, z, 0.45 * S, 0.65 * S, 0.7);
-    } else tongue(x, y - 0.12, z, 0.7 * S, 1.0 * S, 0.8);
+    } else tongue(x, y - 0.12, z, 0.7 * S, 1.0 * S, f.k ?? 0.8);   // k：舌の明るさ（地下の石燈だけ明るくする。cave-works.js）
   }
   let deepK = -1;
   const setDeep = (g) => {   // g：今の uGlobal。地下の舌は いつも 夜の明るさ（0.8）になるように
