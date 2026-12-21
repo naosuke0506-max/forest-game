@@ -180,6 +180,18 @@ export function planPeak(land) {
       if (n && Math.abs(n.s - s) > 40 && Math.abs(n.lat) < 13) continue;   // 下の棚の道の近く
       out.push({ id: 'rock_large', x, z, scale: 2.6 + r() * 3.4, yaw: r() * 360, pitch: (r() - 0.5) * 70, roll: (r() - 0.5) * 40, sink: 0.35, r: 0, vi: Math.floor(r() * 8) });
     }
+    // 角樓の根元の岩（塔が崖に据わって見えるように。岩が無いと、崖に吊るした籠に見えた）
+    for (const b of PEAK.bastions) {
+      const f = at(b.s), cl = f.eo - 0.6;
+      for (const th of [-0.8, -0.05, 0.7]) {
+        const rr = b.r + 1.6 + r() * 1.2, dx = f.ux * Math.cos(th) + f.tx * Math.sin(th), dz = f.uz * Math.cos(th) + f.tz * Math.sin(th);
+        const x = f.x + f.ux * cl + dx * rr, z = f.z + f.uz * cl + dz * rr, g = H0(x, z);
+        if (f.y - g < 4) continue;
+        const n = nearest(x, z, 40);
+        if (n && Math.abs(n.s - b.s) > 40 && Math.abs(n.lat) < 13) continue;
+        out.push({ id: 'rock_large', x, z, scale: 3.2 + r() * 2.2, yaw: r() * 360, pitch: (r() - 0.5) * 50, roll: (r() - 0.5) * 30, sink: 0.45, r: 0, vi: Math.floor(r() * 8) });
+      }
+    }
     return out;
   }
 

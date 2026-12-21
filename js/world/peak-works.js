@@ -71,6 +71,8 @@ export function buildPeakWorks(B, { peak: PK, terrain, obstacles, floors, sight 
     const W = PE.wall, T = W.t;
     const lo = (f) => f.eo - 0.3, li = (f) => f.eo - 0.3 - T;   // 外の面・内の面（道の真ん中からの横の距離）
     const gw = (f) => G(f, li(f) - 0.3);   // 胸壁の内の足もと
+    // 外の面の下の端：崖の地面より深く下ろす（地面の網は粗いので、浅いと壁の下の端がぎざぎざに見えた）
+    const go = (f) => Math.min(G(f, lo(f) + 0.9), G(f, lo(f) + 2.2)) - 1.6;
     for (const run of PK.wallRuns) {
       const cuts = [];
       for (let s = run.s0; s < run.s1; s += 1) cuts.push(s);
@@ -79,7 +81,7 @@ export function buildPeakWorks(B, { peak: PK, terrain, obstacles, floors, sight 
         const a = cuts[i], b = cuts[i + 1], fa = PK.at(a), fb = PK.at(b);
         const ka = ruinK(a), kb = ruinK(b);
         const ta = gw(fa) + W.h * ka, tb = gw(fb) + W.h * kb;
-        const oa = G(fa, lo(fa) + 0.9) - 0.9, ob = G(fb, lo(fb) + 0.9) - 0.9;   // 外の面は崖の上まで下ろす
+        const oa = go(fa), ob = go(fb);   // 外の面は崖の地面の下まで下ろす
         const ia = gw(fa) - 0.25, ib = gw(fb) - 0.25;
         const n = v3.norm([fa.ux + fb.ux, 0, fa.uz + fb.uz]), sh = 0.86 + 0.12 * hash(a + 7);
         face('ashlar', [Pt(fa, lo(fa), oa), Pt(fb, lo(fb), ob), Pt(fb, lo(fb), tb), Pt(fa, lo(fa), ta)], n, tone(sh), [0.55, 0.55, 1, 1]);
@@ -90,7 +92,7 @@ export function buildPeakWorks(B, { peak: PK, terrain, obstacles, floors, sight 
       // 両端の切り口
       for (const [s, sg] of [[run.s0, -1], [run.s1, 1]]) {
         const f = PK.at(s), k = ruinK(s), top = gw(f) + W.h * k;
-        face('ashlar', [Pt(f, li(f), gw(f) - 0.25), Pt(f, lo(f), G(f, lo(f) + 0.9) - 0.9), Pt(f, lo(f), top), Pt(f, li(f), top)], [f.tx * sg, 0, f.tz * sg], tone(0.8));
+        face('ashlar', [Pt(f, li(f), gw(f) - 0.25), Pt(f, lo(f), go(f)), Pt(f, lo(f), top), Pt(f, li(f), top)], [f.tx * sg, 0, f.tz * sg], tone(0.8));
       }
       // 上の凸（ところどころ欠ける）
       for (let s = run.s0 + W.pitch / 2; s < run.s1 - 0.5; s += W.pitch) {
@@ -464,6 +466,43 @@ export function createPeakRock(app, { peak: PK, terrain, floors, sight = null, r
     }
   }
 
+  // ---- 岩の帯（胸壁の下の崖の縁に沿って、岩の肌が段になって突き出す。2026-12-21：遠くから見ると、棚と棚の間の斜面がまだのっぺりしていた） ----
+  //   横の並び：縁（地面と同じ高さ）→ 少し外の岩の肩 → 急な岩の面（2.5〜5 m）→ 斜面に埋まる。胸壁のある所だけ（崩れ目・門・角樓・庇には無い）
+  let band = 0;
+  for (const run of PK.wallRuns) {
+    const rows = [];
+    for (let s = run.s0 + 0.4; s <= run.s1 - 0.4 + 1e-6; s += 1) {
+      const f = PK.at(s);
+      if (f.y - G(f, f.eo + 4) < 2.2) { rows.push(null); continue; }   // 崖の低い所（ふもと）は無し
+      const n1 = hash(Math.floor(s * 0.37) + 501), n2 = hash(Math.floor(s * 0.9) + 77), sw = 0.5 + 0.5 * Math.sin(s * 0.21 + n1 * 3);
+      const a = 0.9 + 0.8 * sw, drop = 2.2 + 2.8 * n1 * (0.6 + 0.4 * sw), y0 = G(f, f.eo);
+      const y1 = y0 - 0.25 - 0.35 * n2;
+      const l3 = f.eo + a + 0.9, l4 = f.eo + a + 2.6 + 1.2 * n2;
+      const y3 = Math.max(y1 - drop, G(f, l3) - 0.3);
+      const p = [[f.eo - 0.15, y0 - 0.2], [f.eo + a, y1], [f.eo + a + 0.35, lerp(y1, y3, 0.45) + 0.15 * (n2 - 0.5)], [l3, y3], [l4, G(f, l4) - 0.5]];
+      // 下の道にかかる所は無し
+      const [qx, , qz] = Pt(f, l4, 0), nr = PK.nearest(qx, qz, 20);
+      if (nr && Math.abs(nr.s - s) > 40 && Math.abs(nr.lat) < 4) { rows.push(null); continue; }
+      rows.push({ s, f, p });
+    }
+    const up = (() => { const f = PK.at(run.s0 + 1), g = PK.at(run.s0 + 2);
+      const cy = (g.z - f.z) * f.ux - (g.x - f.x) * f.uz; return cy > 0; })();
+    for (let i = 0; i + 1 < rows.length; i++) {
+      const A = rows[i], Bw = rows[i + 1];
+      if (!A || !Bw) continue;
+      const vs = (r) => { let d = 0; return r.p.map((q, k) => { if (k) d += Math.hypot(q[0] - r.p[k - 1][0], q[1] - r.p[k - 1][1]); return d / 2.6; }); };
+      const va = vs(A), vb = vs(Bw);
+      const col = (r, k) => mul(k === 0 || k === 4 ? TOPC : k === 1 ? ROCK : ROCKD, 0.78 + 0.25 * hash(Math.floor(r.s) * 3 + k));
+      const ia = A.p.map((q, k) => put(Pt(A.f, q[0], q[1]), col(A, k), A.s / 2.6, va[k]));
+      const ib = Bw.p.map((q, k) => put(Pt(Bw.f, q[0], q[1]), col(Bw, k), Bw.s / 2.6, vb[k]));
+      for (let k = 0; k < 4; k++) {
+        const a = ia[k], b = ib[k], c = ib[k + 1], d = ia[k + 1];
+        if (up) geo.indices.push(a, b, c, a, c, d); else geo.indices.push(a, c, b, a, d, c);
+      }
+      band++;
+    }
+  }
+
   const mat = new pc.StandardMaterial();
   mat.diffuse = new pc.Color(1, 1, 1);
   mat.diffuseVertexColor = true;
@@ -479,5 +518,5 @@ export function createPeakRock(app, { peak: PK, terrain, floors, sight = null, r
   app.root.addChild(e);
   const triangles = geo.indices.length / 3;
   sceneBudget.triangles += triangles;
-  return { triangles, spikes, entity: e };
+  return { triangles, spikes, band, entity: e };
 }
