@@ -174,6 +174,31 @@ export const PLACE = { rot: 25, from: [-38, 12], to: [-110, 0] };
   CRYPT.yaw -= PLACE.rot;   // 向き（北から… atan2(x, z) の度）は回した分だけ減る
 }
 
+/**
+ * 嶽窟（がっくつ。2026-12-21。ダークファンタジーの仕上げ ⑧。利用者の指示「ちっちゃな洞窟を足すのもあり」。場所・形・名前は Claude の案 ❓）：
+ * 中嶽の東の棚の道（landform.js の spiralRoad の道のり s 316 と 360）の内の崖に口が 2 つある、短い抜け穴。中ほどに鍾乳石の下がる小さな間と、
+ * その奥の行き止まりの小さな間。地下の洞窟とはつながっていない（升目は 1 層なので、地下の通り道の上に重ねられない。
+ * 中嶽の下は地下の通り道が多く、重ならないのは東の棚だけだった）。
+ * ここは置き直した後の地図で書く（PLACE で動かさない）。口は崖のふもとから 2.6 m 奥、外から来る所（from）はふもとの 5 m 手前（棚の上）。
+ * 通り道は最後に足す（途中の点をずらす乱数を、前からある通り道の後で使う＝前からある通り道の形が変わらない）
+ */
+export const GAKU = { x: 40, z: 15, r: 24, name: '嶽窟' };   // 名前の知らせに使う円（真ん中と半径）
+Object.assign(NODES, {
+  K1: { x: 40.06, z: 31.31 },                              // 口（道のり s 316 の内の崖）
+  KC: { x: 39.24, z: 13.78, r: 4.6, h: 5.2, y: 27.4 },     // 鍾乳石の間
+  K2: { x: 47.42, z: -0.48 },                               // 口（道のり s 360 の内の崖）
+  KD: { x: 34.0, z: 12.4, r: 2.7, h: 3.6, y: 27.8 },      // 奥の行き止まりの小さな間
+});
+PASSAGES.push(
+  { id: 'gaku-a', pts: ['K1', [36.8, 22.0], 'KC'], w: [4.8, 2.6, 3.4], h: [4.2, 3.0, 3.8] },
+  { id: 'gaku-b', pts: ['KC', [41.0, 5.8], 'K2'], w: [3.4, 2.2, 4.6], h: [3.8, 2.9, 4.1] },
+  { id: 'gaku-d', pts: ['KC', 'KD'], w: [2.4, 2.0], h: [3.2, 3.0] },
+);
+Object.assign(MOUTHS, {
+  K1: { from: [46.05, 35.99], drop: 0, name: '嶽窟' },
+  K2: { from: [55.02, -0.56], drop: 0, name: '嶽窟' },
+});
+
 /** なめらかな線（Catmull-Rom）で、step m ごとに区切る */
 function spline(pts, step) {
   const out = [];
@@ -729,6 +754,22 @@ export function createCavePlan(seed) {
     }
     return true;
   };
+  // 通り道の点のつながりの組（嶽窟は地下の洞窟とつながっていない）。道順の行き先は、出発と同じ組の中から選ぶ
+  let comps = null;
+  const compOf = (q) => {
+    if (!comps) {
+      comps = new Map();
+      let id = 0;
+      for (const s0 of samples) {
+        if (comps.has(s0)) continue;
+        const stack = [s0];
+        comps.set(s0, id);
+        while (stack.length) { const q2 = stack.pop(); for (const [t] of q2.adj) if (!comps.has(t)) { comps.set(t, id); stack.push(t); } }
+        id++;
+      }
+    }
+    return comps.get(q) ?? comps.get(nodeSample.H);   // 岸の輪の点は大空洞の組
+  };
   let shore = null;
   function shoreRing() {
     if (shore) return shore;
@@ -923,8 +964,18 @@ export function createCavePlan(seed) {
       const start = nearestTo(x, z);
       if (!start) return null;
       let goal = null, tail = [];
-      if (to.mouth) { const m = mouthOf[to.mouth]; goal = nodeSample[m.id]; tail = [{ x: m.from[0] - m.in[0] * 2.5, z: m.from[1] - m.in[1] * 2.5 }]; }
-      else if (to.room) { const rooms = samples.filter((q) => q.room && q !== start); goal = rooms[Math.min(rooms.length - 1, Math.floor(to.pick * rooms.length))]; }
+      const home = compOf(start);
+      if (to.mouth) {
+        let m = mouthOf[to.mouth];
+        // つながっていない口（嶽窟と地下の洞窟）なら、同じ組のいちばん近い口へ
+        if (!m || compOf(nodeSample[m.id]) !== home) {
+          m = null;
+          let bd = Infinity;
+          for (const o of mouths) { if (compOf(nodeSample[o.id]) !== home) continue; const d = Math.hypot(o.x - x, o.z - z); if (d < bd) { bd = d; m = o; } }
+          if (!m) return null;
+        }
+        goal = nodeSample[m.id]; tail = [{ x: m.from[0] - m.in[0] * 2.5, z: m.from[1] - m.in[1] * 2.5 }];
+      } else if (to.room) { const rooms = samples.filter((q) => q.room && q !== start && compOf(q) === home); goal = rooms[Math.min(rooms.length - 1, Math.floor(to.pick * rooms.length))]; }
       else goal = nearestTo(to.x, to.z);
       if (goal && wetAt(goal)) goal = nearestTo(goal.x, goal.z);   // 大空洞の真ん中（湖の中）へ行く bot は、いちばん近い岸へ
       if (!goal) return null;
@@ -949,9 +1000,10 @@ export function createCavePlan(seed) {
     nearestMouth(x, z) { let b = null, bd = Infinity; for (const m of mouths) { const d = Math.hypot(m.x - x, m.z - z); if (d < bd) { bd = d; b = m.id; } } return b; },
     /** 地下の地図に書く名前（広間）：[{ name, x, z }] */
     get names() { return Object.values(NODES).filter((n) => n.name).map((n) => ({ name: n.name, x: n.x, z: n.z })); },
-    /** 今いる所の名前（「〜に入った」の知らせ）：大空洞の中は「大空洞」、深い所は「地底洞」、北西の岩山の中は「風穴」 */
+    /** 今いる所の名前（「〜に入った」の知らせ）：大空洞の中は「大空洞」、深い所は「地底洞」、中嶽の東の崖の中は「嶽窟」、北西の岩山の中は「風穴」 */
     nameAt(x, z) {
       const H = NODES.H;
+      if (Math.hypot(x - GAKU.x, z - GAKU.z) < GAKU.r) { const g = at(x, z); if (g && g.floor > 12) return GAKU.name; }   // 下の地下の通り道（床 -15 ほど）は別
       if (Math.hypot(x - H.x, z - H.z) < H.r + 2) return H.name;
       const q = at(x, z);
       return q && q.floor < -7 ? '地底洞' : '風穴';
