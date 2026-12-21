@@ -835,7 +835,8 @@ export function createBunker(app, land, { terrain, lamps = [] }) {
       if (pick <= 0) {
         pick = 0.3;
         const far = Math.hypot(cx - bx, cz - bz) > 90 && Math.hypot(cx - K.S.x, cz - K.S.z) > 40 && Math.hypot(cx - lx, cz - lz) > 45 && (!extra.length || Math.hypot(cx - ex, cz - ez) > 60);
-        const near = far ? [] : sources.map((s) => ({ s, d: Math.hypot(s.p[0] - cx, s.p[1] - cy, s.p[2] - cz) })).filter((q) => q.d < REACH).sort((a, b) => a.d - b.d).slice(0, POOL);
+        const near = far ? [] : sources.map((s) => ({ s, d: Math.hypot(s.p[0] - cx, (s.p[1] - cy) * 3, s.p[2] - cz) })).filter((q) => q.d < REACH)   // 上下は 3 倍に数える（ほかの階の灯りを選ばない。造獸所）
+       .sort((a, b) => a.d - b.d).slice(0, POOL);
         pool.forEach((q, i) => {
           const s = near[i]?.s || null;
           q.src = s;

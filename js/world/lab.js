@@ -386,7 +386,9 @@ export function buildLab(B, K, { obstacles, sight = null, lamps, seed = 1 }) {
   // =================================================================
   // 家具
   // =================================================================
-  const tubes = [], jars = [];
+  const tubes = [], jars = [], screens = [];
+  // 光る画面の板（createLab が加算の板で描く）。face：画面の向き（D の向き）。kind：'teal'・'green'・'red'・'amber'
+  const panel = (s, t, y, n, w, h, kind = 'teal') => screens.push({ c: P(s, t, y), n, w, h, kind, seed: Math.floor(rnd() * 1e6) });
   const desk = (s, t, y, w, d, rot = 0) => {
     lb('steel', s, t, y + 0.74, w, d, 0.04, GREY, rot);
     for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
@@ -395,7 +397,7 @@ export function buildLab(B, K, { obstacles, sight = null, lamps, seed = 1 }) {
     }
     solid(s, t, Math.max(w, d) / 2, y - 1, y + 1.2);
   };
-  const screen = (s, t, y, face, kind = 'screen', size = 0.18) => { lb('steel', s, t, y, 0.48, 0.1, 0.34, DARK); lamp(s, t + face * 0.06, y + 0.17, kind, size, D(0, face), rnd() < 0.25); };
+  const screen = (s, t, y, face, kind = 'teal') => { lb('steel', s, t, y, 0.48, 0.1, 0.34, DARK); panel(s, t + face * 0.052, y + 0.17, D(0, face), 0.42, 0.28, kind); };
   const chair = (s, t, y, rot, fallen) => {
     if (fallen) { lb('steel', s, t, y + 0.02, 0.45, 0.45, 0.04, DARK, rot); lb('steel', s + 0.25, t, y, 0.04, 0.42, 0.42, DARK, rot); return; }
     lb('steel', s, t, y + 0.44, 0.45, 0.45, 0.04, DARK, rot);
@@ -474,7 +476,14 @@ export function buildLab(B, K, { obstacles, sight = null, lamps, seed = 1 }) {
       solid(s, tm, 1.1, y - 1, y + 1.1);
       hq('steel', [[s - 0.15, tm + 0.55], [s + 0.15, tm + 0.55], [s + 0.15, tm + 0.85], [s - 0.15, tm + 0.85]], y + 0.006, UP, BLACK);
     }
-    for (let k = 0; k < 4; k++) { const s = lerp(r.s0 + 1, r.s1 - 1, (k + 0.5) / 4); lb('steel', s, r.t0 + 0.3, y, 1.6, 0.45, 1.9, STEEL.map((c) => c * 0.8)); solid(s, r.t0 + 0.3, 0.8, y - 1, y + 2); }
+    for (let k = 0; k < 4; k++) {   // 器具の戸棚（鉄。両開きの戸と取っ手）
+      const s = lerp(r.s0 + 1, r.s1 - 1, (k + 0.5) / 4), tf = r.t0 + 0.3 + 0.226;
+      lb('steel', s, r.t0 + 0.3, y, 1.6, 0.45, 1.9, [0.3, 0.32, 0.33]);
+      vq('paint', s - 0.012, tf, s + 0.012, tf, y + 0.05, y + 1.85, y + 0.05, y + 1.85, D(0, 1), BLACK);
+      vq('paint', s - 0.78, tf, s + 0.78, tf, y + 0.95, y + 0.97, y + 0.95, y + 0.97, D(0, 1), BLACK);
+      for (const ds of [-0.09, 0.09]) lb('steel', s + ds, tf + 0.02, y + 1.05, 0.03, 0.04, 0.22, GREY);
+      solid(s, r.t0 + 0.3, 0.8, y - 1, y + 2);
+    }
     for (let k = 0; k < 10; k++) { const s = lerp(r.s0 + 0.5, r.s1 - 0.5, rnd()); jars.push({ s, t: r.t0 + 0.4, y: y + 1.92, r: 0.09, h: 0.24, glow: 0.3 }); }
     papers(r.s0 + 1, r.s1 - 1, r.t0 + 1, r.t1 - 1, y, 4);
   }
@@ -536,7 +545,7 @@ export function buildLab(B, K, { obstacles, sight = null, lamps, seed = 1 }) {
       const s = lerp(w.s0 + 2, w.s1 - 2, k / 3), t = r.t0 + 1.4;
       lb('steel', s, t, y, 3.4, 0.9, 0.9, DARK);
       obox(B, 'steel', P(s, t + 0.05, y + 1.0), D(1, 0), v3.norm([0, 1, 0]), D(0, 1), 3.4, 0.2, 0.9, GREY);
-      for (const ds of [-1.1, 0, 1.1]) screen(s + ds, t + 0.3, y + 1.15, 1, k === 2 && ds === 0 ? 'red' : 'screen', 0.2);
+      for (const ds of [-1.1, 0, 1.1]) screen(s + ds, t + 0.3, y + 1.15, 1, k === 2 && ds === 0 ? 'red' : ds === 0 ? 'green' : 'teal');
       for (let q = 0; q < 6; q++) lamp(s - 1.3 + q * 0.5, t - 0.3, y + 0.93, q % 3 === 0 ? 'red' : 'green', 0.035, UP, q === 4);
       chair(s + (rnd() - 0.5), t + 1.0, y, -90 + (rnd() - 0.5) * 40, k === 1);
       solid(s - 0.9, t, 0.6, y - 1, y + 1.3); solid(s + 0.9, t, 0.6, y - 1, y + 1.3);
@@ -546,14 +555,20 @@ export function buildLab(B, K, { obstacles, sight = null, lamps, seed = 1 }) {
     lb('steel', ls, lt, y, 1.0, 0.8, 1.0, OLIVE);
     for (let i = 0; i < 6; i++) vq('paint', ls - 0.5 + i * (1 / 6), lt + 0.405, ls - 0.5 + (i + 1) * (1 / 6), lt + 0.405, y + 0.05, y + 0.25, y + 0.05, y + 0.25, D(0, 1), i % 2 ? BLACK : YELLOW);
     lb('steel', ls, lt - 0.15, y + 1.0, 0.7, 0.3, 0.12, DARK);
+    panel(ls, lt + 0.405, y + 0.62, D(0, 1), 0.7, 0.26, 'amber');   // 「水門」の札（光る板）
+    lamp(ls + 0.35, lt + 0.42, y + 0.9, 'red', 0.12, D(0, 1), true);
     solid(ls, lt, 0.6, y - 1, y + 1.4);
     lever = { s: ls, t: lt - 0.15, y: y + 1.12 };
     // 奥の壁の大きい画面（巨槽の中の様子）と、天井の回転灯（赤）
-    lb('steel', r.s1 - 0.08, (r.t0 + r.t1) / 2, y + 1.2, 0.1, 3.2, 1.8, DARK);
-    lamp(r.s1 - 0.15, (r.t0 + r.t1) / 2, y + 2.1, 'teal', 1.0, D(-1, 0), true);
-    lamp(r.s0 + 0.15, (r.t0 + r.t1) / 2, y + 2.1, 'screen', 0.5, D(1, 0), false);
-    lb('steel', r.s0 + 0.08, (r.t0 + r.t1) / 2, y + 1.2, 0.1, 2.4, 1.8, DARK);
-    for (const s of [lerp(r.s0, r.s1, 0.25), lerp(r.s0, r.s1, 0.75)]) { lb('steel', s, r.t1 - 2, y + L.ceil - 0.1, 1.4, 0.35, 0.1, DARK); lamp(s, r.t1 - 2, y + L.ceil - 0.12, 'cold', 0.7, DOWN, s > 0); }
+    const tm = (r.t0 + r.t1) / 2;
+    lb('steel', r.s1 - 0.08, tm, y + 1.2, 0.1, 3.2, 1.8, DARK);
+    panel(r.s1 - 0.14, tm, y + 2.1, D(-1, 0), 3.0, 1.6, 'teal');
+    lamp(r.s1 - 0.3, tm, y + 2.1, 'teal', 0.3, D(-1, 0), true);   // 画面の光（本物の光のもと）
+    lb('steel', r.s0 + 0.08, tm, y + 1.2, 0.1, 2.4, 1.8, DARK);
+    panel(r.s0 + 0.14, tm, y + 2.1, D(1, 0), 2.2, 1.6, 'green');
+    // 天井の灯り（部屋の真ん中に 4 つ）と、窓の側の青緑の灯り（巨槽の光）
+    [-8, -2.7, 2.7, 8].forEach((s, i) => { lb('steel', s, tm, y + L.ceil - 0.1, 1.4, 0.35, 0.1, DARK); lamp(s, tm, y + L.ceil - 0.12, 'cold', 0.7, DOWN, i === 2); });
+    for (const s of [-6, 0, 6]) lamp(s, r.t0 + 0.35, y + L.ceil - 0.15, 'teal', 0.45, DOWN, false);
     cyl('steel', 0, r.t1 - 1, y + L.ceil - 0.25, 0.14, 0.25, DARK, 8);
     lamp(0, r.t1 - 1, y + L.ceil - 0.3, 'red', 0.3, DOWN, true);
     papers(r.s0 + 1, r.s1 - 1, r.t0 + 2.5, r.t1 - 1, y, 10);
@@ -588,11 +603,14 @@ export function buildLab(B, K, { obstacles, sight = null, lamps, seed = 1 }) {
       for (const ds of [-1.0, 1.0]) lb('steel', s + ds, t, y, 0.08, 0.4, 0.42, DARK);
       solid(s - 0.7, t, 0.5, y - 1, y + 0.6); solid(s + 0.7, t, 0.5, y - 1, y + 0.6);
     }
-    for (const s of [r.s0 + 0.08, r.s1 - 0.08]) { lb('steel', s, (r.t0 + r.t1) / 2, y + 1.0, 0.06, 1.6, 1.1, DARK); lamp(s + (s < 0 ? 0.06 : -0.06), (r.t0 + r.t1) / 2, y + 1.55, 'screen', 0.35, D(s < 0 ? 1 : -1, 0), false); }
-    for (const s of [lerp(r.s0, r.s1, 0.2), lerp(r.s0, r.s1, 0.5), lerp(r.s0, r.s1, 0.8)]) {
+    for (const s of [r.s0 + 0.08, r.s1 - 0.08]) { lb('steel', s, (r.t0 + r.t1) / 2, y + 1.0, 0.06, 1.6, 1.1, DARK); panel(s + (s < 0 ? 0.05 : -0.05), (r.t0 + r.t1) / 2, y + 1.55, D(s < 0 ? 1 : -1, 0), 1.45, 0.95, 'teal'); }
+    for (const s of [lerp(r.s0, r.s1, 0.2), lerp(r.s0, r.s1, 0.8)]) {
       lb('steel', s, r.t1 - 1.5, y + L.ceil - 0.1, 1.0, 0.3, 0.1, DARK);
-      if (s !== lerp(r.s0, r.s1, 0.5)) lamp(s, r.t1 - 1.5, y + L.ceil - 0.12, 'red', 0.4, DOWN, s > 0);
+      lamp(s, r.t1 - 1.5, y + L.ceil - 0.12, 'red', 0.4, DOWN, s > 0);
     }
+    // 窓の下の青緑の灯り（巨槽の光が部屋へこぼれる）
+    const wg = L.windows.gallery;
+    for (let k = 0; k < 5; k++) lamp(lerp(wg.s0 + 2, wg.s1 - 2, k / 4), r.t0 + 0.06, y + 0.22, 'teal', 0.35, D(0, 1), false);
     papers(r.s0 + 1, r.s1 - 1, r.t0 + 4.5, r.t1 - 1, y, 6);
   }
   {
@@ -615,7 +633,7 @@ export function buildLab(B, K, { obstacles, sight = null, lamps, seed = 1 }) {
 
   const stat = {};
   for (const [k, g] of Object.entries(B.parts)) { const n = g.indices.length / 3 - (tri0[k] || 0); if (n) stat[k] = n; }
-  return { tubes, jars, lever, stat };
+  return { tubes, jars, screens, lever, stat };
 }
 
 // =================================================================
@@ -692,23 +710,42 @@ export function createLab(app, land, { water = null, made = null } = {}) {
         quad(g, pa(y0), pb(y0), pb(y1), pa(y1), n, col);
       }
     };
+    const gJ = geo();   // 瓶の液（濁った琥珀色。光らない）
     for (const q of made.tubes) {
       if (q.state === 'broken') { ring(gG, q.s, q.t, q.y, q.y + 0.5, q.r, [1, 1, 1, 1]); continue; }   // 割れた槽：下の欠けたガラスだけ
       ring(gG, q.s, q.t, q.y, q.y + q.h, q.r, [1, 1, 1, 1]);
       if (q.state === 'full') {
         const top = q.y + q.h * 0.88;
-        ring(gL, q.s, q.t, q.y, top, q.r * 0.96, [0.1, 0.42, 0.18, 1], 12);
-        // 液の上の面（光る輪）
-        quad(gL, P(q.s - q.r, q.t - q.r, top), P(q.s + q.r, q.t - q.r, top), P(q.s + q.r, q.t + q.r, top), P(q.s - q.r, q.t + q.r, top), [0, 1, 0], [0.08, 0.3, 0.12, 1]);
+        ring(gL, q.s, q.t, q.y, top, q.r * 0.96, [0.035, 0.15, 0.065, 1], 12);
+        // 液の上の面
+        quad(gL, P(q.s - q.r * 0.7, q.t - q.r * 0.7, top), P(q.s + q.r * 0.7, q.t - q.r * 0.7, top), P(q.s + q.r * 0.7, q.t + q.r * 0.7, top), P(q.s - q.r * 0.7, q.t + q.r * 0.7, top), [0, 1, 0], [0.03, 0.11, 0.05, 1]);
       }
     }
     for (const j of made.jars) {
       ring(gG, j.s, j.t, j.y, j.y + j.h, j.r, [1, 1, 1, 1], j.big ? 14 : 6);
-      const k = 0.08 + 0.22 * j.glow;
-      ring(gL, j.s, j.t, j.y, j.y + j.h * 0.85, j.r * 0.94, [k * 0.7, k, k * 0.35, 1], j.big ? 12 : 5);
+      if (j.glow > 0.88 && !j.big) ring(gL, j.s, j.t, j.y, j.y + j.h * 0.85, j.r * 0.94, [0.03, 0.09, 0.03, 1], 5);   // ごく一部だけ、薄く光る液
+      else { const k = 0.6 + 0.4 * j.glow; ring(gJ, j.s, j.t, j.y, j.y + j.h * 0.85, j.r * 0.94, [0.2 * k, 0.17 * k, 0.07 * k, j.big ? 0.55 : 0.75], j.big ? 12 : 5); }
     }
     add('lab-tube-glass', gG, glassMat);
     add('lab-tube-liquid', gL, liquidMat);
+    add('lab-jar-liquid', gJ, murkMat);
+  }
+  // ---- 画面（光る板。加算）：画面ごとに、ぼんやりした地の色と、横の線（文字や図の代わり） ----
+  {
+    const g = geo();
+    const COL = { teal: [0.03, 0.12, 0.11], green: [0.035, 0.13, 0.05], red: [0.16, 0.02, 0.015], amber: [0.15, 0.08, 0.02] };
+    for (const sc of made.screens || []) {
+      const r = createRandom(sc.seed), c = COL[sc.kind] || COL.teal, n = sc.n;
+      const a = v3.norm(v3.cross([0, 1, 0], n)), up = [0, 1, 0];
+      const at = (u, v, d = 0.002) => v3.add(v3.add(sc.c, v3.mul(n, d)), v3.add(v3.mul(a, u * sc.w / 2), v3.mul(up, v * sc.h / 2)));
+      quad(g, at(-1, -1), at(1, -1), at(1, 1), at(-1, 1), n, [...c, 1]);
+      const lines = 3 + Math.floor(r.next() * 4);
+      for (let i = 0; i < lines; i++) {
+        const v = 0.7 - (i / lines) * 1.4, len = 0.3 + r.next() * 0.6, h = 0.05 + r.next() * 0.05, k = 1.2 + r.next();
+        quad(g, at(-0.85, v - h, 0.004), at(-0.85 + len * 1.7, v - h, 0.004), at(-0.85 + len * 1.7, v + h, 0.004), at(-0.85, v + h, 0.004), n, [c[0] * k, c[1] * k, c[2] * k, 1]);
+      }
+    }
+    add('lab-screens', g, addMat());
   }
   // ---- 巨槽の水面（さざ波。暗い）と、水の中の濁り（窓に並べた暗い板 5 枚） ----
   let surf = null;
@@ -728,11 +765,12 @@ export function createLab(app, land, { water = null, made = null } = {}) {
   }
   {
     const g = geo();
-    const n = 5;
+    // 上ほど明るく（上の灯りの光）、下ほど暗い。奥の板ほど濃い
+    const n = 5, quadC = (a, b, c2, d, nn, cs) => { const base = g.positions.length / 3; [a, b, c2, d].forEach((p, k) => { g.positions.push(...p); g.normals.push(...nn); g.uvs.push(0, 0); g.colors.push(...cs[k]); }); g.indices.push(base, base + 1, base + 2, base, base + 2, base + 3); };
     for (let i = 0; i < n; i++) {
-      const t = lerp(T.t1 - 1.6, T.t0 + 0.8, i / (n - 1));
-      const a = 0.2 + 0.05 * i, c = [0.02, 0.06, 0.06, a];
-      quad(g, P(T.s0, t, T.y0), P(T.s1, t, T.y0), P(T.s1, t, T.water - 0.05), P(T.s0, t, T.water - 0.05), D(0, 1), c);
+      const t = lerp(T.t1 - 1.6, T.t0 + 0.8, i / (n - 1)), a = 0.2 + 0.05 * i;
+      const lo = [0.008, 0.03, 0.035, a + 0.12], hi = [0.05, 0.16, 0.15, a];
+      quadC(P(T.s0, t, T.y0), P(T.s1, t, T.y0), P(T.s1, t, T.water - 0.05), P(T.s0, t, T.water - 0.05), D(0, 1), [lo, lo, hi, hi]);
     }
     // 放水路の中の濁り（水門の先）
     for (let i = 1; i <= 3; i++) {
@@ -740,6 +778,19 @@ export function createLab(app, land, { water = null, made = null } = {}) {
       quad(g, P(-gw, t, T.gate.y0), P(gw, t, T.gate.y0), P(gw, t, T.gate.y1), P(-gw, t, T.gate.y1), D(0, 1), [0.01, 0.04, 0.04, 0.45]);
     }
     add('lab-murk', g, murkMat);
+  }
+  // ---- 光の筋（水面の上の灯りから、水の中へ。加算。真ん中が明るく、縁と下で消える） ----
+  {
+    const g = geo(), quadC = (pts, nn, cs) => { const base = g.positions.length / 3; pts.forEach((p, k) => { g.positions.push(...p); g.normals.push(...nn); g.uvs.push(0, 0); g.colors.push(...cs[k]); }); g.indices.push(base, base + 1, base + 2, base, base + 2, base + 3); };
+    const c = [0.05, 0.12, 0.11, 1], z = [0, 0, 0, 1];
+    for (const [s, t] of [[-4, -41], [7, -39]]) for (const ang of [0, 60, 120]) {
+      const r = ang * DEG, ax = D(Math.cos(r), Math.sin(r)), yT = T.water - 0.1, yB = T.y0 + 2;
+      const at = (u, y, w) => v3.add(P(s, t, y), v3.mul(ax, u * w));
+      // 左の半分と右の半分（真ん中の線が明るい）
+      quadC([at(-1, yB, 2.4), at(0, yB, 2.4), at(0, yT, 1.2), at(-1, yT, 1.2)], [0, 0, 1], [z, z, c, z]);
+      quadC([at(0, yB, 2.4), at(1, yB, 2.4), at(1, yT, 1.2), at(0, yT, 1.2)], [0, 0, 1], [z, z, z, c]);
+    }
+    add('lab-shafts', g, addMat());
   }
   // ---- 水門（鉄の扉。開けると上へ上がる）と、水門の台の大きい把手 ----
   let leverE = null;
