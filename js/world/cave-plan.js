@@ -185,9 +185,9 @@ export const PLACE = { rot: 25, from: [-38, 12], to: [-110, 0] };
 export const GAKU = { x: 40, z: 15, r: 24, name: '嶽窟' };   // 名前の知らせに使う円（真ん中と半径）
 Object.assign(NODES, {
   K1: { x: 40.06, z: 31.31 },                              // 口（道のり s 316 の内の崖）
-  KC: { x: 39.24, z: 13.78, r: 4.6, h: 5.2, y: 27.4, spikes: 4 },     // 鍾乳石の間（spikes：鍾乳石の多さの倍率。world/cave.js）
+  KC: { x: 39.24, z: 13.78, r: 4.6, h: 5.2, y: 27.4, spikes: 6 },     // 鍾乳石の間（spikes：鍾乳石の多さの倍率。world/cave.js）
   K2: { x: 47.42, z: -0.48 },                               // 口（道のり s 360 の内の崖）
-  KD: { x: 34.0, z: 12.4, r: 2.7, h: 3.6, y: 27.8, spikes: 3 },      // 奥の行き止まりの小さな間
+  KD: { x: 34.0, z: 12.4, r: 2.7, h: 3.6, y: 27.8, spikes: 4 },      // 奥の行き止まりの小さな間
 });
 PASSAGES.push(
   { id: 'gaku-a', pts: ['K1', [36.8, 22.0], 'KC'], w: [4.8, 2.6, 3.4], h: [4.2, 3.0, 3.8], gaku: true },

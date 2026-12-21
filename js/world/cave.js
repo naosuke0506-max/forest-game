@@ -289,12 +289,16 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
   // 嶽窟の鍾乳石（2026-12-21。利用者の指示「氷柱のようなトゲが生えている洞窟の天井のような感じ」）：間の天井には密に（spikes 倍）、
   // 大きいつららのまわりに小さいつららを 1〜2 本。通り道の天井にも、頭の上 2.45 m を空けて短いつらら。別の乱数（rndK）
   {
+    // 色は氷のような淡い青白（暗い中でも形が読めるように、岩より明るく）
+    const ICE = [1.3, 1.42, 1.62];
     const drip = (x, z, len, k) => {
       const q = C.at(x, z);
       if (!q || q.d > -0.9 || q.open > 0.5) return;
       const l = Math.min(q.ceil - q.floor - 2.45, len);
       if (l < 0.22) return;
-      cone(tileAt(x, z), x, q.ceil, z, l, 0.08 + l * 0.1, shadeOf(q.dist) * k, rndK);
+      const t = tileAt(x, z), c0 = t.colors.length;
+      cone(t, x, q.ceil, z, l, 0.1 + l * 0.12, shadeOf(q.dist) * k, rndK);
+      for (let i = c0; i < t.colors.length; i += 4) for (let j = 0; j < 3; j++) t.colors[i + j] = Math.min(1, t.colors[i + j] * ICE[j]);
     };
     for (const sm of C.samples) {
       if (!sm.gaku) continue;
@@ -302,7 +306,7 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
         const n = Math.round(((Math.PI * sm.room.r * sm.room.r) / 26) * sm.room.spikes);
         for (let k = 0; k < n; k++) {
           const a = rndK() * 6.28, r = Math.sqrt(rndK()) * sm.room.r * 0.95, x = sm.x + Math.cos(a) * r, z = sm.z + Math.sin(a) * r;
-          const len = 0.5 + rndK() * rndK() * 2.6;
+          const len = 0.7 + Math.pow(rndK(), 0.8) * 2.4;
           drip(x, z, len, 0.95);
           const m = 1 + Math.floor(rndK() * 2);
           for (let j = 0; j < m; j++) { const b = rndK() * 6.28, d = 0.35 + rndK() * 0.4; drip(x + Math.cos(b) * d, z + Math.sin(b) * d, len * (0.25 + rndK() * 0.35), 1.0); }
