@@ -107,6 +107,9 @@
     - **⑦ 中嶽の山道の城「嶽道」**（2026-12-21 に作った）：配置は `js/world/peak-plan.js`（`plan.peak`。道のり s m で書く。`main.js` が天祠の後に作り、庇の下の崖を `land.setCarve` で削る）、形・床・当たり判定・視線は `js/world/peak-works.js`
       （門・胸壁・角樓・石垣は村の入れ物。庇の板・氷柱の棘・胸壁の下の岩の帯は `createPeakRock` の 1 つの形）。崖の大岩は `rocks`（props.js の `fixed`）。木・草は `peak.clear`、電柱は `peak.blockAt` で避ける。
       **嶽道を変えたら**、作業用の場所の `m10/peaktest.mjs`（計算だけ。`node --import ./stub.mjs`）と m6／m7／m8 の試験を回し、`m9/live.js` で空から撮る（空にカメラを置くには、`update` でカメラを置き直す差し込みを `code` に書く＝`spawn` の y では浮かない）
+    - **⑧ 洞窟の口・地底湖・地下の川**（2026-12-21 に作った。中嶽の小さな洞窟はまだ）：口の上と両脇の岩の肩は `cave.js` の `skinMouth`（岩の面と同じ形に足す）。地底湖「冥湖」は `cave-plan.js` の `LAKE`（底の形・壁ぎわの浜・岸の外は水面より上）、
+      地下の川「冥川」は `RIVER`（通り道 mid の床に溝。水面は床より 0.35 m 下で下るだけ）。水は `pondAt`（湖と川）、水面は `cave.js`（湖は 1 m の升目・川は帯。材質は `water.js` の `pondMaterial`・`caveRiverMaterial`）。
+      大空洞の真ん中が湖なので、bot の洞窟の道順は岸の輪（`shoreRing`。道順だけに使う）を回る。**湖・川・洞窟の形を変えたら**、作業用の場所の `m10/laketest.mjs`（計算だけ）と `m6/cavecheck.mjs`・`routetest.mjs` を回す
   - **三階：天渠と望樓**（2026-12-19。利用者の指示「3 階の層である建造物を、橋などで、地上の森以外の高いものを作りましょう」。形・名前は Claude の案）：森の上 25 m を渡る古い石の水道橋「天渠」・螺旋の段で上る塔「望樓」3 つ・川の上の崩れた所の吊り橋「懸橋」。配置は `js/world/heights-plan.js`（今の種 20261031 の時だけ）、形・床・当たり判定・視線は `js/world/heights.js`（`castle.js` が呼ぶ。村と同じ入れ物＝描画命令は増えない）。木・小物・草・電柱が避ける所は `plan.heights` の `clear`・`inTower`・`footAt`。人は止めるが矢・奇跡は通す円は `obstacles.add` の `air`、矢・奇跡が当たるかは `obstacles.blocksShot`。bot は塔を上らない（❓）。落ちた時の傷（2026-12-19。4 m まで無し・20 m で体力全部・深い水は無し）は `combat.js` の `fallHurt`（数は `data.js` の `FALL.hurt`。確かめは作業用の場所の `fall/falltest.mjs`）。直したら、作業用の場所の `l3/walktest.mjs`（計算だけ。上る・渡る・落ちない・くぐる・矢・視線）と `l3shot.js`（本物のページで撮る）を回す
 - **クリーチャーとボス**（2026-12-04）：利用者の案と Claude の案は `docs/DESIGN.md` の「クリーチャーとボス（案）」。
   模型は、利用者が ChatGPT で作った絵をそのまま Tripo に上げて作る（Tripo の指示文は要らない。利用者の指示）

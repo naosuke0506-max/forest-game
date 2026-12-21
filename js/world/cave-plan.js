@@ -533,12 +533,15 @@ export function createCavePlan(seed) {
         const dn = ds / skyWarp(Math.atan2(z - SKY.z, x - SKY.x));   // 穴の形にならした距離
         C[k] += SKY.lift * (1 - smooth(SKY.low, SKY.low + 3.6, dn));
         const ln = lakeN(x, z);
+        // 湖のまわり（岸の外）は、床を水面より 0.15 m 以上に上げる（水面とほとんど同じ高さの平らな床が広がると、水がまだらに透けて見えた。2026-12-21 に撮って直した）
+        if (ln >= LAKE.r && ln < LAKE.r * 1.25 + 1.5) F[k] = Math.max(F[k], sky.surface + 0.15 + 0.2 * smooth(LAKE.r, LAKE.r * 1.25 + 1.5, ln));
         if (ln < LAKE.r) {
           // 湖の底：真ん中の広い所は深く、岸の 6〜7 m でなだらかに浅く（泳ぐ所から歩いて上がれる）
           let bowl = sky.surface + 0.3 - (LAKE.depth + 0.3) * (1 - smooth(LAKE.r * 0.45, LAKE.r, ln)) + (fbm(x * 0.4, z * 0.4, seed + 913) - 0.5) * 0.35;
           // 壁ぎわは浜を残す（壁から 1.6 m は乾いた床。湖を歩いて一周できる）
           bowl = lerp(bowl, sky.surface + 0.35, smooth(-4.6, -1.6, D[k]));
-          F[k] = Math.min(F[k], bowl);
+          // 底の形は湖の形で決める（元の床に合わせると、水面すれすれの床がまだらに残る）。岸の近くは、元の床が高ければそれを残す
+          F[k] = lerp(bowl, Math.max(F[k], bowl), smooth(LAKE.r * 0.9, LAKE.r, ln));
         }
         // 天坑の真下はいつも深い（落ちてきた人が水に落ちる。前の池と同じ深さ）
         if (ds < SKY.pond + 2) F[k] = Math.min(F[k], sky.surface + 0.3 - (SKY.depth + 0.3) * (1 - smooth(SKY.r * 1.25 + 0.6, SKY.pond + 2, ds)));
@@ -555,7 +558,7 @@ export function createCavePlan(seed) {
         if (lakeN(q.x, q.z) < LAKE.r * 0.95) break;   // 湖に入ったら終わり
         const k = Math.round((q.z - z0) / G) * nx + Math.round((q.x - x0) / G);
         const fl = F[k] ?? q.y;
-        sfc = Math.min(sfc, fl - 0.12);
+        sfc = Math.min(sfc, fl - 0.35);   // 水面はまわりの床より 0.35 m 下（床のでこぼこで岸が水に沈まないように）
         // 湖の近くでは、湖の水面へ寄せる（最後は小さな早瀬で湖へ）
         const toLake = 1 - smooth(LAKE.r * 1.0, LAKE.r * 1.6, lakeN(q.x, q.z));
         const y = Math.max(sky.surface, sfc + (sky.surface + 0.12 - sfc) * toLake * 0.6);
