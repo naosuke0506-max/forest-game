@@ -609,7 +609,7 @@ export function buildRoadside(B, o) {
     for (let i = 2; i < r.pts.length - 2; i += step) {
       const [x, z] = r.pts[i], d = dirAt(r.pts, i), off = side * (hw + 1.7);
       const px = x + d.nx * off, pz = z + d.nz * off;
-      const bad = onBridge(r, i) || wet(px, pz) || inPlaza(px, pz, 1) || nearHouse(px, pz, 1.2) || land.cave.patchAt?.(px, pz) || plan.heights?.footAt(px, pz, 1.5)   // 天渠の柱・望樓の足もと（2026-12-19）
+      const bad = onBridge(r, i) || wet(px, pz) || inPlaza(px, pz, 1) || nearHouse(px, pz, 1.2) || land.cave.patchAt?.(px, pz) || plan.heights?.footAt(px, pz, 1.5) || plan.peak?.blockAt(px, pz, 1)   // 天渠の柱・望樓の足もと（2026-12-19）・中嶽の門と胸壁（2026-12-21）
         || offGrade(x, z, px, pz);   // 崖の棚の道（中嶽）の、崖の上・下（2026-12-19）
       if (bad) { if (chain.length > 1) poles.push(chain); chain = []; continue; }
       chain.push({ x: px, z: pz, y: H(px, pz), yaw: (Math.atan2(d.tx, d.tz) * 180) / Math.PI });

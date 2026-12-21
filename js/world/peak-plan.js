@@ -7,12 +7,13 @@
 //     板の下の崖は、縁のすぐ下を深く削って空間を開ける（下の道や盆地から見上げると、洞窟の天井のように見える）
 //   ・角樓（かくろう）2 つ：外の縁から張り出した半円の塔（上は棚と同じ高さで歩ける・胸壁）
 //   ・石垣：棚の内の崖のふもとに積んだ石（見た目だけ）
-//   ・石燈：門のそばの石の灯籠（夜は青白い火。render/spirit-fire.js）
+//   ・石燈：門のそばの石の灯籠と、角樓の火の鉢（夜は青白い火。render/spirit-fire.js。置くのは peak-works.js）
 //   道の位置は world/landform.js の spiralRoad（道のり s m）。s は螺旋の道のふもと（高さ 0）から測る
 
 /** 置き場所（道のり s m）と大きさ。Claude の案 */
 export const PEAK = {
   step: 2,   // 道を測る間隔（m）
+  tower: { w: 3.0, d: 3.4 },   // 門の塔の幅（道の横の向き）・奥行き（道の向き）
   gates: [
     { id: 'base', name: '嶽門', s: 14, tall: 10, w: 9.4 },   // tall：塔の高さ、w：塔の間の道幅（両側の塔の内の面の間）
     { id: 'mid', name: '中門', s: 300, tall: 8, w: 9 },
@@ -27,7 +28,7 @@ export const PEAK = {
     { id: 2, s0: 332, s1: 366, out: 6.5, notch: 8 },
     { id: 3, s0: 518, s1: 550, out: 6, notch: 8 },
   ],
-  bastions: [{ s: 244, r: 3.6, h: 3.2 }, { s: 424, r: 4, h: 3.4 }],   // r：半円の半径、h：棚から上の壁の高さ
+  bastions: [{ s: 244, r: 3.6 }, { s: 424, r: 4 }],   // r：半円の半径（上は棚と同じ高さの床・まわりに胸壁）
   retain: [[28, 118], [186, 236], [372, 452], [500, 540]],   // 内の崖のふもとの石垣
   aqueductGap: 12,   // 天渠のつなぎ目の前後は壁を置かない（m）
 };
@@ -96,11 +97,13 @@ export function planPeak(land) {
   const inGate = (s) => PEAK.gates.some((g) => Math.abs(s - g.s) < gateHalf);
   const inBreach = (s) => PEAK.breaches.some(([a, b]) => s > a && s < b);
   const nearAq = (s) => Math.abs(s - sAq) < PEAK.aqueductGap;
+  const inBastion = (s) => PEAK.bastions.some((b) => Math.abs(s - b.s) < b.r - 0.35);   // 角樓の口（壁を置かない）
+  const inOver = (s) => PEAK.overhangs.some((o) => s > o.s0 + 1 && s < o.s1 - 1);     // 庇は自然の岩（胸壁を置かない）
   const wallRuns = [];
   for (const [a, b] of PEAK.walls) {
     let cur = null;
     for (let s = a; s <= b + 1e-6; s += 1) {
-      const ok = !inBreach(s) && !nearAq(s) && !inGate(s);
+      const ok = !inBreach(s) && !nearAq(s) && !inGate(s) && !inBastion(s) && !inOver(s);
       if (ok && !cur) cur = { s0: s, s1: s };
       else if (ok) cur.s1 = s;
       else if (cur) { if (cur.s1 - cur.s0 > 2) wallRuns.push(cur); cur = null; }
@@ -152,14 +155,17 @@ export function planPeak(land) {
     return 0;
   }
 
-  // ---- 石燈（門の内の側に 2 つずつ・角樓に 1 つ） ----
-  const lamps = [];
-  for (const g of PEAK.gates) for (const side of [-1, 1]) {
-    const f = at(g.s - 5.5 * side);
-    const lat = side > 0 ? -f.ei + 1.6 : -f.ei + 1.6;
-    lamps.push({ type: 'lantern', x: f.x + f.ux * lat, z: f.z + f.uz * lat, y: f.y, s: g.s - 5.5 * side });
+  // ---- 電柱などを立てない所（門の塔・胸壁・角樓。world/roadside.js） ----
+  function blockAt(x, z, pad = 1) {
+    const n = nearest(x, z, 22);
+    if (!n) return false;
+    const T = PEAK.tower;
+    for (const g of PEAK.gates) if (Math.abs(n.s - g.s) < T.d / 2 + pad && Math.abs(n.lat) > g.w / 2 - pad) return true;
+    const eo = n.q.eo;
+    if (n.lat > eo - PEAK.wall.t - 0.6 - pad && wallRuns.some((r) => n.s >= r.s0 - pad && n.s <= r.s1 + pad)) return true;
+    if (PEAK.bastions.some((b) => Math.abs(n.s - b.s) < b.r + pad) && n.lat > eo - 1.5 - pad) return true;
+    return false;
   }
-  for (const b of PEAK.bastions) { const f = at(b.s); const lat = f.eo + b.r * 0.9; lamps.push({ type: 'brazier', x: f.x + f.ux * lat, z: f.z + f.uz * lat, y: f.y + 0.3, s: b.s }); }
 
-  return { PEAK, S, length, at, nearest, rimLat, overAt, wallRuns, sAq, carve, clear, lamps, inGate };
+  return { PEAK, S, length, at, nearest, rimLat, overAt, wallRuns, sAq, carve, clear, blockAt, inGate, inBreach };
 }

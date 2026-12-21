@@ -25,29 +25,30 @@ import { setSkyMood, skyDomeChunk } from './dark-sky.js';
  *   birds：鳥のさえずり（朝だけ）、insects：夜の虫の声（夜だけ）、crows：カラス（昼・夕暮れ・夜）（audio/ambience.js）
  */
 export const TIMES = {
-  morning: { name: '黎明',   sky: 'qwantani_sunrise', level: 0.55, sun: 0.6,  sunWhite: 0.45, minElevation: 12, fogDensity: 0.014, fogMax: 0.42, exposure: 1.0,
-             fogH: { base: 3, H: 8, haze: 0.1, amp: 3.5, vary: 0.4 },
+  morning: { name: '黎明',   sky: 'qwantani_sunrise', level: 0.55, sun: 0.6,  sunWhite: 0.7, minElevation: 12, fogDensity: 0.014, fogMax: 0.24, exposure: 1.0,
+             fogH: { base: 3, H: 8, haze: 0.1, amp: 3.5, vary: 0.4 }, fogTint: [0.75, 0.95, 1.2],   // 朝の霧は冷たい灰色に（2026-12-21。前は桃色がかった白）
              glare: 0.6,  glareColor: [1.0, 0.86, 0.7],
-             mood: { sat: 0.4, tint: [0.9, 0.93, 1.0], top: 0.55, glow: [0.4, 0.22, 0.12], cover: 0.7, density: 0.5, dark: [0.25, 0.25, 0.3], lit: [0.62, 0.56, 0.52], rim: 0.8 },
-             grade: [0.8, 1.0, 0.98, 0.97],
+             // 朝焼けの写真は地平線が昼の 5 倍明るいので、雲の色の倍率（dark・lit）をうんと小さくして灰色の重い雲に
+             mood: { sat: 0.25, tint: [0.4, 0.42, 0.47], top: 0.5, glow: [0.05, 0.03, 0.025], cover: 0.8, density: 0.5, dark: [0.028, 0.038, 0.055], lit: [0.065, 0.088, 0.12], rim: 0.8 },
+             grade: [0.72, 0.95, 0.97, 1.02],
              fx: { sun: 1, moon: 0, shafts: 1, dust: 1, leaves: 0.8, fireflies: 0, birds: 1, insects: 0, crows: 0 } },
-  day:     { name: '白晝',   sky: 'kloofendal_48d',   level: 1.05, sun: 1.3,  sunColor: [1.0, 0.96, 0.88], minElevation: 0, fogDensity: 0.012, fogMax: 1, exposure: 1.0,
-             fogH: { base: 3, H: 18, haze: 0.08, amp: 2, vary: 0.25 },
+  day:     { name: '白晝',   sky: 'kloofendal_48d',   level: 1.05, sun: 1.3,  sunColor: [1.0, 0.96, 0.88], minElevation: 0, fogDensity: 0.012, fogMax: 0.3, exposure: 1.0,
+             fogH: { base: 3, H: 18, haze: 0.08, amp: 2, vary: 0.25 }, fogTint: [1.15, 1.08, 0.9],   // 昼の霧は青白い壁ではなく、暗い灰色に（2026-12-21）
              glare: 1.0,  glareColor: [1.0, 0.98, 0.92],
-             mood: { sat: 0.3, tint: [0.86, 0.92, 0.96], top: 0.55, glow: [0, 0, 0], cover: 0.72, density: 0.55, dark: [0.2, 0.22, 0.25], lit: [0.5, 0.52, 0.56], rim: 0.35 },
+             mood: { sat: 0.22, tint: [0.7, 0.75, 0.8], top: 0.5, glow: [0, 0, 0], cover: 0.8, density: 0.55, dark: [0.25, 0.21, 0.15], lit: [0.55, 0.45, 0.3], rim: 0.35 },
              grade: [0.78, 0.97, 1.0, 1.0],
              fx: { sun: 1, moon: 0, shafts: 0.6, dust: 0.7, leaves: 1, fireflies: 0, birds: 0, insects: 0, crows: 0.8 } },
-  dusk:    { name: '黃昏',   sky: 'kloppenheim_06',   level: 0.09, sun: 0.8,  sunWhite: 0.1,  minElevation: 7,  fogDensity: 0.015, fogMax: 0.22, exposure: 1.1,
-             fogH: { base: 3, H: 13, haze: 0.1, amp: 3, vary: 0.35 }, fogTint: [1.12, 0.93, 0.86],   // 夕暮れの霧は少し赤い靄に（2026-12-20。マップ⑤）
+  dusk:    { name: '黃昏',   sky: 'kloppenheim_06',   level: 0.09, sun: 0.8,  sunWhite: 0.1,  minElevation: 7,  fogDensity: 0.015, fogMax: 0.14, exposure: 1.1,
+             fogH: { base: 3, H: 13, haze: 0.1, amp: 3, vary: 0.35 }, fogTint: [1.0, 0.72, 0.8],   // 夕暮れの霧は暗い紅の靄に（2026-12-21。前は 2026-12-20 の少し赤い靄）
              glare: 0.8,  glareColor: [1.0, 0.58, 0.28],
              mood: { sat: 0.75, tint: [1.0, 0.72, 0.74], top: 0.35, glow: [0.9, 0.08, 0.04], cover: 0.66, density: 0.6, dark: [0.06, 0.03, 0.05], lit: [1.1, 0.32, 0.22], rim: 1.6 },
-             grade: [0.85, 1.02, 0.95, 0.95],
+             grade: [0.78, 1.0, 0.9, 0.95],
              fx: { sun: 1, moon: 0, shafts: 1, dust: 0.9, leaves: 0.8, fireflies: 0.35, birds: 0, insects: 0, crows: 1 } },
-  night:   { name: '丑三',   sky: 'kloppenheim_02',   level: 0.06, sun: 0.22, sunWhite: 0,    minElevation: 25, fogDensity: 0.02,  fogMax: 1,    exposure: 1.5,
-             fogH: { base: 3, H: 9, haze: 0.12, amp: 4, vary: 0.45 }, fogTint: [0.8, 1.0, 1.06],   // 夜の霧は青緑に寄せる（ダークファンタジーの夜。2026-12-20。マップ⑤）
+  night:   { name: '丑三',   sky: 'kloppenheim_02',   level: 0.06, sun: 0.22, sunWhite: 0,    minElevation: 25, fogDensity: 0.02,  fogMax: 0.08, exposure: 1.5,
+             fogH: { base: 3, H: 9, haze: 0.12, amp: 4, vary: 0.45 }, fogTint: [0.85, 0.95, 0.8],   // 夜の霧は暗い青灰に（2026-12-21。前は明るい青の壁に見えた）
              glare: 0,    glareColor: [0.7, 0.8, 1.0],   // 月はまぶしくしない
              mood: { sat: 0.35, tint: [0.7, 0.86, 0.92], top: 0.45, glow: [0, 0.02, 0.03], cover: 0.62, density: 0.55, dark: [0.12, 0.15, 0.17], lit: [0.55, 0.66, 0.74], rim: 1.2 },
-             grade: [0.6, 0.92, 1.0, 1.0],
+             grade: [0.55, 0.9, 1.0, 0.98],
              fx: { sun: 0, moon: 1, shafts: 0, dust: 0, leaves: 0.3, fireflies: 1, birds: 0, insects: 1, crows: 0.6 } },
 };
 
