@@ -593,16 +593,15 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
         if (w && Math.abs(w.surface - S0) < 0.01) wet[j * n + i] = 1;
       }
       const wp = [], wn = [], wu = [], wi = [], vid = new Int32Array(n * n).fill(-1);
+      // 水の無い隅（乾いた岸の上）の点は、水面より 0.6 m 下げる：升目の端の直線が岸の床の上に見えないように（岸の線は、傾いた水面と床の交わる所になる）
       const vert = (i, j) => {
         const k = j * n + i;
-        if (vid[k] < 0) { const x = x0 + i * GW, z = z0 + j * GW; vid[k] = wp.length / 3; wp.push(x, S0, z); wn.push(0, 1, 0); wu.push(x / 3, z / 3); }
+        if (vid[k] < 0) { const x = x0 + i * GW, z = z0 + j * GW; vid[k] = wp.length / 3; wp.push(x, wet[k] ? S0 : S0 - 0.6, z); wn.push(0, 1, 0); wu.push(x / 3, z / 3); }
         return vid[k];
       };
       for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
-        // その升の 4 隅か、となりの升の隅に水があれば水面を張る（岸の床の下まで伸ばして、すき間を残さない）
-        let any = false;
-        for (let dj = -1; dj <= 2 && !any; dj++) for (let di = -1; di <= 2 && !any; di++) { const a = i + di, b = j + dj; if (a >= 0 && b >= 0 && a < n && b < n && wet[b * n + a]) any = true; }
-        if (!any) continue;
+        // その升の 4 隅のどれかに水があれば水面を張る
+        if (!(wet[j * n + i] || wet[j * n + i + 1] || wet[(j + 1) * n + i] || wet[(j + 1) * n + i + 1])) continue;
         const a = vert(i, j), b = vert(i + 1, j), c = vert(i, j + 1), d = vert(i + 1, j + 1);
         wi.push(a, c, b, b, c, d);
       }
@@ -617,20 +616,25 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
     }
     // 地下の川「冥川」の水面：川の線に沿った帯（幅は川幅 + 両側 0.45 m。はみ出た所は岸の床の下）。uv の縦は流れに沿う（さざ波が下へ流れる）
     if (riverMat && C.river.length > 1) {
-      const R = C.river, rp = [], rn = [], ru = [], ri = [];
+      const R = C.river, rp = [], rn = [], ru = [], rc = [], ri = [];
+      // 横に 4 点：外の 2 点（岸の床の下。透けて消える）と内の 2 点（川の幅の 6 割。透けない）
+      const ACROSS = [[-1, 0], [-0.6, 0.94], [0.6, 0.94], [1, 0]];
       let s = 0;
       for (let i = 0; i < R.length; i++) {
         const p = R[i], a = R[Math.max(0, i - 1)], b = R[Math.min(R.length - 1, i + 1)];
         let tx = b.x - a.x, tz = b.z - a.z; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
         if (i) s += Math.hypot(p.x - R[i - 1].x, p.z - R[i - 1].z);
         const hw = p.rw + 0.45, y = p.y + 0.02;   // 湖の水面と重なる所で、ちらつかないよう少し上
-        rp.push(p.x + tz * hw, y, p.z - tx * hw, p.x - tz * hw, y, p.z + tx * hw);
-        rn.push(0, 1, 0, 0, 1, 0);
-        ru.push(-hw / 3, s / 3, hw / 3, s / 3);
-        if (i) { const q = (i - 1) * 2; ri.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+        // 湖に入る最後の 3 点は、だんだん透かして湖の水面へなじませる
+        const fade = Math.min(1, (R.length - 1 - i) / 3);
+        for (const [f, al] of ACROSS) {
+          const e = Math.abs(f) === 1 ? f * hw : Math.sign(f) * Math.max(p.rw * 0.6, 0.3);
+          rp.push(p.x - tz * e, y, p.z + tx * e); rn.push(0, 1, 0); ru.push(e / 3, s / 3); rc.push(1, 1, 1, al * fade);
+        }
+        if (i) for (let c = 0; c < 3; c++) { const q = (i - 1) * 4 + c; ri.push(q, q + 4, q + 1, q + 1, q + 4, q + 5); }
       }
       riverEnt = new pc.Entity('cave-river');
-      riverEnt.addComponent('render', { meshInstances: [new pc.MeshInstance(createMesh(device, { positions: rp, normals: rn, uvs: ru, indices: ri }), riverMat)], castShadows: false, receiveShadows: false });
+      riverEnt.addComponent('render', { meshInstances: [new pc.MeshInstance(createMesh(device, { positions: rp, normals: rn, uvs: ru, colors: rc, indices: ri }), riverMat)], castShadows: false, receiveShadows: false });
       riverEnt.enabled = false;
       app.root.addChild(riverEnt);
       riverTris = ri.length / 3;
