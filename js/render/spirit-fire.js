@@ -15,7 +15,7 @@ const BLUE_FS = FIRE_FS
   .replace('vec3(1.0, 0.58, 0.14)', 'vec3(0.22, 0.52, 1.0)')
   .replace('vec3(1.0, 0.86, 0.55)', 'vec3(0.55, 0.82, 1.0)')
   .replace('vec3 c = col * a * vIntensity', 'vec3 c = col * a * vIntensity * uGlobal');
-const TONGUES = 48;   // 2026-12-21：中嶽の門の石燈と角樓の火の鉢の分を足した
+const TONGUES = 72;   // 2026-12-21：中嶽の門の石燈と角樓の火の鉢、洞窟の中の冥祠・嶽窟の火（⑩）の分を足した
 const SPARKS = 14;
 // 鬼火の群れ：どこに何個（深い森・古蹟・天祠）。色は少しずつ違う
 const WISP_SETS = { deep: 14, ruins: 8, temple: 6 };
@@ -39,12 +39,16 @@ export function createSpiritFire(app, { lamps = [], terrain, zones = null, plan 
     idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
   }
   let n = 0;
-  const tongue = (x, y, z, w, h, k) => {
+  // 地下の火（deep。⑩ 洞窟の中の冥祠・嶽窟）：昼も夜の明るさ。舌の明るさ（aParam.z）を、全体の明るさ uGlobal で割って足す（描画命令を増やさない）
+  const deepTongues = [];
+  const addTongue = (x, y, z, w, h, k, deep = false) => {
     if (n >= TONGUES) return;
     const i = n++, s = rnd() * 100;
     for (let v = 0; v < 4; v++) { cen.set([x, y, z, s], (i * 4 + v) * 4); par.set([w, h, k, 0], (i * 4 + v) * 4); }
+    if (deep) deepTongues.push({ i, k });
   };
   for (const f of fires) {
+    const tongue = (x, y, z, w, h, k) => addTongue(x, y, z, w, h, k, !!f.deep);
     const [x, y, z] = f.p, S = f.size;
     if (f.kind === 'brazier') {
       tongue(x, y - 0.05, z, 0.8 * S, 1.15 * S, 0.8);
@@ -54,6 +58,13 @@ export function createSpiritFire(app, { lamps = [], terrain, zones = null, plan 
       for (const d of [-0.45, 0.45]) tongue(x + d * S, y - 0.03, z, 0.45 * S, 0.65 * S, 0.7);
     } else tongue(x, y - 0.12, z, 0.7 * S, 1.0 * S, 0.8);
   }
+  let deepK = -1;
+  const setDeep = (g) => {   // g：今の uGlobal。地下の舌は いつも 夜の明るさ（0.8）になるように
+    if (!deepTongues.length || Math.abs(g - deepK) < 0.01) return;
+    deepK = g;
+    for (const { i, k } of deepTongues) for (let v = 0; v < 4; v++) par[(i * 4 + v) * 4 + 2] = k * (0.8 / Math.max(0.05, g));
+    mesh.setVertexStream(pc.SEMANTIC_ATTR11, par, 4); mesh.update(pc.PRIMITIVE_TRIANGLES);
+  };
   mesh.setPositions(pos); mesh.setVertexStream(pc.SEMANTIC_ATTR10, cen, 4); mesh.setVertexStream(pc.SEMANTIC_ATTR11, par, 4);
   mesh.setIndices(idx); mesh.update(pc.PRIMITIVE_TRIANGLES);
   const mat = new pc.ShaderMaterial({ uniqueName: 'spirit-fire', vertexGLSL: FIRE_VS, fragmentGLSL: BLUE_FS,
@@ -120,17 +131,18 @@ export function createSpiritFire(app, { lamps = [], terrain, zones = null, plan 
       const cp = camera.getPosition();
       const k = 0.16 + 0.64 * night;   // 昼は淡く（明るい石の前で白く飛ばない）、夜は明るく
       mat.setParameter('uTime', time); mat.setParameter('uGlobal', k);
+      setDeep(k);
       R.copy(camera.right); U.copy(camera.up);
       let i = 0;
       // 火のまわりの光の玉（遠いほど小さく見えるが、夜は盆地からも見える）
       for (const f of fires) {
         const [x, y, z] = f.p, d = Math.hypot(x - cp.x, y - cp.y, z - cp.z);
         const fl = 0.85 + 0.15 * Math.sin(time * 9 + f.p[0]) * Math.sin(time * 5.3 + f.p[2]);
-        const far = Math.max(0, 1 - d / 420), big = f.kind === 'brazier' ? 1 : f.kind === 'altar' ? 0.7 : 0.35;
-        const a = (0.03 + 0.62 * night) * far * fl;
+        const far = Math.max(0, 1 - d / 420), big = f.kind === 'brazier' ? 1 : f.kind === 'altar' ? 0.7 : 0.35, nt = f.deep ? 1 : night;   // 地下の火はいつも夜の明るさ
+        const a = (0.03 + 0.62 * nt) * far * fl;
         billboard(q, i++, x, y + 0.35 * f.size, z, 1.6 * f.size, 1.6 * f.size, R, U, 0.3 * a, 0.55 * a, 1.0 * a);
         // 遠くからの目印（夜だけ。離れるほど大きく＝画面の上で小さくなりすぎない）
-        const s2 = big * (2 + d * 0.012), a2 = night * far * big * 0.55 * fl;
+        const s2 = big * (2 + d * 0.012), a2 = f.deep ? 0 : night * far * big * 0.55 * fl;   // 地下の火は遠くからの目印を出さない
         billboard(q, i++, x, y + 0.4 * f.size, z, s2, s2, R, U, 0.25 * a2, 0.45 * a2, 0.9 * a2);
       }
       // 火の粉（火の鉢から昇る）
@@ -139,7 +151,7 @@ export function createSpiritFire(app, { lamps = [], terrain, zones = null, plan 
         if (s.t > s.life || !brazier) { s.t = 0; s.ox = (rnd() - 0.5) * 0.6; s.oz = (rnd() - 0.5) * 0.6; s.vx = (rnd() - 0.5) * 0.5; s.vz = (rnd() - 0.5) * 0.5; }
         if (!brazier) { billboard(q, i++, 0, -1e4, 0, 0, 0, R, U, 0, 0, 0); continue; }
         const u = s.t / s.life, [x, y, z] = brazier.p;
-        const a = (1 - u) * (0.25 + 0.75 * night) * Math.min(1, s.t * 6);
+        const a = (1 - u) * (0.25 + 0.75 * (brazier.deep ? 1 : night)) * Math.min(1, s.t * 6);
         billboard(q, i++, x + s.ox + s.vx * s.t + Math.sin(time * 3 + s.life * 9) * 0.1, y + 0.2 + s.t * 1.6, z + s.oz + s.vz * s.t, 0.05, 0.05, R, U, 0.5 * a, 0.8 * a, 1.0 * a);
       }
       // 鬼火（夜だけ。近すぎる所と 110 m より遠い所は消す）
@@ -163,7 +175,7 @@ export function createSpiritFire(app, { lamps = [], terrain, zones = null, plan 
       lightE.enabled = !!best;
       if (best) {
         lightE.setPosition(best.p[0], best.p[1] + 0.5, best.p[2]);
-        lightE.light.intensity = (0.3 + 1.2 * night) * (best.kind === 'brazier' ? 1 : 0.6) * (0.85 + 0.15 * Math.sin(time * 11) * Math.sin(time * 6.7)) * Math.min(1, (45 - bd) / 10);
+        lightE.light.intensity = (0.3 + 1.2 * (best.deep ? 1 : night)) * (best.kind === 'brazier' ? 1 : 0.6) * (0.85 + 0.15 * Math.sin(time * 11) * Math.sin(time * 6.7)) * Math.min(1, (45 - bd) / 10);
         lightE.light.range = best.kind === 'brazier' ? 10 : 6;
       }
     },

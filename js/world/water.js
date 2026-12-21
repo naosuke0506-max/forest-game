@@ -514,13 +514,14 @@ export function createWater(app, land, terrain = null) {
   sceneBudget.triangles += tris;
 
   // 滝の音の出どころ（audio/ambience.js）：滝壺の少し上。loud：大きさ・reach：届く遠さ（m）
-  const SOUND = { mid: [1, 140], sky: [1, 170], sink: [0.8, 90], spring: [0.3, 40] };
+  const SOUND = { mid: [1, 140], sky: [1, 170], sink: [0.8, 90], spring: [0.3, 40], deep: [0.75, 50] };   // deep：冥瀑（洞窟の中。⑩）
   let t = 0;
   return {
     /** 滝の位置（いちばん大きい中瀑。前の版の音の出どころ） */
     fall: { x: pools[0].x, y: (FALLS[0].top + FALLS[0].bottom) / 2, z: pools[0].z },
-    /** 4 つの滝の音の出どころ { id, x, y, z, loud, reach } */
-    falls: pools.map((p) => ({ id: p.f.id, x: p.x, y: p.y + Math.min(8, (p.f.top - p.f.bottom) * 0.25), z: p.z, loud: (SOUND[p.f.id] || [0.5, 60])[0], reach: (SOUND[p.f.id] || [0.5, 60])[1] })),
+    /** 滝の音の出どころ { id, x, y, z, loud, reach, below } */
+    falls: pools.map((p) => ({ id: p.f.id, x: p.x, y: p.y + Math.min(8, (p.f.top - p.f.bottom) * 0.25), z: p.z, loud: (SOUND[p.f.id] || [0.5, 60])[0], reach: (SOUND[p.f.id] || [0.5, 60])[1],
+      below: p.f.id === 'deep' ? p.f.top : null })),   // below：地下だけの滝（冥瀑）。この高さより上（地上）では聞こえない
     /** 毎フレーム：さざ波と滝の筋を流し、しぶきを動かす。camera：カメラの物（しぶきの板をカメラへ向ける。無ければ動かさない） */
     update(dt, camera = null) {
       t += dt;

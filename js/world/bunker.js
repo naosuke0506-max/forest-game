@@ -815,6 +815,8 @@ export function createBunker(app, land, { terrain, lamps = [] }) {
   // 廢營の灯り（地上）のまわりでも本物の光を選ぶ
   const extra = lamps.filter((L) => L.base);
   const ex = extra.length ? extra.reduce((a, L) => a + L.p[0], 0) / extra.length : 0, ez = extra.length ? extra.reduce((a, L) => a + L.p[2], 0) / extra.length : 0;
+  // 洞窟の中の灯り（2026-12-21。⑩ world/cave-works.js）：そのどれかの 30 m 以内でも、本物の光を選ぶ
+  const caveLamps = lamps.filter((L) => L.cave);
   let pick = 0, t = 0, flickV = 1, night = 0;
   const setPart = (k, v) => { const P = parts[k]; if (!P || Math.abs(P.last - v) < 0.02) return; P.last = v; P.e.enabled = v > 0.01; P.m.emissiveIntensity = v; P.m.update(); };
   return {
@@ -834,7 +836,8 @@ export function createBunker(app, land, { terrain, lamps = [] }) {
       pick -= dt;
       if (pick <= 0) {
         pick = 0.3;
-        const far = Math.hypot(cx - bx, cz - bz) > 90 && Math.hypot(cx - K.S.x, cz - K.S.z) > 40 && Math.hypot(cx - lx, cz - lz) > 45 && (!extra.length || Math.hypot(cx - ex, cz - ez) > 60);
+        const far = Math.hypot(cx - bx, cz - bz) > 90 && Math.hypot(cx - K.S.x, cz - K.S.z) > 40 && Math.hypot(cx - lx, cz - lz) > 45 && (!extra.length || Math.hypot(cx - ex, cz - ez) > 60)
+          && !caveLamps.some((L) => Math.hypot(cx - L.p[0], cz - L.p[2]) < 30);
         const near = far ? [] : sources.map((s) => ({ s, d: Math.hypot(s.p[0] - cx, (s.p[1] - cy) * 3, s.p[2] - cz) })).filter((q) => q.d < REACH)   // 上下は 3 倍に数える（ほかの階の灯りを選ばない。造獸所）
        .sort((a, b) => a.d - b.d).slice(0, POOL);
         pool.forEach((q, i) => {

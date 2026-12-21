@@ -44,12 +44,23 @@ export function createFloors(heightAt) {
     return s.y0 + (s.y1 - s.y0) * ((lz + s.hd) / (2 * s.hd));
   }
 
+  /** 地面の下の層の床の上に足した面（under）：上がれる面のうち一番高い所。無ければ層の床のまま（2026-12-21） */
+  function raised(x, z, y, base) {
+    let best = base;
+    for (const s of grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || []) {
+      if (!s.under) continue;
+      const h = heightOn(s, x, z);
+      if (h != null && h <= y + STEP && h > best && h < base + 3) best = h;
+    }
+    return best;
+  }
+
   return {
     list,
     /** 地面の下の層（洞窟・地下壕）を登録する（足していく） */
     setUnder(fn) { unders.push(fn); },
-    /** 平らな床 */
-    addFloor: ({ cx, cz, yaw, hw, hd, y }) => add({ cx, cz, yaw, hw, hd, y }),
+    /** 平らな床。under：地面の下の層（洞窟）の床の上に足す面（洞窟の中の壇・石段。2026-12-21。⑩ world/cave-works.js） */
+    addFloor: ({ cx, cz, yaw, hw, hd, y, under = false }) => add({ cx, cz, yaw, hw, hd, y, under }),
     /** 坂（階段）：-hd の端で y0、+hd の端で y1 */
     addRamp: ({ cx, cz, yaw, hw, hd, y0, y1 }) => add({ cx, cz, yaw, hw, hd, y0, y1 }),
     /** でこぼこの面：四角の中の高さは at(x, z)。null を返す所には面が無い */
@@ -59,7 +70,7 @@ export function createFloors(heightAt) {
      * @param {number|null|undefined} y 今の足の高さ（無ければ地面から上がれる面）
      */
     groundAt(x, z, y = null) {
-      if (unders.length && y !== null && y !== undefined) for (const fn of unders) { const q = fn(x, z, y); if (q) return q.floor; }
+      if (unders.length && y !== null && y !== undefined) for (const fn of unders) { const q = fn(x, z, y); if (q) return raised(x, z, y, q.floor); }
       const ground = heightAt(x, z);
       const from = y ?? ground;
       let best = ground;

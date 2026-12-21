@@ -226,10 +226,10 @@ Object.assign(NODES, {
   LM: { x: 58, z: 152 },                                     // 口（湖穴）
 });
 PASSAGES.push(
-  { id: 'gun', pts: ['FJ1', [33, -104], 'MC', [76, -118], [69, -132], 'BM'], w: [3.0, 2.6, 4.0, 3.0, 3.2, 4.0], h: [3.6, 3.4, 4.4, 3.8, 3.6, 3.6], works: 'gun' },
-  { id: 'temple', pts: ['FJ2', [9, -142], [6, -150], 'RT'], w: [2.8, 2.4, 3.0, 4.2], h: [3.4, 3.2, 4.2, 5.4], works: 'temple' },
-  { id: 'lakefall', pts: ['D3', [56, 71], [65, 86], 'WF'], w: [2.8, 2.4, 2.8, 4.0], h: [3.4, 3.2, 3.6, 4.6] },
-  { id: 'lakeout', pts: ['WF', [67, 117], [62, 135], 'LM'], w: [4.0, 2.8, 3.2, 5.0], h: [4.4, 3.4, 4.0, 5.6] },
+  { id: 'gun', pts: ['FJ1', [33, -104], 'MC', [76, -118], [69, -132], 'BM'], w: [3.0, 2.6, 4.0, 3.0, 3.2, 4.0], h: [3.6, 3.4, 4.4, 3.8, 3.6, 3.6], works: 'gun', link: true },
+  { id: 'temple', pts: ['FJ2', [9, -142], [6, -150], 'RT'], w: [2.8, 2.4, 3.0, 4.2], h: [3.4, 3.2, 4.2, 5.4], works: 'temple', link: true },
+  { id: 'lakefall', pts: ['D3', [56, 71], [65, 86], 'WF'], w: [2.8, 2.4, 2.8, 4.0], h: [3.4, 3.2, 3.6, 4.6], link: true },
+  { id: 'lakeout', pts: ['WF', [67, 117], [62, 135], 'LM'], w: [4.0, 2.8, 3.2, 5.0], h: [4.4, 3.4, 4.0, 5.6], link: true },
 );
 Object.assign(MOUTHS, {
   BM: { from: [53, -124], drop: 0, cliff: true, band: 30, name: '營穴' },
@@ -344,6 +344,8 @@ export function createCavePlan(seed) {
   for (const [id, n] of Object.entries(NODES)) if (nodeSample[id] && n.r) { nodeSample[id].room = { r: n.r, h: n.h, spikes: n.spikes || 1 }; }
   // 嶽窟の点の印（world/cave.js は、嶽窟の明かり・鍾乳石を別の乱数で置く＝地下の洞窟の形は前のまま）
   for (const p of passages) if (p.gaku) for (const s of p.samples) s.gaku = true;
+  // ⑩ の通り道だけの点の印（world/cave.js は、ここの明かりを別の乱数で置く＝前からある洞窟の結晶の場所を変えない）。前の通り道と分け合う点（D3・FJ1・FJ2）は印を付けない
+  { const old = new Set(passages.filter((p) => !p.link).flatMap((p) => p.samples)); for (const p of passages) if (p.link) for (const s of p.samples) if (!old.has(s)) s.link = true; }
   for (const m of mouths) { const s = nodeSample[m.id]; m.hw = s.hw; m.h = s.h; }
 
   // ---- 3. 岩山：風穴の大きな岩山（上の段の通り道の上）と、口ごとの小さな岩山。口の前（切り通しの通る所）には盛らない ----
@@ -1037,6 +1039,8 @@ export function createCavePlan(seed) {
     get river() { return baked?.riverPts || []; },
     /** 冥瀑の滝：{ x, z, w（幕の幅）, pool（滝壺の半径）, dir（幕の横の向き）, surface（滝壺の水面）, top（水が出てくる裂け目の上の端）, ceil（まわりの天井）, name } */
     get fall() { return fallInfo; },
+    /** 名前の付いた点（部屋・口）の写し：{ x, z, r, h, y, name }。置き直した後の地図の座標。world/cave-works.js が部屋の真ん中を知るのに使う */
+    node(id) { const n = NODES[id]; return n ? { ...n, ...(jitPos[id] ? { x: jitPos[id][0], z: jitPos[id][1] } : {}) } : null; },
     /** 天坑から入る空の光（0〜1）：穴の真下は 1、まわり 12 m で 0。洞窟の中の暗さを弱める（main.js） */
     skyLight(x, z) { return 1 - smooth(SKY.low - 1.5, SKY.low + 12, skyDist(x, z)); },
     /** 木・草・小物を置かない所（天坑のまわり。0〜1）。村の配置は変えないため、area とは分ける（world/zones.js が合わせる） */

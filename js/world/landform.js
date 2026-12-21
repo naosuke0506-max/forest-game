@@ -439,6 +439,13 @@ export function createLandform(seed, { playRadius, size, seg = 256 }) {
     const qx = SP.pool[0] - SP.src[0], qz = SP.pool[1] - SP.src[1], ql = Math.hypot(qx, qz), bulge = 2.2;
     falls.push({ id: 'spring', name: SP.name, x: SP.src[0], z: SP.src[1], dx: qx / ql, dz: qz / ql, run: ql - (SP.poolR - 1.2) + 0.3 - bulge, bulge,
       width: 2.2, top: SP.top, bottom: SP.surface, spring: true, small: true });
+    // 冥瀑（2026-12-21。⑩ 地下のつながり）：鏡湖の底の割れ目から、洞窟の天井を伝って地下の滝壺へ（cave-plan.js の FALL）。
+    // 割れ目は FALL.dir に沿って細長いので、幕の横はその向き。前（dx, dz）は滝壺の広間（冥瀑の間）の真ん中へ。ほとんど真下に落ちる（bulge 小）
+    const cf = cave.fall;
+    if (cf && cf.top != null && cf.surface != null) {
+      falls.push({ id: 'deep', name: cf.name, x: cf.x, z: cf.z, dx: cf.dir[1], dz: -cf.dir[0], run: 0, bulge: 0.45,
+        width: cf.w, top: cf.top - 0.1, bottom: cf.surface, toCave: true, spring: true });
+    }
   }
 
   /**
