@@ -66,7 +66,7 @@ void main() {
 
 // 地面の火・火炎の炎（利用者の指示 2026-11-18）：たくさんの炎の舌を 1 つの形にまとめて描く（描画命令 1）。
 //   舌ごとの根もとの位置・幅・高さ・明るさ・種は頂点に持たせ、頂点の計算でカメラの方へ向ける。模様は大廳の炎と同じ
-const FIRE_VS = /* glsl */ `
+export const FIRE_VS = /* glsl */ `
 attribute vec3 aPosition;
 attribute vec4 aCenter;
 attribute vec4 aParam;
@@ -83,7 +83,7 @@ void main() {
   vIntensity = aParam.z;
   gl_Position = matrix_viewProjection * vec4(p, 1.0);
 }`;
-const FIRE_FS = FLAME_FS.replace('uniform float uSeed;', 'varying float vSeed;').replace('uniform float uIntensity;', 'varying float vIntensity;')
+export const FIRE_FS = FLAME_FS.replace('uniform float uSeed;', 'varying float vSeed;').replace('uniform float uIntensity;', 'varying float vIntensity;')
   .replace(/uSeed/g, 'vSeed').replace(/uIntensity/g, 'vIntensity');
 const FIRE_TONGUES = 200;
 

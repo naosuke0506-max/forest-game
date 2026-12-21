@@ -36,8 +36,10 @@ export const LAND = {
   // 北の段：a0〜a1 の向き・rIn 崖の上の縁の半径・rBack 後ろの山の始まり・y 遺跡の台地の高さ・yBase 基地の台地の高さ・base 基地の向き・
   // steep 崖の傾き・back 後ろの山の傾き・ridge 後ろの山の頂の高さ
   north: { a0: 125, a1: 212, rIn: 158, rBack: 201, y: 43, yBase: 48, base: [125, 150], rise: [150, 160], steep: 2.3, back: 2.0, ridge: 82 },
-  // 天祠の山：神殿の台の真ん中・高さ・台の半径・崖の傾き
-  temple: { name: '天祠', x: -20, z: -222, y: 104, r: 15, steep: 2.2 },
+  // 天祠の山：神殿の台の真ん中・高さ・台の半径・崖の傾き・rib 岩の筋の張り出し（m。2026-12-20 マップ⑤）
+  temple: { name: '天祠', x: -20, z: -222, y: 104, r: 15, steep: 2.2, rib: 8.5 },
+  // 後ろの山の斜面の入り江（2026-12-20 マップ⑤）：斜面のふもとを奥へ引っ込める深さ（m）と、引っ込めない所（天祠の山の前。角度）
+  recess: { depth: 7, keep: [170, 200] },
   // 鏡湖：真ん中・横と縦の半径・水面の高さ・深さ
   lake: { name: '鏡湖', x: 122, z: 135, ax: 58, az: 46, surface: -1.0, depth: 9 },
 };
@@ -99,6 +101,8 @@ function spiralHeight(P, x, z, noise) {
 export function createLandform(seed, { playRadius, size, seg = 256 }) {
   const half = size / 2;
   const P = LAND.peak, N = LAND.north, T = LAND.temple, K = LAND.lake;
+  /** 後から削る所（2026-12-20。マップ⑤：天梯と鐵梯の橋の下。world/summit-plan.js の carve。main.js が地面を作る前に setCarve で渡す） */
+  let extraCarve = null;
 
   /**
    * 崖の縁のでこぼこ（m。縁を横へずらす）：山・段の真ん中から見た向きだけで決まる（縁に沿って揺れる）。
@@ -106,6 +110,29 @@ export function createLandform(seed, { playRadius, size, seg = 256 }) {
    */
   const ring = (cx, cz, R, k) => (x, z) => { const a = Math.atan2(x - cx, z - cz); return (fbm(Math.sin(a) * R / 6 + k, Math.cos(a) * R / 6 - k, seed + 611, 3) - 0.5) * 3; };
   const peakNoise = ring(P.x, P.z, 90, 0), tierNoise = ring(0, 0, 160, 37), backNoise = ring(0, 0, 200, 71), templeNoise = ring(T.x, T.z, 40, 113);
+  /**
+   * 天祠の山の岩の筋（2026-12-20。マップ⑤。前はつるりとした円錐で、砂山のように見えた）：神殿の台の縁から下へ行くほど、
+   * 張り出しが強くなる（向きだけで決まる波の正の所だけ。溝も掘ると、後ろの山の斜面との間に上れる緩い谷ができた）。張り出しは外へ向かうほどゆっくり増えるので、崖の傾きは 1.6 より緩くならない（上れない）。
+   * 天瀑の湧き口のある正面（±17〜31°）は弱める（滝の幕が崖に沿うように）
+   */
+  const TF = Math.atan2(RIVER_TOP[0][0] - T.x, RIVER_TOP[0][1] - T.z);
+  function templeRib(x, z, below) {
+    if (below <= 0) return 0;
+    const th = Math.atan2(x - T.x, z - T.z);
+    const dth = Math.abs(mod(th - TF + Math.PI, TAU) - Math.PI);
+    const rib = Math.max(0, 0.55 * Math.sin(7 * th + 1.3) + 0.3 * Math.sin(13 * th + 0.4) + 0.15 * Math.sin(23 * th + 2.2));
+    return T.rib * rib * smooth(0.3, 0.55, dth) * smooth(0, 28, below);
+  }
+  /**
+   * 後ろの山の斜面の入り江（2026-12-20。マップ⑤。前は同じ傾きの斜面がまっすぐ続き、壁のように見えた）：向きだけで決まる深さだけ、
+   * 斜面のふもとを奥（外）へ引っ込める（前へは出さない＝段の上の物にかからない）。間に残った所が張り出した尾根の脚に見える
+   */
+  function recessAt(a) {
+    const R = LAND.recess;
+    if (a > R.keep[0] - 6 && a < R.keep[1] + 6) return R.depth * (1 - smooth(R.keep[0] - 6, R.keep[0], a) * (1 - smooth(R.keep[1], R.keep[1] + 6, a))) * qAt(a);
+    return R.depth * qAt(a);
+  }
+  const qAt = (a) => smooth(0.45, 0.85, 0.5 + 0.3 * Math.sin(a * DEG * 23 + 0.7) + 0.2 * Math.sin(a * DEG * 41 + 2.1));
 
   /** 外の山（歩ける円の外）：尾根と谷 */
   function mountain(x, z) {
@@ -134,12 +161,17 @@ export function createLandform(seed, { playRadius, size, seg = 256 }) {
       const out = Math.hypot(Math.max(0, rin - r + tierNoise(x, z)), outA);
       h = yT - N.steep * out;
       // 後ろの山：段の奥（rBack より外）から上る（上れない傾き）。頂は ridge の高さに揃える
-      const rb = r - N.rBack + backNoise(x, z);
+      const rb = r - N.rBack + backNoise(x, z) - recessAt(a);
       if (rb > 0) h = Math.max(h, Math.min(N.ridge + (fbm(x * 0.02, z * 0.02, seed + 521) - 0.5) * 24, yT + N.back * rb) - N.steep * outA);
     }
     // 天祠の山
     const dT = Math.hypot(x - T.x, z - T.z);
-    if (dT < 90) h = Math.max(h, T.y - T.steep * Math.max(0, dT - T.r + templeNoise(x, z)));
+    if (dT < 90) {
+      const below = dT - T.r + templeNoise(x, z), c0 = T.y - T.steep * Math.max(0, below);
+      // 岩の筋は、山が後ろの斜面・段より 2〜10 m 高い所だけ（斜面とぶつかる所に筋があると、間に上れる緩い谷ができた）
+      const k = h === -Infinity ? 1 : smooth(2, 10, c0 - h);
+      h = Math.max(h, T.y - T.steep * Math.max(0, below - templeRib(x, z, below) * k));
+    }
     return h;
   }
 
@@ -312,8 +344,10 @@ export function createLandform(seed, { playRadius, size, seg = 256 }) {
 
   /** 地面の高さ（村を平らにする前）：形に、川の谷と川床を掘り、洞窟の口の前の切り通しと、垂冰窟の縦穴と裂け目を掘る */
   function heightAt(x, z) {
-    return bunker.carve(x, z, spire.carve(x, z, cave.carve(x, z, riverHeight(x, z))));
+    const h = bunker.carve(x, z, spire.carve(x, z, cave.carve(x, z, riverHeight(x, z))));
+    return extraCarve ? extraCarve(x, z, h) : h;
   }
+
   /** 川の谷と川床、泉の池と小川を掘った高さ */
   function riverHeight(x, z) {
     return brookCarve(x, z, riverValley(x, z));
@@ -433,6 +467,8 @@ export function createLandform(seed, { playRadius, size, seg = 256 }) {
 
   return {
     heightAt, natural, mountain, nearest, waterLevel, wet, rocky, cliff, cave, spire, bunker,
+    /** 後から削る所を渡す（天梯の下。fn(x, z, h) → 削った高さ） */
+    setCarve(fn) { extraCarve = fn; },
     /** 洞窟の口の前の切り通しを掘る前の高さ（岩山の上の高さ） */
     uncarved: (x, z) => riverHeight(x, z),
     river: { points: S, s: sAt, length, sLip, sPool, inGap, fords: [], levelAt, widthAt, depthAt, fall: falls[0], falls },
