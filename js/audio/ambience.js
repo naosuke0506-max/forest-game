@@ -145,7 +145,8 @@ export function createAmbience({ timeOfDay, wind, zones = null, land = null, fal
         // 滝ごとに：近いほど大きい（届く遠さ reach）。いちばん大きい滝の音に、ほかの滝を少し足す
         let top = 0, sum = 0;
         for (const f of falls) {
-          const k = f.loud * Math.max(0, 1 - Math.hypot(L.x - f.x, L.y - f.y, L.z - f.z) / f.reach) ** 1.6;
+          let k = f.loud * Math.max(0, 1 - Math.hypot(L.x - f.x, L.y - f.y, L.z - f.z) / f.reach) ** 1.6;
+          if (f.below != null) k *= 1 - smooth(f.below, f.below + 3, L.y);   // 地下だけの滝（冥瀑）：地上では聞こえない
           top = Math.max(top, k); sum += k;
         }
         const k = Math.min(1, top + 0.3 * (sum - top));

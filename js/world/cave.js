@@ -41,7 +41,7 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
     let d = B.D[k];
     for (const m of C.mouths) {
       const [s, l] = C.frame(m, x, z);
-      if (s < 4 && s > -m.len - 8 && Math.abs(l) < m.hw + 7) d = Math.max(d, -s);
+      if (s < 4 && s > -m.len - m.behind && Math.abs(l) < m.hw + (s < -m.len ? m.behindW : 7)) d = Math.max(d, -s);   // behind・behindW：切り通しの始まりより奥へ何 m まで・そこの横の幅（ふつうは 8 m・7 m。cave-plan.js の MOUTHS）
     }
     D[k] = d;
   }
@@ -60,16 +60,19 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
   const rnd = () => ((rs = (Math.imul(rs, 1664525) + 1013904223) >>> 0) / 4294967296);
   const lights = [];   // { x, y, z, r（届く遠さ）, k（強さ）, tint: [r, g, b] }
   const TINTS = [[0.35, 0.9, 1.0], [0.45, 1.0, 0.75], [0.6, 0.75, 1.0]];
-  const addLight = (x, z, r, k) => {
+  // ⑩（2026-12-21）で川が通るようになった通り道（前は乾いていた）：そこで水に入って置けなくなった明かりも、色と結晶の形の乱数は前と同じだけ使う
+  //   （使わないと、後の明かりの色と結晶の形が全部ずれる＝前からある洞窟の見た目が変わる）。印 ghost の明かりは光らず、結晶も描かない
+  const WET10 = new Set(['dead3']);
+  const addLight = (x, z, r, k, keep = false) => {
     const q = C.at(x, z);
     if (!q || q.d > -0.3 || q.open > 0.5) return;
     // 地底湖・地下の川の中と、水ぎわ 1.2 m には置かない（2026-12-21 に池を湖に広げた）
-    for (const [ox, oz] of [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) if (C.pondAt(x + ox, z + oz)) return;
+    for (const [ox, oz] of [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) if (C.pondAt(x + ox, z + oz)) { if (keep) lights.push({ ghost: true, x, y: 0, z, r: 0, k: 0, tint: TINTS[Math.floor(rnd() * TINTS.length)] }); return; }
     if (C.crypt && Math.hypot(x - C.crypt.x, z - C.crypt.z) < 1.6) return;   // 教会の縦穴の梯子の足もとにも
     lights.push({ x, y: q.floor + 0.5, z, r, k, tint: TINTS[Math.floor(rnd() * TINTS.length)] });
   };
   for (const sm of C.samples) {
-    if (!sm.room || sm.gaku) continue;   // 嶽窟は下で別の乱数で置く（地下の洞窟の結晶の場所・形を前のままにする）
+    if (!sm.room || sm.gaku || sm.link) continue;   // 嶽窟・⑩ の通り道は下で別の乱数で置く（地下の洞窟の結晶の場所・形を前のままにする）
     // 広間：壁ぎわに、広さに合わせた数（大空洞は 8 つ）
     const n = Math.max(2, Math.round(sm.room.r / 2.7));
     for (let k = 0; k < n; k++) {
@@ -81,7 +84,7 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
   }
   for (const pl of C.pillars) { const a = rnd() * 6.28; addLight(pl.x + Math.cos(a) * (pl.r + 1.1), pl.z + Math.sin(a) * (pl.r + 1.1), 10, 0.9); }
   for (const ps of C.passages) {
-    if (ps.gaku) continue;
+    if (ps.gaku || ps.link) continue;
     // 通り道：約 34 m ごとに 1 つ、壁ぎわ（口の近く 14 m は外の光があるので置かない）
     let acc = 14 + rnd() * 20;
     for (let i = 1; i < ps.samples.length - 1; i++) {
@@ -90,7 +93,7 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
       if (acc > 0 || b.dist < 14 || b.room) continue;
       acc = 28 + rnd() * 14;
       const sd = rnd() < 0.5 ? -1 : 1, off = Math.max(0.2, b.hw - 0.55);
-      addLight(b.x - ((b.z - a.z) / L) * sd * off, b.z + ((b.x - a.x) / L) * sd * off, 7.5, 0.6 + rnd() * 0.3);
+      addLight(b.x - ((b.z - a.z) / L) * sd * off, b.z + ((b.x - a.x) / L) * sd * off, 7.5, 0.6 + rnd() * 0.3, WET10.has(ps.id));
     }
   }
   // 嶽窟（中嶽の東の崖の抜け穴。2026-12-21）：鍾乳石の間と奥の間に 2 つずつ。別の乱数
@@ -108,8 +111,36 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
       }
     }
   }
+  // ⑩ 地下のつながり（2026-12-21）：兵窟・冥祠・冥瀑の間と、そこへの通り道。別の乱数（前からある洞窟の結晶を動かさない）
+  let rl = (seed * 5003 + 7919) >>> 0;
+  const rndL = () => ((rl = (Math.imul(rl, 1664525) + 1013904223) >>> 0) / 4294967296);
+  for (const sm of C.samples) {
+    if (!sm.room || !sm.link) continue;
+    const n = Math.max(2, Math.round(sm.room.r / 2.7));
+    for (let k = 0; k < n; k++) {
+      const a = ((k + rndL() * 0.7) / n) * Math.PI * 2;
+      let r = sm.room.r * 0.3;
+      while (r < sm.room.r + 3 && sample(D, sm.x + Math.cos(a) * (r + 0.8), sm.z + Math.sin(a) * (r + 0.8)) < -0.5) r += 0.5;
+      const q = C.at(sm.x + Math.cos(a) * r, sm.z + Math.sin(a) * r);
+      if (!q || q.d > -0.3 || C.pondAt(sm.x + Math.cos(a) * r, sm.z + Math.sin(a) * r)) continue;
+      lights.push({ x: sm.x + Math.cos(a) * r, y: q.floor + 0.5, z: sm.z + Math.sin(a) * r, r: 8 + sm.room.r * 0.25, k: 0.55 + rndL() * 0.3, tint: TINTS[Math.floor(rndL() * TINTS.length)] });
+    }
+  }
+  for (const ps of C.passages) {
+    if (!ps.link) continue;
+    let acc = 10 + rndL() * 14;
+    for (let i = 1; i < ps.samples.length - 1; i++) {
+      const a = ps.samples[i - 1], b = ps.samples[i], L = Math.hypot(b.x - a.x, b.z - a.z);
+      acc -= L;
+      if (acc > 0 || b.dist < 14 || b.room) continue;
+      acc = 24 + rndL() * 12;
+      const sd = rndL() < 0.5 ? -1 : 1, off = Math.max(0.2, b.hw - 0.55), x = b.x - ((b.z - a.z) / L) * sd * off, z = b.z + ((b.x - a.x) / L) * sd * off;
+      const q = C.at(x, z);
+      if (q && q.d < -0.3 && !C.pondAt(x, z)) lights.push({ x, y: q.floor + 0.5, z, r: 7.5, k: 0.5 + rndL() * 0.3, tint: TINTS[Math.floor(rndL() * TINTS.length)] });
+    }
+  }
   const LB = 12, lightBins = new Map();
-  for (const l of lights) for (let gx = Math.floor((l.x - l.r) / LB); gx <= Math.floor((l.x + l.r) / LB); gx++) for (let gz = Math.floor((l.z - l.r) / LB); gz <= Math.floor((l.z + l.r) / LB); gz++) {
+  for (const l of lights) if (!l.ghost) for (let gx = Math.floor((l.x - l.r) / LB); gx <= Math.floor((l.x + l.r) / LB); gx++) for (let gz = Math.floor((l.z - l.r) / LB); gz <= Math.floor((l.z + l.r) / LB); gz++) {
     const k = gx * 4096 + gz;
     if (!lightBins.has(k)) lightBins.set(k, []);
     lightBins.get(k).push(l);
@@ -273,7 +304,7 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
     for (let i = 0; i < SIDES; i++) t.indices.push(base[i], tip, base[(i + 1) % SIDES]);
   };
   for (const sm of C.samples) {
-    if (!sm.room || sm.gaku) continue;
+    if (!sm.room || sm.gaku || sm.link) continue;
     const n = Math.round((Math.PI * sm.room.r * sm.room.r) / 26);
     for (let k = 0; k < n; k++) {
       const a = rnd() * 6.28, r = Math.sqrt(rnd()) * sm.room.r * 0.95, x = sm.x + Math.cos(a) * r, z = sm.z + Math.sin(a) * r;
@@ -317,9 +348,29 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
       }
     }
   }
+  // ⑩ の広間（兵窟・冥祠・冥瀑の間）の鍾乳石：別の乱数（rndL）。頭の上を 3.4 m 空ける（建造物・吊った電球に当たらない）。冥瀑の割れ目のまわりには下げない
+  {
+    const FL = C.fall;
+    for (const sm of C.samples) {
+      if (!sm.room || !sm.link) continue;
+      const n = Math.round((Math.PI * sm.room.r * sm.room.r) / 30);
+      for (let k = 0; k < n; k++) {
+        const a = rndL() * 6.28, r = Math.sqrt(rndL()) * sm.room.r * 0.95, x = sm.x + Math.cos(a) * r, z = sm.z + Math.sin(a) * r;
+        const ln0 = 0.4 + rndL() * rndL() * 3.2;
+        const q = C.at(x, z);
+        if (!q || q.d > -1.2 || q.open > 0.5) continue;
+        if (FL && Math.hypot(x - FL.x, z - FL.z) < FL.pool + 1.5) continue;
+        const room = q.ceil - q.floor, len = Math.min(room - 3.4, ln0 * Math.min(1, room / 7));
+        if (len < 0.35) continue;
+        cone(tileAt(x, z), x, q.ceil, z, len, 0.14 + len * 0.11, shadeOf(q.dist) * 0.9, rndL);
+      }
+    }
+  }
   // ---- 結晶の形：明かりごとに、とがった柱を 3〜6 本（光って見える。影は付けない） ----
   for (const l of lights) {
-    const t = tileAt(l.x, l.z), g = t.gem, n = 3 + Math.floor(rnd() * 4);
+    const n = 3 + Math.floor(rnd() * 4);
+    if (l.ghost) { for (let k = 0; k < n * 6; k++) rnd(); continue; }   // 水に入った明かり：乱数だけ前と同じ数を使う
+    const t = tileAt(l.x, l.z), g = t.gem;
     for (let k = 0; k < n; k++) {
       const a = rnd() * 6.28, d = rnd() * 0.55, bx = l.x + Math.cos(a) * d, bz = l.z + Math.sin(a) * d, by = l.y - 0.55;
       const h = 0.35 + rnd() * 0.75, w = 0.07 + h * 0.1, tilt = 0.35, tx = (rnd() - 0.5) * tilt, tz = (rnd() - 0.5) * tilt;
@@ -560,7 +611,7 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
 
   // ---- 天坑（2026-11-22）：縦穴の岩の壁・穴のまわりの細かい地面・池の水面・空から差し込む光の筋 ----
   const skyParts = [];   // 近くにいるときだけ描く物（水面と光の筋）
-  let riverEnt = null, riverTris = 0;   // 地下の川の水面（洞窟の中か口の近くにいるときだけ描く）
+  let riverEnt = null, riverTris = 0, poolEnt = null;   // 地下の川の水面（洞窟の中か口の近くにいるときだけ描く）
   let skyTris = 0, beamMat = null, beamEnt = null, glintMat = null;
   {
     const groundH = terrain ? terrain.analyticAt : land.heightAt;
@@ -665,6 +716,35 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
         skyTris += wi.length / 3;
       }
     }
+    // 冥瀑の滝壺の水面（2026-12-21。⑩）：0.5 m の升目で、水のある升とそのまわり 1 升だけ（冥湖と同じ作り。乾いた隅は 0.6 m 下げて岸の床の下に隠す）。
+    // 川の帯と一緒に、洞窟の中か口の近くにいる時だけ描く
+    const FL = C.fall;
+    if (waterMat && FL && FL.surface != null) {
+      const S0 = FL.surface, GW = 0.5, RR = FL.pool + 2.5;
+      const n = Math.ceil((RR * 2) / GW) + 1, x0 = FL.x - RR, z0 = FL.z - RR;
+      const wet = new Uint8Array(n * n);
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const w = C.pondAt(x0 + i * GW, z0 + j * GW);
+        if (w && Math.abs(w.surface - S0) < 0.01) wet[j * n + i] = 1;
+      }
+      const wp = [], wn = [], wu = [], wi = [], vid = new Int32Array(n * n).fill(-1);
+      const vert = (i, j) => {
+        const k = j * n + i;
+        if (vid[k] < 0) { const x = x0 + i * GW, z = z0 + j * GW; vid[k] = wp.length / 3; wp.push(x, wet[k] ? S0 + 0.01 : S0 - 0.6, z); wn.push(0, 1, 0); wu.push(x / 3, z / 3); }
+        return vid[k];
+      };
+      for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
+        if (!(wet[j * n + i] || wet[j * n + i + 1] || wet[(j + 1) * n + i] || wet[(j + 1) * n + i + 1])) continue;
+        wi.push(vert(i, j), vert(i, j + 1), vert(i + 1, j), vert(i + 1, j), vert(i, j + 1), vert(i + 1, j + 1));
+      }
+      if (wi.length) {
+        poolEnt = new pc.Entity('cave-fall-pool');
+        poolEnt.addComponent('render', { meshInstances: [new pc.MeshInstance(createMesh(device, { positions: wp, normals: wn, uvs: wu, indices: wi }), waterMat)], castShadows: false, receiveShadows: false });
+        poolEnt.enabled = false;
+        app.root.addChild(poolEnt);
+        riverTris += wi.length / 3;
+      }
+    }
     // 地下の川「冥川」の水面：川の線に沿った帯（幅は川幅 + 両側 0.45 m。はみ出た所は岸の床の下）。uv の縦は流れに沿う（さざ波が下へ流れる）
     if (riverMat && C.river.length > 1) {
       const R = C.river, rp = [], rn = [], ru = [], rc = [], ri = [];
@@ -676,8 +756,8 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
         let tx = b.x - a.x, tz = b.z - a.z; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
         if (i) s += Math.hypot(p.x - R[i - 1].x, p.z - R[i - 1].z);
         const hw = p.rw + 0.45, y = p.y + 0.02;   // 湖の水面と重なる所で、ちらつかないよう少し上
-        // 湖に入る最後の 3 点は、だんだん透かして湖の水面へなじませる
-        const fade = Math.min(1, (R.length - 1 - i) / 3);
+        // 湖に入る最後の 3 点は、だんだん透かして湖の水面へなじませる。滝壺から出る所（⑩）も、滝壺の水面からだんだん出す
+        const fade = Math.min(1, (R.length - 1 - i) / 3) * (poolEnt ? smooth(FL.pool * 0.55, FL.pool + 0.8, Math.hypot(p.x - FL.x, p.z - FL.z)) : 1);
         for (const [f, al] of ACROSS) {
           const e = Math.abs(f) === 1 ? f * hw : Math.sign(f) * Math.max(p.rw * 0.6, 0.3);
           rp.push(p.x - tz * e, y, p.z + tx * e); rn.push(0, 1, 0); ru.push(e / 3, s / 3); rc.push(1, 1, 1, al * fade);
@@ -688,7 +768,7 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
       riverEnt.addComponent('render', { meshInstances: [new pc.MeshInstance(createMesh(device, { positions: rp, normals: rn, uvs: ru, colors: rc, indices: ri }), riverMat)], castShadows: false, receiveShadows: false });
       riverEnt.enabled = false;
       app.root.addChild(riverEnt);
-      riverTris = ri.length / 3;
+      riverTris += ri.length / 3;
     }
 
     // 空から差し込む光の筋：天井の穴から池へ下りる、ぼんやりした光の幕（足し合わせて光る。昼は明るく、夜はほとんど見えない）。
@@ -779,6 +859,7 @@ export function createCave(app, land, { obstacles, floors, rockTex = null, seed 
       if (KR && Math.hypot(cam.x - KR.x, cam.z - KR.z) < 30) near = true;   // 教会の中：隠し扉の縦穴から下の間が見える
       for (const e of skyParts) if (e.enabled !== nearSky) e.enabled = nearSky;
       if (riverEnt && riverEnt.enabled !== near) riverEnt.enabled = near;
+      if (poolEnt && poolEnt.enabled !== near) poolEnt.enabled = near;
       let n = 0;
       for (const c of chunks) {
         const on = near && Math.hypot(cam.x - c.x, cam.z - c.z) < SHOW;

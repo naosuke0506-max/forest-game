@@ -216,13 +216,13 @@ async function boot() {
     peakRock = createPeakRock(app, { peak: plan.peak, terrain, floors, sight, rockTex: tex.rock, seed: CONFIG.seed });
     // 地下壕（2026-12-20。world/bunker.js）：入口の切り通しの細かい地面と、点いたままの灯り（光の板・カメラに近い 4 つだけ本物の光）。
     //   コンクリートの形は村の入れ物（createVillage が作る）
-    bunker = createBunker(app, land, { terrain, lamps: [...(village.bunker?.lamps || []), ...(village.base?.lamps || [])] });   // 廢營の灯りも一緒に描く
+    bunker = createBunker(app, land, { terrain, lamps: [...(village.bunker?.lamps || []), ...(village.base?.lamps || []), ...(village.caveWorks?.lamps || [])] });   // 廢營の灯りも一緒に描く
     // 造獸所（2026-12-21。world/lab.js。地下壕の下の 3 階）：窓のガラス・培養槽の液・巨槽の水と濁り・水門・巨槽の影。壁と家具は村の入れ物
     lab = village.bunker?.lab ? createLab(app, land, { water, made: village.bunker.lab }) : null;
     // 廢營（2026-12-20。world/base.js）：金網と鉄条網（透ける板）と、見張り塔の探照灯の光の筋（夜だけ）。柱・塔・兵舎は村の入れ物
     baseFx = createBaseFx(app, village.base);
     // 天祠の青白い火（祭壇・火の鉢・石燈）と、夜の鬼火（深い森・古蹟・天祠の台。render/spirit-fire.js。2026-12-20）
-    spiritFire = createSpiritFire(app, { lamps: [...(village.summit?.lamps || []), ...(village.peak?.lamps || [])], terrain, zones, plan, seed: CONFIG.seed });   // 中嶽の門の石燈と角樓の火の鉢（2026-12-21）も
+    spiritFire = createSpiritFire(app, { lamps: [...(village.summit?.lamps || []), ...(village.peak?.lamps || []), ...(village.caveWorks?.fires || [])], terrain, zones, plan, seed: CONFIG.seed });   // 中嶽の門の石燈と角樓の火の鉢（2026-12-21）も
     // 地面を覆う草（自分の周りだけ。短い草・穂・白い花・大草原の背の高い草）
     groundCover = grassTex ? createGroundCover(app, CONFIG, CONFIG.seed, terrain, obstacles, grassTex, zones) : null;
   }

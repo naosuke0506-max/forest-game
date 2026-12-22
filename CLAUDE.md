@@ -117,6 +117,10 @@
       透ける物・動く物（ガラス・液・画面・巨槽の濁りと光の筋・水門・警告灯・巨槽の影）と水門の台 `gate`（扉のボタン。石板と同じ custom の扉。子へは知らせ `labGate`）は `createLab`（`main.js` が呼ぶ）。
       巨槽の獸の模型は利用者が作る（繪の指示文は `docs/creature-models.md`。届くまでは CPU で曲げる影）。部屋の名前の知らせは `land.bunker.nameAt`。
       **造獸所を変えたら**、作業用の場所の `m12/labwalk.mjs`（計算だけ 34 項目）・`m12/labfurn.mjs`（家具を入れた後 17 項目）と `m7/bkwalk.mjs`・`bkfurn.mjs` を回し、`m9/live.js` で撮る（撮る所は `m12/views*.mjs` が書き出す）
+    - **⑩ 地下のつながり**（2026-12-21 に作った）：新しい間と口（兵窟と營穴・冥祠・冥瀑と湖穴）と冥瀑の滝 `FALL` は `cave-plan.js` の ⑩ の所（通り道は一番最後に足す＝前の通り道の形が変わらない。新しい通り道は `link: true`）、
+      中の建造物は `js/world/cave-works.js`（村の入れ物。`castle.js` が呼ぶ。灯りは地下壕の灯りの並び `cave: true`、火は `spirit-fire.js` の `deep: true`＝昼も夜の明るさ）。冥瀑の滝は `landform.js` が滝の並びに足す（`dim` で暗く・音は地上で鳴らさない `below`）。
+      **前からある洞窟の結晶・鍾乳石は、`cave.js` の乱数 `rnd` の使う数を変えない**（新しい通り道は `rndL`。水に入って置けない結晶も `ghost` で同じ数だけ使う）。殻の「口の前は外」は口ごとの `behind`・`behindW`（營穴だけ 2.5 m・4 m。8 m・7 m だと兵窟の壁に穴。口のそばに間を置いたら、作業用の場所の `m14/mouthscan.mjs` で「口の面」の点が口の面の上だけか数える）。
+      **洞窟の形・口・中の物を変えたら**、作業用の場所の `m13/linktest.mjs`・`m14/worksroute.mjs`（建造物が道順をふさがない）・`m14/cavemesh.mjs` → `vertcmp5.mjs`（main の殻の頂点と比べる。`--import ./stub2.mjs`）と m6／m10／m11／m12／m7 の試験を回す
   - **三階：天渠と望樓**（2026-12-19。利用者の指示「3 階の層である建造物を、橋などで、地上の森以外の高いものを作りましょう」。形・名前は Claude の案）：森の上 25 m を渡る古い石の水道橋「天渠」・螺旋の段で上る塔「望樓」3 つ・川の上の崩れた所の吊り橋「懸橋」。配置は `js/world/heights-plan.js`（今の種 20261031 の時だけ）、形・床・当たり判定・視線は `js/world/heights.js`（`castle.js` が呼ぶ。村と同じ入れ物＝描画命令は増えない）。木・小物・草・電柱が避ける所は `plan.heights` の `clear`・`inTower`・`footAt`。人は止めるが矢・奇跡は通す円は `obstacles.add` の `air`、矢・奇跡が当たるかは `obstacles.blocksShot`。bot は塔を上らない（❓）。落ちた時の傷（2026-12-19。4 m まで無し・20 m で体力全部・深い水は無し）は `combat.js` の `fallHurt`（数は `data.js` の `FALL.hurt`。確かめは作業用の場所の `fall/falltest.mjs`）。直したら、作業用の場所の `l3/walktest.mjs`（計算だけ。上る・渡る・落ちない・くぐる・矢・視線）と `l3shot.js`（本物のページで撮る）を回す
 - **クリーチャーとボス**（2026-12-04）：利用者の案と Claude の案は `docs/DESIGN.md` の「クリーチャーとボス（案）」。
   模型は、利用者が ChatGPT で作った絵をそのまま Tripo に上げて作る（Tripo の指示文は要らない。利用者の指示）

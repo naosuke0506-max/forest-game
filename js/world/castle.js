@@ -23,6 +23,7 @@ import { buildBunker } from './bunker.js';
 import { buildBase } from './base.js';
 import { buildSummit } from './summit.js';
 import { buildPeakWorks } from './peak-works.js';
+import { buildCaveWorks } from './cave-works.js';
 import { placeVillageLife } from './village-life.js';
 import { buildPlaza } from './plaza.js';
 import { createVillageItems } from './village-items.js';
@@ -199,6 +200,9 @@ export function createVillage(app, config, terrain, obstacles, zones, floors, si
   // 中嶽の山道の城（2026-12-21。マップ⑦。world/peak-works.js。配置は world/peak-plan.js）：門・胸壁・角樓・石垣・石燈。同じ入れ物に貯める
   const peak = plan?.peak ? buildPeakWorks(B, { peak: plan.peak, terrain, obstacles, floors, sight, seed: config.seed }) : null;
   if (peak) footprints.push(...peak.footprints);
+  // 洞窟の中の建造物（2026-12-21。⑩ 地下のつながり。world/cave-works.js）：冥祠・兵窟と營穴への坑道と口の門・冥瀑の間の調べの跡・嶽窟の石燈。同じ入れ物に貯める
+  const caveWorks = land?.cave?.baked ? buildCaveWorks(B, { land, terrain, obstacles, floors, sight, seed: config.seed }) : null;
+  if (caveWorks) footprints.push(...caveWorks.footprints);
   const life = plan ? placeVillageLife({ plan, terrain, land, obstacles, sight, items, solid, seed: config.seed, used: usedList, avoid: plan.specials || [] }) : null;
 
   // ---- 形にして描く（質感ごとに 1 つ） ----
@@ -252,5 +256,5 @@ export function createVillage(app, config, terrain, obstacles, zones, floors, si
       m.update();
     });
   }
-  return { houses, triangles: tris, footprints, hides, covers, insideHouse, furniture, doors, materials, roadside, landmarks, heights, ruins, bunker, base, summit, peak, items, life, interior };   // roadside：街灯を夜に点ける（update）   // materials：村の質感（棺桶 render/coffin.js が木の質感を使う）
+  return { houses, triangles: tris, footprints, hides, covers, insideHouse, furniture, doors, materials, roadside, landmarks, heights, ruins, bunker, base, summit, peak, caveWorks, items, life, interior };   // roadside：街灯を夜に点ける（update）   // materials：村の質感（棺桶 render/coffin.js が木の質感を使う）
 }

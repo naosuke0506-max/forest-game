@@ -67,6 +67,10 @@ const NODES = {
   D7: { x: -58, z: 128, r: 5, h: 4.6, y: -11 },
   // 教会の下の小さな間（2026-11-22。洞窟の仕上げ ③）：ここから縦穴の梯子で、教会の祭壇の後ろの隠し扉へ上がる（CRYPT）
   CH: { x: -70.13, z: 46.3, r: 2.4, h: 3.4, y: -7.4 },
+  // 分かれ目（2026-12-21。⑩ 地下のつながり）：滝のそばの口への通り道の、前は名前の無かった途中の点。jit：前と同じく乱数で少しずらす
+  // （乱数を前と同じ順に使う＝前からある通り道の形が変わらない）。ここから廢營の口（兵窟）と、古蹟の下（冥祠）へ分かれる
+  FJ1: { x: 35, z: -130, jit: true },
+  FJ2: { x: 15, z: -159, jit: true },
 };
 // 通り道：pts は通る所（広間・口の名前か [x, z]）、w は幅、h は天井の高さ、hill：上に風穴の岩山を盛る
 //   w・h は数（どこも同じ）か、並び（始めから終わりへ、道のりを等分した所の値。間はなめらかにつなぐ）。h を書かなければ幅から決める（widthToH）
@@ -81,7 +85,7 @@ const PASSAGES = [
   { id: 'descent', pts: ['U1', [-98, -66], [-84, -62], [-72, -46], [-66, -26], [-58, -6], 'H'], w: [5.0, 3.8, 2.8, 2.1, 2.6, 4.2, 6.5], hillTo: 2 },
   // 北：大空洞 → 川の下 → 北の間 → 滝のそばの口
   { id: 'north', pts: ['H', 'N1', [-14, -34], 'N2', [14, -62], 'NC'], w: [5.0, 3.0, 2.2, 3.4, 2.4, 4.0] },
-  { id: 'falls', pts: ['NC', [31, -104], [35, -130], [29, -150], [15, -159], 'F'], w: [3.6, 2.4, 2.0, 3.2, 5.0, 7.5], h: [3.8, 3.0, 2.8, 3.6, 4.8, 6.0] },
+  { id: 'falls', pts: ['NC', [31, -104], 'FJ1', [29, -150], 'FJ2', 'F'], w: [3.6, 2.4, 2.0, 3.2, 5.0, 7.5], h: [3.8, 3.0, 2.8, 3.6, 4.8, 6.0] },
   // 東：北の間 → 野邑の下 → 東の間 → 東の口
   { id: 'east', pts: ['NC', [58, -60], [82, -34], [96, -6], 'EC'], w: [3.8, 2.3, 3.2, 2.2, 4.2] },
   { id: 'east-out', pts: ['EC', [110, 42], 'E'], w: [4.2, 3.0, 5.0, 7.8], h: [4.2, 3.4, 4.8, 6.2] },
@@ -150,6 +154,11 @@ export const lakeWarp = (a) => 1 + 0.1 * Math.sin(2 * a + 0.7) + 0.07 * Math.sin
  *   passage：流れる通り道、depth：真ん中の深さ（歩いて渡れる浅さ）、w：川幅の半分の目安（通り道の幅の割合・最小・最大）
  */
 export const RIVER = { passage: 'mid', depth: 0.42, w: [0.42, 0.45, 1.2], name: '冥川' };
+/**
+ * 川の流れる通り道の並び（上流から。2026-12-21 の ⑩：冥瀑の滝壺 → 東の行き止まりの間 → 東の間 → 冥川）。
+ * [通り道, 向き]：rev は通り道の点の並びの逆向きに流れる。水面は下るだけ
+ */
+RIVER.chain = [['lakefall', 'rev'], ['dead3', 'rev'], ['mid', 'rev']];
 
 /**
  * 洞窟の置き場所（2026-12-19。地形を作り直した＝真ん中に中嶽・北に段・南東に鏡湖。利用者の了承で、洞窟の口・教会は置き直す）。
@@ -199,6 +208,39 @@ Object.assign(MOUTHS, {
   K2: { from: [55.02, -0.56], drop: 0, cliff: true, name: '嶽窟' },
 });
 
+/**
+ * 地下のつながり（2026-12-21。ダークファンタジーの仕上げ ⑩。利用者の指示「湖と洞窟が繋がって」「軍事基地と繋がって」「遺跡と繋がって」
+ * 「湖と繋がっていて洞窟内に滝」「洞窟内に建造物（遺跡や軍事基地、研究所なども）」。場所・形・名前は Claude の案 ❓）。置き直した後の地図で書く。
+ *   ・兵窟（へいくつ）：滝のそばの口への通り道の分かれ目 FJ1 から東へ。軍が掘り抜いた坑道と、置き去りの野営の間。口は「營穴」（廢營の台地の西の斜面のふもと。
+ *     北の段との間のくぼみ。道から 20 m 北。坑道は台地の下で折り返して下る＝口の床は外の地面と同じ高さ・崖の口）
+ *   ・冥祠（めいし）：分かれ目 FJ2 から南へ、北の段（古蹟）の真下の古い地下の祠（石の柱・祭壇）。行き止まり（古蹟の古祠の 43 m 下）
+ *   ・冥瀑（めいばく）：東の行き止まりの間 D3 から北東へ、鏡湖の岸の下の間。湖の水が天井の裂け目から落ちる地下の滝と滝壺。
+ *     滝壺の水は通り道を流れて東の間 → 冥川 → 冥湖へ（RIVER.chain）。口は「湖穴」（鏡湖の南西の岸の岩場。西を向く）
+ * 通り道は一番最後に足す（途中の点をずらす乱数を、前からある通り道の後で使う＝前からある通り道の形が変わらない）
+ */
+Object.assign(NODES, {
+  MC: { x: 60, z: -110, r: 7, h: 4.6, y: -9, name: '兵窟' },
+  BM: { x: 57.6, z: -130.1 },                                // 口（營穴）
+  RT: { x: 4, z: -159, r: 11, h: 8.5, y: -3, name: '冥祠' },
+  WF: { x: 77, z: 102, r: 9, h: 7.5, y: -12.5, name: '冥瀑' },
+  LM: { x: 58, z: 152 },                                     // 口（湖穴）
+});
+PASSAGES.push(
+  { id: 'gun', pts: ['FJ1', [33, -104], 'MC', [76, -118], [69, -132], 'BM'], w: [3.0, 2.6, 4.0, 3.0, 3.2, 4.0], h: [3.6, 3.4, 4.4, 3.8, 3.6, 3.6], works: 'gun', link: true },
+  { id: 'temple', pts: ['FJ2', [9, -142], [6, -150], 'RT'], w: [2.8, 2.4, 3.0, 4.2], h: [3.4, 3.2, 4.2, 5.4], works: 'temple', link: true },
+  { id: 'lakefall', pts: ['D3', [56, 71], [65, 86], 'WF'], w: [2.8, 2.4, 2.8, 4.0], h: [3.4, 3.2, 3.6, 4.6], link: true },
+  { id: 'lakeout', pts: ['WF', [67, 117], [62, 135], 'LM'], w: [4.0, 2.8, 3.2, 5.0], h: [4.4, 3.4, 4.0, 5.6], link: true },
+);
+Object.assign(MOUTHS, {
+  BM: { from: [53, -124], drop: 0, cliff: true, band: 30, behind: 2.5, behindW: 4, name: '營穴' },   // behind：下の「殻の口の前は外」を切り通しの始まりから 2.5 m まで（8 m だと、後ろの兵窟の南の壁まで外になって穴が開いた）。behindW：そこの横の幅（7 m だと、兵窟の南の端の壁が 1 枚抜けた）
+  LM: { from: [41, 156], drop: CAVE.drop, mound: { h: 7.5, r: 20 }, band: 30, name: '湖穴' },
+});
+/**
+ * 冥瀑の滝（2026-12-21）：鏡湖の底の裂け目から、天井の穴を通って落ちる水と、下の滝壺。
+ *   x・z：滝の真ん中、w：幕の幅、pool：滝壺の半径、depth：滝壺の一番深い所（m）、lift：天井の裂け目の深さ（m）、dir：幕の横の向き（間の壁に沿う）
+ */
+export const FALL = { x: 83.2, z: 104.6, w: 3.2, pool: 4.4, depth: 1.7, lift: 2.4, dir: [0.39, -0.92], name: '冥瀑' };
+
 /** なめらかな線（Catmull-Rom）で、step m ごとに区切る */
 function spline(pts, step) {
   const out = [];
@@ -226,7 +268,7 @@ export function createCavePlan(seed) {
   // ---- 1. 口の向き（外 → 口）と、口の枠（s：口から奥へ、l：横） ----
   const mouths = Object.entries(MOUTHS).map(([id, m]) => {
     const n = NODES[id], dx = n.x - m.from[0], dz = n.z - m.from[1], L = Math.hypot(dx, dz);
-    return { id, name: m.name, x: n.x, z: n.z, from: m.from, len: L, in: [dx / L, dz / L], drop: m.drop, mound: m.mound || null, cliff: !!m.cliff, hw: 1.7, h: 3.6, y: 0, yFrom: 0 };
+    return { id, name: m.name, x: n.x, z: n.z, from: m.from, len: L, in: [dx / L, dz / L], drop: m.drop, mound: m.mound || null, cliff: !!m.cliff, band: m.band || 0, behind: m.behind ?? 8, behindW: m.behindW ?? 7, hw: 1.7, h: 3.6, y: 0, yFrom: 0 };
   });
   const mouthOf = Object.fromEntries(mouths.map((m) => [m.id, m]));
   /** 口の枠での座標：s（口の面から奥へ +）、l（横。右が +） */
@@ -235,20 +277,26 @@ export function createCavePlan(seed) {
   // ---- 2. 通り道を区切る。広間・口・分かれ目の点は、通り道どうしで同じ点を使う ----
   const samples = [];           // { x, z, hw, h, y, lim, fixed, adj: [[相手, 長さ]], node, pid, open, dist }
   const nodeSample = {};
+  // 分かれ目の点（jit）の、乱数でずらした場所（前は名前の無い途中の点だった所。同じ乱数で同じだけずらす）
+  const jitPos = {};
   const getNode = (id, hw, h) => {
     if (!nodeSample[id]) {
-      const n = NODES[id];
+      const n = jitPos[id] ? { x: jitPos[id][0], z: jitPos[id][1], y: NODES[id].y } : NODES[id];
       nodeSample[id] = { x: n.x, z: n.z, hw, h, y: n.y ?? 0, fixed: !!mouthOf[id], adj: [], node: id, open: 0 };
       samples.push(nodeSample[id]);
-    } else { nodeSample[id].hw = Math.max(nodeSample[id].hw, hw); nodeSample[id].h = Math.max(nodeSample[id].h, h); }
-    return nodeSample[id];
+    } else if (!nodeSample[id].jit) { nodeSample[id].hw = Math.max(nodeSample[id].hw, hw); nodeSample[id].h = Math.max(nodeSample[id].h, h); }
+    return nodeSample[id];   // 分かれ目の点は、幅・天井を前のまま（前からある通り道の形を変えない）
   };
   const link = (a, b) => { const L = Math.hypot(a.x - b.x, a.z - b.z); a.adj.push([b, L]); b.adj.push([a, L]); };
   const passages = PASSAGES.map((p) => {
     // 通る点：口から入る通り道は、口の向きにまっすぐ 3.5 m 入ってから曲がる（口の面に対して斜めにならないように）
     const ctrl = [];
     p.pts.forEach((q, i) => {
-      if (typeof q === 'string') {
+      if (typeof q === 'string' && NODES[q].jit) {
+        // 分かれ目：初めて出てきた時に、名前の無い途中の点と同じく乱数でずらす（2 回目からは同じ場所）
+        if (!jitPos[q]) jitPos[q] = [NODES[q].x + (rnd.next() - 0.5) * 3, NODES[q].z + (rnd.next() - 0.5) * 3];
+        ctrl.push(jitPos[q]);
+      } else if (typeof q === 'string') {
         const n = NODES[q], m = mouthOf[q];
         if (m && i > 0) ctrl.push([n.x - m.in[0] * -3.5, n.z - m.in[1] * -3.5]);
         ctrl.push([n.x, n.z]);
@@ -280,10 +328,12 @@ export function createCavePlan(seed) {
     // 途中で通る広間（名前の点）は、その点に一番近い区切りを広間の点に置き換える
     p.pts.slice(1, -1).forEach((q) => {
       if (typeof q !== 'string') return;
-      const n = NODES[q];
+      const n = jitPos[q] ? { x: jitPos[q][0], z: jitPos[q][1] } : NODES[q];
       let b = 1, bd = Infinity;
       for (let i = 1; i < list.length - 1; i++) { const d = Math.hypot(list[i].x - n.x, list[i].z - n.z); if (d < bd) { bd = d; b = i; } }
       const old = list[b];
+      // 分かれ目：その区切りをそのまま分かれ目の点にする（場所・幅・天井・並びの順は前のまま）
+      if (NODES[q].jit && !nodeSample[q]) { old.node = q; old.jit = true; nodeSample[q] = old; return; }
       samples.splice(samples.indexOf(old), 1);
       { const tq = b / (list.length - 1); list[b] = getNode(q, wAt(tq) / 2, hAt(tq)); }
     });
@@ -294,6 +344,8 @@ export function createCavePlan(seed) {
   for (const [id, n] of Object.entries(NODES)) if (nodeSample[id] && n.r) { nodeSample[id].room = { r: n.r, h: n.h, spikes: n.spikes || 1 }; }
   // 嶽窟の点の印（world/cave.js は、嶽窟の明かり・鍾乳石を別の乱数で置く＝地下の洞窟の形は前のまま）
   for (const p of passages) if (p.gaku) for (const s of p.samples) s.gaku = true;
+  // ⑩ の通り道だけの点の印（world/cave.js は、ここの明かりを別の乱数で置く＝前からある洞窟の結晶の場所を変えない）。前の通り道と分け合う点（D3・FJ1・FJ2）は印を付けない
+  { const old = new Set(passages.filter((p) => !p.link).flatMap((p) => p.samples)); for (const p of passages) if (p.link) for (const s of p.samples) if (!old.has(s)) s.link = true; }
   for (const m of mouths) { const s = nodeSample[m.id]; m.hw = s.hw; m.h = s.h; }
 
   // ---- 3. 岩山：風穴の大きな岩山（上の段の通り道の上）と、口ごとの小さな岩山。口の前（切り通しの通る所）には盛らない ----
@@ -329,6 +381,9 @@ export function createCavePlan(seed) {
     for (const m of mouths) {
       const [s, l] = frame(m, x, z);
       if (s >= 0 || s < -m.len - 26) continue;
+      // band：横に遠い所（切り通しから band m より外）は低くしない（2026-12-21。⑩ の口だけ。横へどこまでも効くと、新しい口の前の帯が
+      // ほかの口の岩山まで低くした。前からある口は前のまま＝岩山の形を変えない）
+      if (m.band && (!m.mound || Math.abs(l) > m.hw + m.band)) continue;   // 岩山の無い ⑩ の口（崖の口）は、前の岩山を低くしない
       const side = smooth(m.hw + 2.5, m.hw + 7.5, Math.abs(l));
       h *= side * (1 - 0.55 * smooth(0, 14, -s));
     }
@@ -399,7 +454,7 @@ export function createCavePlan(seed) {
       const list = p.samples;
       let i0 = 0;
       for (let i = 1; i < list.length; i++) {
-        if (!list[i].node) continue;
+        if (!list[i].node || list[i].jit) continue;   // 分かれ目は、前と同じく途中の点として高さを決める
         const a = list[i0], b = list[i];
         for (let k = i0 + 1; k < i; k++) list[k].tgt = lerp(a.tgt, b.tgt, (k - i0) / (i - i0));
         i0 = i;
@@ -575,11 +630,18 @@ export function createCavePlan(seed) {
       }
     }
     // 地下の川（2026-12-21）：通り道 RIVER.passage の床に溝を掘る。上の端（東の間）から湖へ、水面は下るだけ（上り坂の所は溝を深く）
+    // ⑩（2026-12-21）：上の端を冥瀑の滝壺にした（RIVER.chain の通り道を順につなぐ。滝壺 → 東の行き止まりの間 → 東の間 → 大空洞）。
+    // 東の間から下は前と同じ水面（東の間の床が前の川の始まりなので、上から来る水面はそこで前の水面に下りる）
     const RV = new Float32Array(nx * nz).fill(NaN);
     const riverPts = [];
     {
-      const pas = passages.find((q) => q.id === RIVER.passage);
-      const list = pas ? [...pas.samples].reverse() : [];   // 東の間 → 大空洞
+      const list = [];
+      const add = (q) => { if (list[list.length - 1] !== q) list.push(q); };
+      if (nodeSample.WF) add({ x: FALL.x, z: FALL.z, hw: FALL.pool, pool: true });   // 滝壺の真ん中から
+      for (const [id, dir] of RIVER.chain) {
+        const pas = passages.find((q) => q.id === id);
+        if (pas) for (const q of dir === 'rev' ? [...pas.samples].reverse() : pas.samples) add(q);
+      }
       let sfc = Infinity;
       for (const q of list) {
         if (lakeN(q.x, q.z) < LAKE.r * 0.95) break;   // 湖に入ったら終わり
@@ -591,6 +653,34 @@ export function createCavePlan(seed) {
         const y = Math.max(sky.surface, sfc + (sky.surface + 0.12 - sfc) * toLake * 0.6);
         const rw = Math.min(RIVER.w[2], Math.max(RIVER.w[1], q.hw * RIVER.w[0]));
         riverPts.push({ x: q.x, z: q.z, y: Math.min(y, riverPts.length ? riverPts[riverPts.length - 1].y : y), rw });   // 水面は下るだけ
+      }
+      // 冥瀑の滝壺：滝の下をすり鉢にくぼませ、水面は川の始まりの高さ（岸のでこぼこで形がゆがむ）
+      if (riverPts.length && nodeSample.WF) {
+        const sf = riverPts[0].y, R = FALL.pool + 1.2;
+        fallInfo.surface = sf;
+        for (let iz = Math.max(0, Math.floor((FALL.z - R - z0) / G)); iz <= Math.min(nz - 1, Math.ceil((FALL.z + R - z0) / G)); iz++) {
+          for (let ix = Math.max(0, Math.floor((FALL.x - R - x0) / G)); ix <= Math.min(nx - 1, Math.ceil((FALL.x + R - x0) / G)); ix++) {
+            const k = iz * nx + ix, x = x0 + ix * G, z = z0 + iz * G;
+            if (D[k] > 0.3) continue;
+            const a = Math.atan2(z - FALL.z, x - FALL.x), r = FALL.pool * (0.86 + 0.28 * fbm(Math.cos(a) * 1.7 + 9, Math.sin(a) * 1.7, seed + 921));
+            const e = Math.hypot(x - FALL.x, z - FALL.z) / r;
+            if (e > 1.25) continue;
+            // 底：真ん中ほど深い。ふちは水面の 0.5 m 上まで（それより高い床は削る＝滝壺のまわりの岸）
+            const bed = e < 1 ? sf - 0.05 - FALL.depth * (1 - smooth(0.25, 1, e)) + (fbm(x * 0.8, z * 0.8, seed + 923) - 0.5) * 0.12 : sf - 0.05 + 0.55 * smooth(1, 1.25, e);
+            F[k] = Math.min(F[k], bed);
+            if (e < 1.08 && (isNaN(RV[k]) || sf < RV[k])) RV[k] = sf;
+          }
+        }
+        // 滝の上：天井を細い裂け目の形に持ち上げる（湖の底の裂け目から落ちる水が、暗い割れ目から出てくるように）。上の湖の底までは届かない
+        for (let iz = Math.max(0, Math.floor((FALL.z - 4 - z0) / G)); iz <= Math.min(nz - 1, Math.ceil((FALL.z + 4 - z0) / G)); iz++) {
+          for (let ix = Math.max(0, Math.floor((FALL.x - 4 - x0) / G)); ix <= Math.min(nx - 1, Math.ceil((FALL.x + 4 - x0) / G)); ix++) {
+            const k = iz * nx + ix, x = x0 + ix * G, z = z0 + iz * G;
+            if (D[k] > 0.3) continue;
+            const along = Math.abs((x - FALL.x) * FALL.dir[0] + (z - FALL.z) * FALL.dir[1]), across = Math.abs((x - FALL.x) * FALL.dir[1] - (z - FALL.z) * FALL.dir[0]);
+            C[k] += FALL.lift * (1 - smooth(FALL.w * 0.5, FALL.w * 0.5 + 1.6, along)) * (1 - smooth(0.6, 2.2, across));
+          }
+        }
+        { const q = Math.round((FALL.z - z0) / G) * nx + Math.round((FALL.x - x0) / G); fallInfo.top = C[q]; fallInfo.ceil = C[q] - FALL.lift; }
       }
       // 溝：川の線からの横の距離で、真ん中ほど深く。岸は rw の外 0.8 m でなだらかに床へ
       for (let i = 0; i + 1 < riverPts.length; i++) {
@@ -616,6 +706,8 @@ export function createCavePlan(seed) {
   }
   // 天坑の高さ（settle が決める）：top 地面の穴のふちの高さ、ceil 縦穴の下の端（天井）の高さ、surface 池の水面
   const sky = { ...SKY, top: 0, ceil: -10, surface: -20 };
+  // 冥瀑の滝（bake が決める）：surface 滝壺の水面、top 裂け目の上の端（水が出てくる所）、ceil 裂け目のまわりの天井
+  const fallInfo = { ...FALL, surface: null, top: null, ceil: null };
   /** 天坑の真ん中からの距離 */
   const skyDist = (x, z) => Math.hypot(x - SKY.x, z - SKY.z);
   /** 天坑の穴の形にならした距離（穴のゆがみで割る。SKY の r・lip・low と比べる） */
@@ -943,8 +1035,12 @@ export function createCavePlan(seed) {
     },
     /** 地底湖：{ x, z, r, depth, name, surface, radius(a)（向き a の岸までの半径の目安）} */
     get lake() { return { ...LAKE, surface: sky.surface, radius: (a) => LAKE.r * lakeWarp(a) }; },
-    /** 地下の川の線：[{ x, z, y（水面）, rw（川幅の半分）}]（上の端から湖へ） */
+    /** 地下の川の線：[{ x, z, y（水面）, rw（川幅の半分）}]（上の端から湖へ。上の端は冥瀑の滝壺の真ん中） */
     get river() { return baked?.riverPts || []; },
+    /** 冥瀑の滝：{ x, z, w（幕の幅）, pool（滝壺の半径）, dir（幕の横の向き）, surface（滝壺の水面）, top（水が出てくる裂け目の上の端）, ceil（まわりの天井）, name } */
+    get fall() { return fallInfo; },
+    /** 名前の付いた点（部屋・口）の写し：{ x, z, r, h, y, name }。置き直した後の地図の座標。world/cave-works.js が部屋の真ん中を知るのに使う */
+    node(id) { const n = NODES[id]; return n ? { ...n, ...(jitPos[id] ? { x: jitPos[id][0], z: jitPos[id][1] } : {}) } : null; },
     /** 天坑から入る空の光（0〜1）：穴の真下は 1、まわり 12 m で 0。洞窟の中の暗さを弱める（main.js） */
     skyLight(x, z) { return 1 - smooth(SKY.low - 1.5, SKY.low + 12, skyDist(x, z)); },
     /** 木・草・小物を置かない所（天坑のまわり。0〜1）。村の配置は変えないため、area とは分ける（world/zones.js が合わせる） */
@@ -1007,6 +1103,8 @@ export function createCavePlan(seed) {
       const H = NODES.H;
       if (Math.hypot(x - GAKU.x, z - GAKU.z) < GAKU.r) { const g = at(x, z); if (g && g.floor > 12) return GAKU.name; }   // 下の地下の通り道（床 -15 ほど）は別
       if (Math.hypot(x - H.x, z - H.z) < H.r + 2) return H.name;
+      // ⑩ の名前のある間（兵窟・冥祠・冥瀑）
+      for (const id of ['MC', 'RT', 'WF']) { const n = NODES[id]; if (Math.hypot(x - n.x, z - n.z) < n.r + 2) return n.name; }
       const q = at(x, z);
       return q && q.floor < -7 ? '地底洞' : '風穴';
     },
