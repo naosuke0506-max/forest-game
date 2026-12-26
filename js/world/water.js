@@ -586,6 +586,7 @@ export function createWater(app, land, terrain = null) {
   foamMat.emissive = new pc.Color(0.07, 0.075, 0.08);   // 崖の影の中でも、暗い水より白く見える分だけ（2026-12-22）
   foamMat.opacityMap = foamTexture(device); foamMat.opacityMapChannel = 'a';
   foamMat.opacityVertexColor = true; foamMat.opacityVertexColorChannel = 'a';
+  foamMat.diffuseVertexColor = true; foamMat.emissiveVertexColor = true;   // 頂点の色で、洞窟の滝の泡を暗くする
   foamMat.blendType = pc.BLEND_NORMAL;
   foamMat.depthWrite = false;
   foamMat.update();
@@ -598,8 +599,9 @@ export function createWater(app, land, terrain = null) {
       for (let j = 0; j < RINGS.length; j++) for (let k = 0; k <= SEG; k++) {
         const a = (k / SEG) * Math.PI * 2, r = Rf * RINGS[j] * (j ? wob(a) : 1);
         fp.push(p.x + Math.cos(a) * r, p.y + 0.04, p.z + Math.sin(a) * r);
-        const d = f.dim ?? 1;
-        fn.push(0, 1, 0); fu.push((k / SEG) * 3, (RINGS[j] * Rf) / 2.2); fc.push(d, d, d, ALPHA[j]);
+        // 洞窟の中の滝は、泡を暗く薄く（2026-12-22：明るさが決まった光る板になり、床に落ちた光の楕円に見えた）
+        const d = f.toCave ? 0.5 * (f.dim ?? 1) : f.dim ?? 1, al = ALPHA[j] * (f.toCave ? 0.7 : 1);
+        fn.push(0, 1, 0); fu.push((k / SEG) * 3, (RINGS[j] * Rf) / 2.2); fc.push(d, d, d, al);
       }
       for (let j = 0; j < RINGS.length - 1; j++) for (let k = 0; k < SEG; k++) {
         const a = base + j * (SEG + 1) + k, b = a + 1, c = a + SEG + 1, d = c + 1;
