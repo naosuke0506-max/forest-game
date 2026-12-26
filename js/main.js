@@ -465,6 +465,7 @@ async function boot() {
       forest: trees || null,   // 切り倒せる木（world/trees.js の fellable・fell・shake。game/wood.js）
       church: village?.landmarks?.church || null,   // 教会の隠し扉の石板と梯子（world/church.js）
       labGate: lab?.gate || null,   // 造獸所の水門の台（world/lab.js）
+      gates: village?.bunker?.gate ? [village.bunker.gate] : [],   // 地下壕の入口の鉄の戸（閉じている。壊せる。world/bunker.js。2026-12-22）
       plan,   // 村の配置（クリーチャーの出る所：畑・家・教会・広場。world/villages.js）
       creatures: CONFIG.creatures,
       debug: CONFIG.debug,

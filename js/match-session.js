@@ -93,7 +93,7 @@ export function planRoster(myChar, count = 3, exclude = []) {
  *   net：マルチ（2026-12-03。net/）。{ role: 'host', transport } ＝親（試合を計算する。roster の peer のある人は、ほかの人の iPad が動かす）・
  *        { role: 'guest', transport, start } ＝子（試合の計算はせず、親から届く様子を写す。start：親が決めた顔ぶれと出る場所）
  */
-export async function startPracticeMatch({ app, config, terrain, obstacles, player, myChar, loadout = null, timeOfDay = null, zones = null, buildings = [], trees = [], groundAt = null, insideHouse = null, hides = [], covers = [], furniture = null, sight = null, debug = false, phaseDuration = null, houses = [], tutorial = null, doors = null, church = null, labGate = null, roster = null, staged = false, trunks = [], villageMaterials = null, forest = null, net = null, plan = null, creatures: creaturesOn = true, training = false }) {
+export async function startPracticeMatch({ app, config, terrain, obstacles, player, myChar, loadout = null, timeOfDay = null, zones = null, buildings = [], trees = [], groundAt = null, insideHouse = null, hides = [], covers = [], furniture = null, sight = null, debug = false, phaseDuration = null, houses = [], tutorial = null, doors = null, gates = [], church = null, labGate = null, roster = null, staged = false, trunks = [], villageMaterials = null, forest = null, net = null, plan = null, creatures: creaturesOn = true, training = false }) {
   const rng = createRandom(config.seed + 9000);
 
   // マルチ（2026-12-03）：親（host）は試合を計算し、ほかの人の体を、その人の iPad から届く操作で動かす。子（guest）は計算せず、親の様子を写す
@@ -207,10 +207,11 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     return true;
   };
   // 木の物を壊す（2026-12-12。game/wood.js）：扉・タンス・ベッド・木。壊れた形にする見た目は、扉・家具・木の部品と render/wood-fx.js（破片・家具を描かない）
+  //   地下壕の入口の鉄の戸（2026-12-22。world/bunker.js の gate）も扉と同じに壊せる（種類 iron。破片と描かない所は wood-fx.js）
   const wood = createWood({
-    doors: doors?.doors || [], spots: hides, trees: forest?.fellable || [],
+    doors: [...(doors?.doors || []), ...gates], spots: hides, trees: forest?.fellable || [],
     hooks: {
-      door: (d) => doors?.smash(d),
+      door: (d) => (d.iron ? d.smash() : doors?.smash(d)),
       spot: (s) => furniture?.smash?.(s),
       tree: (t, e) => forest?.fell(t, e.dx ?? 0, e.dz ?? 1),
     },

@@ -223,14 +223,16 @@ export function createBunkerPlan(seed, base, { size = 640, seg = 256 } = {}) {
     for (let t = t0; t < t1 - 1e-6; t += 1) { const t2 = Math.min(t1, t + 1); wseg(doorS, side * t, doorS, side * t2, N.wall / 2, -5, Math.max(faceTop(side * t), faceTop(side * t2)) - 0.2, 'face'); }
   }
   // 扉の戸板（2 枚。鉄）：左は外へ開ききって壁に沿う・右は 130 度開いて切り通しへ出ている（当たる）。hinge：蝶番（s, t）・dir：戸板の向き
+  // 入口の鉄の戸 2 枚：閉めてある（2026-12-22。利用者の指示「秘密基地からガソリンスタンドに行くことが出来る扉を閉じる（壁などを破壊できるものはそれを破壊出来る）」。
+  //   前は左が開ききり・右が 130 度開いていた）。壊れる仕組みは game/wood.js（種類 iron。world/bunker.js の gate）。
+  //   戸は扉の面の張り出した枠（0.3 m）の前に付く。人を止める壁の線は 1 本（gateWall。壊れたら off＝wallResolve が見ない）
   const leaves = [
-    { hinge: [doorS - N.wall / 2, -B.door.w / 2], open: 180, side: -1 },
-    { hinge: [doorS - N.wall / 2, B.door.w / 2], open: 130, side: 1 },
+    { hinge: [doorS - N.wall / 2, -B.door.w / 2], open: 0, side: -1 },
+    { hinge: [doorS - N.wall / 2, B.door.w / 2], open: 0, side: 1 },
   ].map((q) => { const a = q.open * DEG; return { ...q, dir: [-Math.sin(a), q.side * -Math.cos(a)], w: B.door.w / 2, h: B.door.h - 0.08, thick: 0.22 }; });
-  for (const q of leaves) if (q.open < 175) {
-    const [s0, t0] = q.hinge, s1 = s0 + q.dir[0] * q.w, t1 = t0 + q.dir[1] * q.w;
-    wseg(s0 - 0.12, t0, s1, t1, q.thick / 2 + 0.02, -1, B.door.h, 'leaf');
-  }
+  const gateS = doorS - N.wall / 2 - 0.41;   // 閉じた戸の厚みの真ん中（world/bunker.js の戸板の置き場所と同じ）
+  wseg(gateS, -B.door.w / 2 - 0.2, gateS, B.door.w / 2 + 0.2, 0.13, -1, B.door.h, 'gate');
+  const gateWall = walls[walls.length - 1];
   // 通路の左右の壁（部屋の出入り口を空ける）
   for (const side of [-1, 1]) {
     const gaps = B.rooms.filter((r) => Math.sign(r.t0 + r.t1) === side).map((r) => [r.door - B.roomDoor / 2, r.door + B.roomDoor / 2]);
@@ -304,7 +306,7 @@ export function createBunkerPlan(seed, base, { size = 640, seg = 256 } = {}) {
     if (!list) return;
     for (let it = 0; it < 2; it++) {
       for (const w of list) {
-        if (p.y < w.y0 || p.y > w.y1) continue;
+        if (w.off || p.y < w.y0 || p.y > w.y1) continue;   // off：壊れた入口の鉄の戸
         const ex = w.b[0] - w.a[0], ez = w.b[1] - w.a[1], L2 = ex * ex + ez * ez || 1;
         const k = Math.min(1, Math.max(0, ((p.x - w.a[0]) * ex + (p.z - w.a[1]) * ez) / L2));
         const qx = w.a[0] + ex * k, qz = w.a[1] + ez * k;
@@ -332,7 +334,7 @@ export function createBunkerPlan(seed, base, { size = 640, seg = 256 } = {}) {
 
   return {
     ...B, S, u, v, toW, toL, phiOf, pitch, lowEnd, openHalf, hallS0, doorS, notchEnd, wallTop, faceTop,
-    carve, holeAt, patchAt, notchCells, area, layer, voidAt, inside, dark, camOk, walls, wallResolve, boxes, leaves,
+    carve, holeAt, patchAt, notchCells, area, layer, voidAt, inside, dark, camOk, walls, wallResolve, boxes, leaves, gateS, gateWall,
     stairU, onLanding, lab, nameAt,
     /** 縦穴の階段の、道のり（0〜1）の所：{ x, z, y, phi }（真ん中の線。半径は rIn と rOut の真ん中） */
     stairAt(f, R = (Sh.rIn + Sh.rOut) / 2) {

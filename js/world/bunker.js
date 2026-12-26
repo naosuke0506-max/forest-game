@@ -162,7 +162,7 @@ export function buildBunker(B, { land, terrain, obstacles, floors, sight = null,
     for (const sd of [-1, 1]) sbox(K.doorS, sd * (tA + tOut) / 2, K.cut - 1, N.wall, tOut - tA, 12);
     sbox(K.doorS, 0, K.door.h, N.wall, 2 * tA, 8);
   }
-  // 扉の戸板（鉄。左は開ききって壁に沿う・右は 130 度）
+  // 扉の戸板（鉄。2026-12-22 から閉めてある。前は左が開ききって壁に沿い、右が 130 度）
   for (const q of K.leaves) {
     const [hs, ht] = q.hinge, ds = q.dir[0], dt = q.dir[1];
     const hs2 = hs - 0.3;   // 開口のまわりの枠（0.3 m 張り出す）の前に蝶番
@@ -183,6 +183,23 @@ export function buildBunker(B, { land, terrain, obstacles, floors, sight = null,
     // 蝶番
     for (const yy of [0.4, 1.6, 2.8]) cyl('steel', hs2 - 0.12, ht, yy, 0.07, 0.35, DARK, 8);
   }
+  // 閉じた鉄の戸の記録（2026-12-22。game/wood.js の種類 iron。match-session.js が壊せる物に足す）：
+  //   視線をさえぎる箱（壊れたら off）・人を止める壁の線（world/bunker-plan.js の gateWall）・壊れた時に描かない箱（render/wood-fx.js の hideBox。
+  //   戸板・横木・ハンドル・蝶番の鉄だけが入る大きさ。扉の枠のコンクリートは残る）
+  const gate = (() => {
+    const sF0g = K.doorS - N.wall / 2, sc = sF0g - 0.46, w = K.door.w;
+    const [cx, cz] = K.toW(K.gateS, 0), [bx, bz] = K.toW(sc, 0), td = D(0, 1);
+    const yaw = Math.atan2(-td[2], td[0]) / DEG;
+    return {
+      id: 'bunker', iron: true, name: '地下壕の鐵扉',
+      cx, cz, y: Y0, w, yaw,
+      closedSolids: [K.gateWall],
+      closedSight: sbox(K.gateS, 0, Y0, 0.3, w + 0.1, K.door.h),
+      box: { x: bx, z: bz, y: Y0, w: w + 0.2, d: 0.44, h: K.door.h, yaw },
+      broken: false,
+      smash() { this.broken = true; },   // 見た目は render/wood-fx.js（hideBox と鉄の破片）
+    };
+  })();
 
   // =================================================================
   // 通路
@@ -687,7 +704,7 @@ export function buildBunker(B, { land, terrain, obstacles, floors, sight = null,
   for (const [k, g] of Object.entries(B.parts)) { const n = g.indices.length / 3 - (tri0[k] || 0); if (n) stat[k] = n; }
   stat.lamps = lamps.length;
   const [hx, hz] = K.toW(0, 0);
-  return { lamps, stat, lab, footprints: [{ x: hx, z: hz, r: Ho.r + Ho.wall + 0.5 }] };
+  return { lamps, stat, lab, gate, footprints: [{ x: hx, z: hz, r: Ho.r + Ho.wall + 0.5 }] };
 }
 const B_DOOR_HALF = (K) => K.door.w / 2;
 

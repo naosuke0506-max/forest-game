@@ -44,8 +44,8 @@ export function createWood({ doors = [], spots = [], trees = [], hooks = {} } = 
       grid.get(k).push(it);
     }
   };
-  // 扉：扉口の真ん中の、壁に沿った薄い板（幅 w・厚さ 0.3）
-  doors.forEach((d, i) => add({ kind: 'door', type: 'door', id: d.id ?? i, ref: d, x: d.cx, z: d.cz, y: d.y, hw: d.w / 2, hd: 0.15, yaw: d.yaw, room: null, reachR: d.w / 2 + 0.3 }));
+  // 扉：扉口の真ん中の、壁に沿った薄い板（幅 w・厚さ 0.3）。iron：地下壕の入口の鉄の戸（2026-12-22。world/bunker.js の gate。丈夫さは WOOD.hp.iron）
+  doors.forEach((d, i) => add({ kind: 'door', type: d.iron ? 'iron' : 'door', id: d.id ?? i, ref: d, x: d.cx, z: d.cz, y: d.y, hw: d.w / 2, hd: 0.15, yaw: d.yaw, room: null, reachR: d.w / 2 + 0.3 }));
   // タンス・ベッド：家具の箱（隠れ場所の box）
   for (const s of spots) {
     if (!s.box || (s.kind !== 'bed' && s.kind !== 'wardrobe')) continue;

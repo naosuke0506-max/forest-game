@@ -373,7 +373,7 @@ export const GUARD_BREAK = { time: 2.0 };
  *   fall・lie・sink：木が倒れきる秒・倒れたまま寝ている秒・地面へ沈んで消える秒（見た目だけ。倒れた木には当たらない）
  */
 export const WOOD = {
-  hp: { door: 60, wardrobe: 100, bed: 100, tree: 250 },
+  hp: { door: 60, wardrobe: 100, bed: 100, tree: 250, iron: 200 },   // iron：地下壕の入口の鉄の戸（2026-12-22。Claude の案 ❓。叩斬は一撃・強擊と体当たりは 2 回）
   saw: 5,
   eject: 1.6,
   fall: 1.8, lie: 3.5, sink: 1.6,

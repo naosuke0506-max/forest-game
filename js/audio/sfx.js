@@ -489,6 +489,13 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
     woodBreak(e) {
       const d = at({ x: e.x, y: (e.y ?? 0), z: e.z }, 1.1, { ref: 4, max: 55 });
       if (!d) return;
+      if (e.type === 'iron') {   // 地下壕の入口の鉄の戸（2026-12-22）：鉄がひしゃげて、重い戸板が床に倒れる
+        playSample(d, 'hit_metal', { rate: 0.5 * jitter(0.05), gain: 1 });
+        noiseHit(d, { dur: 0.35, type: 'bandpass', freq: 1500 * jitter(0.1), freqEnd: 500, q: 0.8, gain: 0.5 });
+        for (const t of [0.55, 0.7]) { playSample(d, 'hit_metal', { t, rate: 0.36 * jitter(0.06), gain: 0.9 }); toneHit(d, { t, dur: 0.6, f0: 90, f1: 45, gain: 0.4 }); }
+        for (let i = 0; i < 4; i++) playSample(d, 'pick_metal', { t: 0.3 + i * 0.12 + Math.random() * 0.05, rate: 0.9 + Math.random() * 0.4, gain: 0.35 });   // 破片が散る
+        return;
+      }
       playSample(d, 'hit_wood', { rate: 0.62 * jitter(0.05), gain: 1 });
       noiseHit(d, { dur: 0.22, type: 'bandpass', freq: 2400 * jitter(0.1), freqEnd: 900, q: 0.9, gain: 0.5 });   // 裂ける
       if (e.kind === 'tree') {
@@ -506,6 +513,11 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
     },
     /** 木の物が削れた（壊れていない）：回っているチェーンソーが木に食い込む、ざらついた音（ふつうの一撃は strike の音） */
     woodHit(e) {
+      if (e.type === 'iron') {   // 鉄の戸を打った・削った（2026-12-22）
+        const d = at({ x: e.x, y: (e.y ?? 0), z: e.z }, 0.9, { ref: 4, max: 45 });
+        if (d) { playSample(d, 'hit_metal', { rate: 0.7 * jitter(0.08), gain: 0.8 }); if (e.saw) noiseHit(d, { dur: 0.12, type: 'bandpass', freq: 3400 * jitter(0.1), q: 1.4, gain: 0.3 }); }
+        return;
+      }
       if (!e.saw) return;
       const d = at({ x: e.x, y: (e.y ?? 0), z: e.z }, 0.8, { ref: 3, max: 40 });
       if (d) noiseHit(d, { dur: 0.1, type: 'bandpass', freq: 1700 * jitter(0.1), q: 1.2, gain: 0.3 });
