@@ -1,7 +1,9 @@
 // 霧溜まりと山の雲（2026-12-22。利用者の指示「立体的な雲と霧を追加し、雲は山など高い場所にかかり、霧は低い場所にかかり、立体的な、霧が濃く、中が全く見えない」。
 //   高さ・濃さ・数・時刻ごとの量は Claude の案。docs/DESIGN.md の「霧溜まりと山の雲」❓）
-//   ・霧溜まり：低い所（鏡湖のくぼみ・川の溝・盆地のくぼみ）に溜まる濃い霧。中身は world/height-fog.js の shader（見る線が霧の中を通る長さだけ隠す。
-//     霧の上の面は模様で上下し、ゆっくり流れる）。中では 7 m ほど先から何も見えない。上の面の高さは時刻ごと（BANK）。空も隠す（world/dark-sky.js）
+//   ・霧溜まり（2026-12-26 に作り直した。利用者の指示「霧は多すぎる」「霧の高さは下半身に浸かるぐらい」「立体的で、ちょこちょこあり、漂うように動く」）：
+//     地面から腰の高さ（1 m ほど）までの濃い霧の塊が、所々にある。塊は真ん中ほど高い山の形で、2 つの模様を違う向き・速さで流すので、漂いながら形が変わる。
+//     中身は world/height-fog.js の shader（見る線が塊の中を通る長さだけ隠す）。地面の高さは world/fog-ground.js の絵（水の上は水面に乗り、家の中には入らない）。
+//     塊の量（地面の何割か）・高さ・濃さは時刻ごと（BANK）。水の上は少し出やすい
 //   ・山の雲：中嶽・天祠の山・北の段・まわりの高地の斜面（高さ 44〜112 m）にかかる雲の塊。カメラを向く丸い板を塊ごとに重ね（下は大きく、上は小さく丸く）、
 //     板を球に見立てて、太陽（夜は月）の向きで日の当たる所と陰を付ける（立体に見える）。地面に近い所は薄くする（斜面で板の切れた線が見えないように）。
 //     カメラが塊の中に入ると板は消し、height-fog.js の「雲の中」で全部を隠す（中は何も見えない）
@@ -10,18 +12,21 @@
 import * as pc from 'playcanvas';
 import { quads } from './hall-fire.js';
 import { skyNoise, setSkyFog } from '../world/dark-sky.js';
-import { setFogBank, bankAbove } from '../world/height-fog.js';
+import { setFogBank, setFogGround, bankAbove } from '../world/height-fog.js';
+import { createFogGround } from '../world/fog-ground.js';
 
-// 霧溜まり：時刻ごとの上の面の高さ（m）と、中の濃さ（1 m あたり。0.45 で 7 m 先の 95% が隠れる）
-//   盆地の床はおおむね −1〜3 m、鏡湖の水面は −1 m、北西の川の溝はそれより低い（2026-12-22 に測った）。
-//   朝は盆地の床に膝〜腰の高さの濃い霧（低い所と水の上では頭まで）、夜はそれより低く、昼は水の上と一番低い所だけ
+// 霧溜まり：時刻ごとの塊の上の面の一番高い所（地面から m）・中の濃さ（1 m あたり）・塊が地面の何割にあるか（cover）
+//   腰の高さ（人の体の 1.8 m のうち 1 m ほど）。濃さ 1.0 で、塊の向こう 3 m の 95% が隠れる（足もとは半分ほど見える）。
+//   朝と夜は多く、夕暮れは少し、昼は水の上と所々だけ（2026-12-26。前は朝に盆地の床が全部霧に沈んでいた）
 const BANK = {
-  morning: { top: 1.0, density: 0.45 },
-  day: { top: -0.7, density: 0.32 },
-  dusk: { top: -0.2, density: 0.4 },
-  night: { top: 0.5, density: 0.45 },
+  morning: { top: 1.05, density: 1.1, cover: 0.26 },
+  day: { top: 0.75, density: 0.75, cover: 0.1 },
+  dusk: { top: 0.95, density: 0.95, cover: 0.18 },
+  night: { top: 1.0, density: 1.0, cover: 0.24 },
 };
-const BANK_SOFT = 2.4, BANK_AMP = 1.3;   // 上の面のぼかしの厚み・揺れ（m）
+const BANK_SOFT = 0.35, BANK_WET = 0.06;   // 上の面のぼかしの厚み（m）・水の上でしきいを下げる量
+// 漂う速さ（m/秒）：大きい模様と小さい模様を、違う向き・速さで流す（形が変わりながら動く）。向きはゆっくり回る
+const DRIFT = { big: 0.38, small: 0.62, turn: 0.004, skew: 0.9 };
 // 霧溜まりの色：霧の色に掛ける（少し暗く、青みの灰色に。霧の色のままだと、上から見て雪の野原のように見えた）
 const BANK_TINT = [0.8, 0.85, 0.92];
 // 山の雲：時刻ごとの量（0〜1）と、日の当たる所の明るさ（霧の色に掛ける）
@@ -68,8 +73,9 @@ void main() {
   float nb = texture2D(uNoise, vUv * 1.1 - vec2(vC.g * 5.0, 0.0) + uFlow * 1.6).b;
   float shape = (1.0 - r2) * (0.5 + 0.75 * n.r) + (nb - 0.5) * 0.35;
   float a = smoothstep(0.04, 0.72, shape);   // 縁はやわらかく（前は縁が硬く、綿の玉に見えた）
-  // 地面に近い所は薄く（地面の高さの絵：-20〜130 m）
-  float g = texture2D(uGround, (vW.xz + 240.0) / 480.0).r * 150.0 - 20.0;
+  // 地面に近い所は薄く（地面の高さの絵：-20〜130 m を 16 bit。world/fog-ground.js）
+  vec4 gg = texture2D(uGround, (vW.xz + 240.0) / 480.0);
+  float g = (gg.r * 65280.0 + gg.g * 255.0) * (150.0 / 65535.0) - 20.0;
   a *= smoothstep(0.5, 7.0, vW.y - g);
   // 板を球に見立てた面の向き（縁のむらで少し揺らす）。日の当たる側は明るく、下と奥は暗い
   float z = sqrt(max(1.0 - r2, 0.0));
@@ -86,9 +92,9 @@ const toLin = (c) => Math.pow(c, 2.2);
 
 /**
  * @param {pc.AppBase} app
- * @param {{ terrain: object, timeOfDay: object, seed?: number }} ctx
+ * @param {{ terrain: object, timeOfDay: object, floors?: object, seed?: number }} ctx
  */
-export function createFogBanks(app, { terrain, timeOfDay, seed = 20261222 }) {
+export function createFogBanks(app, { terrain, timeOfDay, floors = null, seed = 20261222 }) {
   const device = app.graphicsDevice;
   let sd = seed % 2147483647 || 1;
   const rnd = () => { sd = (sd * 16807) % 2147483647; return (sd - 1) / 2147483646; };
@@ -130,16 +136,27 @@ export function createFogBanks(app, { terrain, timeOfDay, seed = 20261222 }) {
     }
   }
 
-  // ---- 地面の高さの絵（板が斜面に刺さる所を薄く。-20〜130 m を 0〜1。3.75 m ごと） ----
-  const GN = 128, gdata = new Uint8Array(GN * GN * 4);
-  for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
-    const h = H(-240 + (i + 0.5) * (480 / GN), -240 + (j + 0.5) * (480 / GN));
-    const v = Math.round(Math.min(1, Math.max(0, (h + 20) / 150)) * 255);
-    gdata.set([v, v, v, 255], (j * GN + i) * 4);
+  // ---- 地面の高さの絵（霧溜まりの高さ・板が斜面に刺さる所を薄く。world/fog-ground.js。煙も使う） ----
+  const ground = createFogGround(device, { terrain, floors });
+  const groundTex = ground.tex;
+  setFogGround(ground);
+  // 霧になる模様のしきいを、塊が地面の cover 割になるように決める（模様の値の並びから。shader と同じ形 nb × 0.72 + nr × 0.28）
+  const nz = skyNoise(device).data, samples = new Float32Array(20000);
+  for (let k = 0; k < samples.length; k++) {
+    const i = Math.floor(rnd() * 65536), j = Math.floor(rnd() * 65536);
+    samples[k] = nz[2][i] * 0.72 + nz[0][j] * 0.28;
   }
-  const groundTex = new pc.Texture(device, { name: 'fog-banks-ground', width: GN, height: GN, format: pc.PIXELFORMAT_RGBA8, mipmaps: false,
-    minFilter: pc.FILTER_LINEAR, magFilter: pc.FILTER_LINEAR, addressU: pc.ADDRESS_CLAMP_TO_EDGE, addressV: pc.ADDRESS_CLAMP_TO_EDGE });
-  groundTex.lock().set(gdata); groundTex.unlock();
+  samples.sort();
+  const thOf = new Map();
+  const threshold = (cover) => {
+    if (!thOf.has(cover)) {
+      const th = samples[Math.min(samples.length - 1, Math.floor((1 - cover) * samples.length))] - 0.07;
+      let mean = 0;
+      for (const v of samples) mean += smooth(th, th + 0.14, v);
+      thOf.set(cover, { th, mean: mean / samples.length });
+    }
+    return thOf.get(cover);
+  };
 
   // ---- 板（カメラを向く。毎フレーム遠い順に並べ直す） ----
   const N = Math.max(1, puffs.length), Q = quads(device, N);
@@ -160,17 +177,20 @@ export function createFogBanks(app, { terrain, timeOfDay, seed = 20261222 }) {
   const order = puffs.map((_, i) => i);
   const R = new pc.Vec3(), U = new pc.Vec3(), B = new pc.Vec3();
   const lit = [0, 0, 0], shade = [0, 0, 0], fogc = [0, 0, 0], bankc = [0, 0, 0], skyc = [0, 0, 0];
-  const st = { top: BANK.day.top, density: 0, amount: 0, cloud: 0, time: 0, inside: 0 };
-  const bankArg = { top: 0, density: 0, soft: BANK_SOFT, amp: BANK_AMP, color: bankc, cloud: 0 };
-  let flowX = 0, flowZ = 0;
+  const st = { top: BANK.day.top, density: 0, cover: BANK.day.cover, th: 1, mean: 0, amount: 0, cloud: 0, time: 0, inside: 0 };
+  const flow = [0, 0, 0.37, 0.61];
+  const bankArg = { top: 0, density: 0, soft: BANK_SOFT, th: 1, flow, camGround: 0, camOpen: 1, mean: 0, wet: BANK_WET, color: bankc, cloud: 0 };
+  let flowX = 0, flowZ = 0, coverAt = -1;
 
   return {
     /** 山の雲の塊の数・板の数（確かめ用） */
     get counts() { return { groups: groups.length, puffs: puffs.length }; },
     /** 雲の板の場所と大きさ（確かめ用）：[[x, y, z, r], …] */
     get puffs() { return puffs.map((p) => [+p.x.toFixed(1), +p.y.toFixed(1), +p.z.toFixed(1), +p.r.toFixed(1)]); },
-    /** 今の値（確かめ用）：霧溜まりの上の面・濃さ、山の雲の量、カメラが雲の中にいる割合 */
-    get state() { return { ...st }; },
+    /** 今の値（確かめ用）：霧溜まりの上の面・濃さ・量・しきい、山の雲の量、カメラが雲の中にいる割合 */
+    get state() { return { ...st, flow: [...flow] }; },
+    /** 地面（水の上は水面）の高さの絵（world/fog-ground.js。煙が使う） */
+    ground,
     /**
      * 毎フレーム。camera：カメラの入れ物、shut：洞窟・地下壕・縦穴の中（0〜1。その間は出さない）、scale：紹介の映像の間などに薄くする倍率
      */
@@ -179,7 +199,15 @@ export function createFogBanks(app, { terrain, timeOfDay, seed = 20261222 }) {
       const cur = timeOfDay.current, kk = Math.min(1, dt * 0.4), off = 1 - shut;
       const b = BANK[cur] || BANK.day;
       st.top += (b.top - st.top) * kk;
+      st.cover += (b.cover - st.cover) * kk;
       st.density += (b.density * off * scale - st.density) * Math.min(1, dt * 2);
+      // しきいは量を 0.01 ごとに丸めて引く（毎フレーム並びを数え直さない）
+      const cv = Math.round(st.cover * 100) / 100;
+      if (cv !== coverAt) { coverAt = cv; const t = threshold(cv); st.th = t.th; st.mean = t.mean; }
+      // 漂う：2 つの模様を、ゆっくり向きの変わる風で流す（uv は m を模様の大きさで割った物）
+      const ang = st.time * DRIFT.turn + Math.sin(st.time * 0.011) * 0.6;
+      flow[0] = (flow[0] - Math.cos(ang) * DRIFT.big * dt / 150) % 1; flow[1] = (flow[1] - Math.sin(ang) * DRIFT.big * dt / 150) % 1;
+      flow[2] = (flow[2] - Math.cos(ang + DRIFT.skew) * DRIFT.small * dt / 58) % 1; flow[3] = (flow[3] - Math.sin(ang + DRIFT.skew) * DRIFT.small * dt / 58) % 1;
       st.amount += ((CLOUDS[cur] ?? 0.8) * off * scale - st.amount) * Math.min(1, dt * 1.5);
       // 色：霧の色（直線）から、雲の日の当たる所・陰、霧溜まりの色を作る
       const fc = app.scene.fog.color;
@@ -206,11 +234,12 @@ export function createFogBanks(app, { terrain, timeOfDay, seed = 20261222 }) {
       st.inside += (inside - st.inside) * Math.min(1, dt * 3);
       st.cloud = st.inside;
       // ---- 霧溜まりと雲の中を、霧の計算と空へ ----
-      bankArg.top = st.top; bankArg.density = st.density; bankArg.cloud = st.cloud;
+      bankArg.top = st.top; bankArg.density = st.density; bankArg.cloud = st.cloud; bankArg.th = st.th; bankArg.mean = st.mean;
+      bankArg.camGround = ground.heightAt(cp.x, cp.z); bankArg.camOpen = ground.openAt(cp.x, cp.z);
       setFogBank(bankArg);
       const si = Math.max(app.scene.skyboxIntensity || 1, 1e-3);
       for (let i = 0; i < 3; i++) skyc[i] = bankc[i] / si;
-      setSkyFog(bankAbove(cp.y), st.density, st.cloud, skyc);
+      setSkyFog(bankAbove(cp.x, cp.y, cp.z), st.density, st.cloud, skyc);
       // ---- 板を並べる ----
       ent.enabled = st.amount > 0.01;
       if (!ent.enabled) return;

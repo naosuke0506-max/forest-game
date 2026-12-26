@@ -288,7 +288,7 @@ async function boot() {
   env.onFogColor = (c) => { player.camera.camera.clearColor = c; };
   const timeOfDay = createTimeOfDay(app, env, CONFIG, player.camera);
   if (!arenaWorld) fogSea = createFogSea(app, { terrain, timeOfDay });   // 霧の海と流れる霧（訓練場には無い）
-  if (!arenaWorld) fogBanks = createFogBanks(app, { terrain, timeOfDay });   // 低い所の霧溜まりと、山にかかる雲（2026-12-22。訓練場には無い）
+  if (!arenaWorld) fogBanks = createFogBanks(app, { terrain, timeOfDay, floors });   // 所々の腰の高さの霧溜まりと、山にかかる雲（2026-12-22・12-26。訓練場には無い）
   // 太陽（月）が直接見えるか：地面の起伏・建物と物（bot の目と同じ形。家・教会・岩・車・木の幹など）・木の葉で調べる（2026-11-22）
   const skyOcclusion = createSkyOcclusion({
     canopies: trees?.canopies || [], trunks: trees?.trunks || [], heightAt: terrain.heightAt, sight, reach: CONFIG.atmosphere.sightReach,
