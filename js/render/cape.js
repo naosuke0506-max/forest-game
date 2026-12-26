@@ -125,8 +125,8 @@ export function createCape(body, cape, scale) {
     if (calf && foot && toe) caps.push({ a: foot, b: toe, r: calf.r });
   }
 
-  const anchorW = new pc.Mat4(), anchorQ = new pc.Quat(), lastQ = new pc.Quat(), dq = new pc.Quat(), fq = new pc.Quat(), IDQ = new pc.Quat();
-  let ready = false, acc = 0;
+  const anchorW = new pc.Mat4(), anchorQ = new pc.Quat();
+  let ready = false, acc = 0, lastYaw = null;
   const lastAnchor = new pc.Vec3();
   const frameMove = new pc.Vec3(), bodyStep = new pc.Vec3(), shift = new pc.Vec3();   // このフレームで首の根もとが進んだ分・1 歩で進む分・まだ進んでいない分
 
@@ -145,20 +145,31 @@ export function createCape(body, cape, scale) {
     computeAnchor(); restWorld();
     for (const c of chains) for (let j = 0; j < c.pts.length; j++) { c.p[j].copy(c.rest[j]); c.prev[j].copy(c.rest[j]); }
     anchorW.getTranslation(lastAnchor);
-    lastQ.copy(anchorQ);
+    lastYaw = yawNow();
     ready = true;
   }
+  /** 体の横の向き（水平）の角度（ラジアン）。横の向きが立っている（寝転んだ）時は null */
+  function yawNow() {
+    anchorQ.transformVector(latL, _v3);
+    return Math.hypot(_v3.x, _v3.z) > 0.3 ? Math.atan2(_v3.x, _v3.z) : null;
+  }
   /**
-   * 体が回った分（このフレーム）の S.follow の割合だけ、鎖の点も首の根もとのまわりに回す（2026-12-22）。
-   * 体に対する揺れの速さは、回しても同じ（前の位置も一緒に回す）
+   * 体が左右に回った分（このフレーム）の S.follow の割合だけ、鎖の点も首の根もとを通る縦の軸のまわりに回す（2026-12-22）。
+   * 体に対する揺れの速さは、回しても同じ（前の位置も一緒に回す）。前かがみ・反り（縦の回り）は回さない（回すと、マントの裾が脚の中へ入った）
    */
   function followTurn() {
-    dq.copy(lastQ).invert(); dq.mul2(anchorQ, dq);
-    lastQ.copy(anchorQ);
-    if (S.follow <= 0 || 1 - Math.abs(dq.w) < 1e-7) return;
-    fq.slerp(IDQ, dq, S.follow);
+    const y = yawNow();
+    if (y == null || lastYaw == null || S.follow <= 0) { lastYaw = y; return; }
+    let d = y - lastYaw;
+    lastYaw = y;
+    d = Math.atan2(Math.sin(d), Math.cos(d)) * S.follow;
+    if (Math.abs(d) < 1e-5) return;
+    const cs = Math.cos(d), sn = Math.sin(d);
     for (const c of chains) for (let j = 1; j < c.p.length; j++) {
-      for (const q of [c.p[j], c.prev[j]]) { _v.sub2(q, lastAnchor); fq.transformVector(_v, _v); q.copy(lastAnchor).add(_v); }
+      for (const q of [c.p[j], c.prev[j]]) {
+        const x = q.x - lastAnchor.x, z = q.z - lastAnchor.z;
+        q.x = lastAnchor.x + x * cs + z * sn; q.z = lastAnchor.z - x * sn + z * cs;
+      }
     }
   }
   /**
