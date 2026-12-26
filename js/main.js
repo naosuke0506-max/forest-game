@@ -21,6 +21,7 @@ import { createPeakRock } from './world/peak-works.js';
 import { createSpiritFire } from './render/spirit-fire.js';
 import { createFogSea } from './render/fog-sea.js';
 import { createFogBanks } from './render/fog-banks.js';
+import { createColdSmoke } from './render/cold-smoke.js';
 import { createBaseFx } from './world/base.js';
 import { createWater } from './world/water.js';
 import { createVillage } from './world/castle.js';
@@ -148,7 +149,7 @@ async function boot() {
   ]);
 
   // 世界を組み立てる（置く順番が大事：木 → 岩 → 草。草は木や岩を避けて生える）。訓練場では、平らな場と壁だけ（world/arena.js）
-  let land, plan = null, zones = null, terrain, water, trees = null, props = null, village, cave, spire = null, peakRock = null, bunker = null, lab = null, baseFx = null, spiritFire = null, fogSea = null, fogBanks = null, groundCover = null, obstacles, floors, sight, arenaWorld = null;
+  let land, plan = null, zones = null, terrain, water, trees = null, props = null, village, cave, spire = null, peakRock = null, bunker = null, lab = null, baseFx = null, spiritFire = null, fogSea = null, fogBanks = null, coldSmoke = null, groundCover = null, obstacles, floors, sight, arenaWorld = null;
   const env = createEnvironment(app, CONFIG, sky);
   const wind = createWind(app, CONFIG);
   if (arena) {
@@ -289,6 +290,7 @@ async function boot() {
   const timeOfDay = createTimeOfDay(app, env, CONFIG, player.camera);
   if (!arenaWorld) fogSea = createFogSea(app, { terrain, timeOfDay });   // 霧の海と流れる霧（訓練場には無い）
   if (!arenaWorld) fogBanks = createFogBanks(app, { terrain, timeOfDay, floors });   // 所々の腰の高さの霧溜まりと、山にかかる雲（2026-12-22・12-26。訓練場には無い）
+  if (fogBanks) coldSmoke = createColdSmoke(app, { ground: fogBanks.ground, timeOfDay, land });   // 冷気の煙（2026-12-26。洞窟の口・垂冰窟の縁・鐵扉の下・くぼみから地面を這う）
   // 太陽（月）が直接見えるか：地面の起伏・建物と物（bot の目と同じ形。家・教会・岩・車・木の幹など）・木の葉で調べる（2026-11-22）
   const skyOcclusion = createSkyOcclusion({
     canopies: trees?.canopies || [], trunks: trees?.trunks || [], heightAt: terrain.heightAt, sight, reach: CONFIG.atmosphere.sightReach,
@@ -373,6 +375,7 @@ async function boot() {
     fogSea?.update(dt, player.camera, shutK);   // 霧の海（高い所から見下ろす時）と、夜の足もとを流れる霧（render/fog-sea.js）
     // 霧溜まりと山の雲（render/fog-banks.js）：洞窟・地下壕・縦穴の中では出さない。紹介の映像の間は薄く
     fogBanks?.update(dt, player.camera, Math.max(shutK, Math.min(1, spireK * 3)), stage === 'intro' ? 0.35 : 1);
+    coldSmoke?.update(dt, player.camera, Math.max(shutK, Math.min(1, spireK * 3)));
     timeOfDay.setLocal({ fog: (1 + 1.3 * deepK) * (1 - 0.85 * shutK) * (1 - 0.4 * spireK) * (stage === 'intro' ? intro.fog : 1), light: (1 - 0.35 * deepK) * (1 - Math.max(0.5 * darkK, 0.6 * bunkerK)), sun: 1 - Math.max(0.7 * darkK, 0.92 * bunkerK), fx: 1 - shutK });
     trees?.setDrawDistance?.(CONFIG.world.drawDistance * (1 - 0.45 * deepK));
     timeOfDay.update(dt);
@@ -399,7 +402,7 @@ async function boot() {
   }
 
   // 確認用（自動テストから状態を読むため）
-  window.__forest = { app, player, obstacles, terrain, trees, props, wind, timeOfDay, zones, groundCover, village, skyLights, skyOcclusion, air, floors, sight, land, water, plan, cave, spire, peakRock, bunker, lab, baseFx, spiritFire, fogSea, fogBanks, intro, coffins, arena: arenaWorld,
+  window.__forest = { app, player, obstacles, terrain, trees, props, wind, timeOfDay, zones, groundCover, village, skyLights, skyOcclusion, air, floors, sight, land, water, plan, cave, spire, peakRock, bunker, lab, baseFx, spiritFire, fogSea, fogBanks, coldSmoke, intro, coffins, arena: arenaWorld,
     get stage() { return stage; } };
 
   // 設定のうち森に関わる分（視点）。変わるたびに反映する
