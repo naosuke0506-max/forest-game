@@ -17,7 +17,7 @@ const SMOKE = { max: 400, life: [13, 20], rate: 3.6, size0: [0.8, 1.3], size1: [
 const ACTIVE = 110;            // 湧く所を動かす遠さ（m）。粒は 90 m から薄くして消す
 const FLOW = { slope: 3.4, drag: 0.4, max: 1.4, fall: 2.0, lift: 0.2, swirl: 0.18 };   // 坂を下る強さ・止まる強さ・速さの上限・落ちる速さ・地面から浮く高さ・渦
 // 時刻ごとの明るさ（白に近い灰色に掛ける）と、湧く量
-const LIGHT = { morning: 0.88, day: 1.0, dusk: 0.66, night: 0.3 };
+const LIGHT = { morning: 0.88, day: 1.0, dusk: 0.5, night: 0.08 };
 const AMOUNT = { morning: 1, day: 0.6, dusk: 0.85, night: 1 };
 const BASE = [0.84, 0.85, 0.87];   // 白に近い灰色（画面の色）
 
@@ -113,10 +113,10 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, plan = nu
     const L = Math.hypot(o[0] - i[0], o[1] - i[1]) || 1;
     emit.push({ kind: 'gate', x: o[0], z: o[1], out: [(o[0] - i[0]) / L, (o[1] - i[1]) / L], r: 0.9, k: 0.7, push: 0.4 });
   }
-  // 家の中・床の上（霧が入れない所）なら、まわり 3〜7 m の開けた所へずらす
+  // 家の中・床の上（霧が入れない所）なら、まわり 3〜13 m の開けた所へずらす
   const place = (x, z) => {
     if (ground.openAt(x, z) > 0.99) return [x, z];
-    for (const r of [3, 5, 7]) for (let a = 0; a < 12; a++) {
+    for (const r of [3, 5, 7, 10, 13]) for (let a = 0; a < 12; a++) {
       const t = (a / 12) * Math.PI * 2, px = x + Math.cos(t) * r, pz = z + Math.sin(t) * r;
       if (ground.openAt(px, pz) > 0.99 && ground.wetAt(px, pz) < 0.1) return [px, pz];
     }
@@ -124,7 +124,7 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, plan = nu
   };
   const addAt = (kind, x, z, k, r = 2) => {
     const q = place(x, z);
-    if (q && !emit.some((e) => Math.hypot(e.x - q[0], e.z - q[1]) < 12)) emit.push({ kind, x: q[0], z: q[1], out: [0, 0], r, k, push: 0 });
+    if (q && !emit.some((e) => Math.hypot(e.x - q[0], e.z - q[1]) < 10)) emit.push({ kind, x: q[0], z: q[1], out: [0, 0], r, k, push: 0 });
   };
   // 古蹟の祠と大きい石碑・天祠（古い石の所から、冷たい空気が這い出る）
   const ru = plan?.ruins;
