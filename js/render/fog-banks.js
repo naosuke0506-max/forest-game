@@ -1,0 +1,229 @@
+// 霧溜まりと山の雲（2026-12-22。利用者の指示「立体的な雲と霧を追加し、雲は山など高い場所にかかり、霧は低い場所にかかり、立体的な、霧が濃く、中が全く見えない」。
+//   高さ・濃さ・数・時刻ごとの量は Claude の案。docs/DESIGN.md の「霧溜まりと山の雲」❓）
+//   ・霧溜まり：低い所（鏡湖のくぼみ・川の溝・盆地のくぼみ）に溜まる濃い霧。中身は world/height-fog.js の shader（見る線が霧の中を通る長さだけ隠す。
+//     霧の上の面は模様で上下し、ゆっくり流れる）。中では 7 m ほど先から何も見えない。上の面の高さは時刻ごと（BANK）。空も隠す（world/dark-sky.js）
+//   ・山の雲：中嶽・天祠の山・北の段・まわりの高地の斜面（高さ 44〜112 m）にかかる雲の塊。カメラを向く丸い板を塊ごとに重ね（下は大きく、上は小さく丸く）、
+//     板を球に見立てて、太陽（夜は月）の向きで日の当たる所と陰を付ける（立体に見える）。地面に近い所は薄くする（斜面で板の切れた線が見えないように）。
+//     カメラが塊の中に入ると板は消し、height-fog.js の「雲の中」で全部を隠す（中は何も見えない）
+//   洞窟・地下壕の中（shut）と、縦穴の中は、どちらも出さない
+//   重さ：描画命令は山の雲 1（見える時だけ）。三角形は板 1 枚 2 つ（板は CLOUD.max 枚まで）。霧溜まりは描画命令なし（霧の計算に足すだけ）
+import * as pc from 'playcanvas';
+import { quads } from './hall-fire.js';
+import { skyNoise, setSkyFog } from '../world/dark-sky.js';
+import { setFogBank, bankAbove } from '../world/height-fog.js';
+
+// 霧溜まり：時刻ごとの上の面の高さ（m）と、中の濃さ（1 m あたり。0.42 で 7 m 先の 95% が隠れる）
+//   盆地の床はおおむね −1〜3 m、鏡湖のくぼみと北西の川の溝が −3 m より低い（2026-12-22 に測った）
+const BANK = {
+  morning: { top: -0.4, density: 0.45 },
+  day: { top: -2.4, density: 0.34 },
+  dusk: { top: -1.4, density: 0.4 },
+  night: { top: -0.9, density: 0.45 },
+};
+const BANK_SOFT = 2.4, BANK_AMP = 1.3;   // 上の面のぼかしの厚み・揺れ（m）
+// 山の雲：時刻ごとの量（0〜1）と、日の当たる所の明るさ（霧の色に掛ける）
+const CLOUDS = { morning: 1, day: 0.75, dusk: 0.85, night: 0.9 };
+const LIT = { morning: 1.9, day: 1.7, dusk: 1.6, night: 1.5 };
+const CLOUD = { lo: 44, hi: 112, groups: 26, gap: 30, max: 190 };
+
+const VS = /* glsl */ `
+attribute vec3 aPosition;
+attribute vec2 aUv0;
+attribute vec4 aColor;
+uniform mat4 matrix_viewProjection;
+varying vec2 vUv;
+varying vec4 vC;
+varying vec3 vW;
+void main() {
+  vUv = aUv0; vC = aColor; vW = aPosition;
+  gl_Position = matrix_viewProjection * vec4(aPosition, 1.0);
+}`;
+const FS = /* glsl */ `
+#include "gammaPS"
+#include "tonemappingPS"
+uniform vec3 uLit;
+uniform vec3 uShade;
+uniform vec3 uFog;
+uniform vec3 uSun;
+uniform vec3 uRight;
+uniform vec3 uUp;
+uniform vec3 uBack;
+uniform vec2 uFlow;
+uniform sampler2D uNoise;
+uniform sampler2D uGround;
+varying vec2 vUv;
+varying vec4 vC;   // r：霧を通して見える割合、g：板ごとの種、b：塊の中の高さ（0 下〜1 上）、a：濃さ
+varying vec3 vW;
+void main() {
+  vec2 p = vUv * 2.0 - 1.0;
+  float r2 = dot(p, p);
+  if (r2 > 1.0) discard;
+  // 縁のむら（雲の模様。板ごとに場所をずらし、ゆっくり流す）
+  vec4 n = texture2D(uNoise, vUv * 0.42 + vec2(vC.g * 7.0, vC.g * 3.0) + uFlow);
+  float nb = texture2D(uNoise, vUv * 1.1 - vec2(vC.g * 5.0, 0.0) + uFlow * 1.6).b;
+  float shape = (1.0 - r2) * (0.5 + 0.75 * n.r) + (nb - 0.5) * 0.35;
+  float a = smoothstep(0.1, 0.62, shape);
+  // 地面に近い所は薄く（地面の高さの絵：-20〜130 m）
+  float g = texture2D(uGround, (vW.xz + 240.0) / 480.0).r * 150.0 - 20.0;
+  a *= smoothstep(0.5, 7.0, vW.y - g);
+  // 板を球に見立てた面の向き（縁のむらで少し揺らす）。日の当たる側は明るく、下と奥は暗い
+  float z = sqrt(max(1.0 - r2, 0.0));
+  vec3 nn = normalize(uRight * (p.x + (n.g - 0.5) * 0.5) + uUp * (p.y + (nb - 0.5) * 0.4) + uBack * z);
+  float lit = clamp(dot(nn, uSun) * 0.55 + 0.45, 0.0, 1.0);
+  lit *= mix(0.62, 1.0, clamp(nn.y * 0.5 + 0.5, 0.0, 1.0)) * mix(0.8, 1.05, vC.b);
+  vec3 col = mix(uShade, uLit, lit);
+  col = mix(uFog, col, vC.r);
+  gl_FragColor = vec4(gammaCorrectOutput(toneMap(col)), clamp(a * vC.a, 0.0, 0.95));
+}`;
+
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const toLin = (c) => Math.pow(c, 2.2);
+
+/**
+ * @param {pc.AppBase} app
+ * @param {{ terrain: object, timeOfDay: object, seed?: number }} ctx
+ */
+export function createFogBanks(app, { terrain, timeOfDay, seed = 20261222 }) {
+  const device = app.graphicsDevice;
+  let sd = seed % 2147483647 || 1;
+  const rnd = () => { sd = (sd * 16807) % 2147483647; return (sd - 1) / 2147483646; };
+  const H = (x, z) => { const h = terrain.heightAt(x, z); return Number.isFinite(h) ? h : 200; };
+
+  // ---- 山の雲の塊を置く：斜面（高さ CLOUD.lo〜hi）の候補から、間を空けて選ぶ ----
+  const cand = [];
+  for (let x = -234; x <= 234; x += 6) for (let z = -234; z <= 234; z += 6) {
+    if (Math.hypot(x, z) > 236) continue;
+    const h = H(x, z);
+    if (h < CLOUD.lo || h > CLOUD.hi) continue;
+    const gx = (H(x + 3, z) - H(x - 3, z)) / 6, gz = (H(x, z + 3) - H(x, z - 3)) / 6;
+    cand.push({ x, z, h, gx, gz, s: Math.hypot(gx, gz), k: rnd() });
+  }
+  cand.sort((a, b) => a.k - b.k);
+  const groups = [];
+  for (const c of cand) {
+    if (groups.length >= CLOUD.groups) break;
+    if (rnd() > 0.35 + c.s) continue;   // 急な斜面ほど選ばれやすい（平らな頂の上は、人が歩くので少なめ）
+    if (groups.some((g) => Math.hypot(g.x - c.x, g.z - c.z) < CLOUD.gap)) continue;
+    groups.push(c);
+  }
+  const puffs = [];
+  for (const g of groups) {
+    // 斜面を下る向き（平らなら山の外へ）と、それに直角の向き
+    let nx = -g.gx, nz = -g.gz, L = Math.hypot(nx, nz);
+    if (L < 0.05) { nx = g.x; nz = g.z; L = Math.hypot(nx, nz) || 1; }
+    nx /= L; nz /= L;
+    const tx = -nz, tz = nx, R = 9 + rnd() * 6, n = 5 + Math.floor(rnd() * 4), q = rnd();
+    for (let i = 0; i < n && puffs.length < CLOUD.max; i++) {
+      const top = i >= n - 2;   // 上の段（小さく丸い頭）
+      const r = R * (top ? 0.45 + rnd() * 0.25 : 0.7 + rnd() * 0.3);
+      const along = (rnd() - 0.5) * 2.3 * R, out = R * (0.25 + rnd() * 0.45);
+      const x = g.x + tx * along + nx * out, z = g.z + tz * along + nz * out;
+      const y = Math.max(H(x, z), g.h - out * 0.6) + r * (top ? 0.95 + rnd() * 0.3 : 0.25 + rnd() * 0.35);
+      puffs.push({ x, y, z, r, seed: rnd(), ph: rnd() * 6.283, hi: top ? 0.85 : 0.25 + rnd() * 0.3, q, d: 0, a: 0 });
+    }
+  }
+
+  // ---- 地面の高さの絵（板が斜面に刺さる所を薄く。-20〜130 m を 0〜1。3.75 m ごと） ----
+  const GN = 128, gdata = new Uint8Array(GN * GN * 4);
+  for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
+    const h = H(-240 + (i + 0.5) * (480 / GN), -240 + (j + 0.5) * (480 / GN));
+    const v = Math.round(Math.min(1, Math.max(0, (h + 20) / 150)) * 255);
+    gdata.set([v, v, v, 255], (j * GN + i) * 4);
+  }
+  const groundTex = new pc.Texture(device, { name: 'fog-banks-ground', width: GN, height: GN, format: pc.PIXELFORMAT_RGBA8, mipmaps: false,
+    minFilter: pc.FILTER_LINEAR, magFilter: pc.FILTER_LINEAR, addressU: pc.ADDRESS_CLAMP_TO_EDGE, addressV: pc.ADDRESS_CLAMP_TO_EDGE });
+  groundTex.lock().set(gdata); groundTex.unlock();
+
+  // ---- 板（カメラを向く。毎フレーム遠い順に並べ直す） ----
+  const N = Math.max(1, puffs.length), Q = quads(device, N);
+  const mat = new pc.ShaderMaterial({ uniqueName: 'fog-banks-cloud', vertexGLSL: VS, fragmentGLSL: FS,
+    attributes: { aPosition: pc.SEMANTIC_POSITION, aUv0: pc.SEMANTIC_TEXCOORD0, aColor: pc.SEMANTIC_COLOR } });
+  mat.blendType = pc.BLEND_NORMAL; mat.depthWrite = false; mat.cull = pc.CULLFACE_NONE;
+  mat.setParameter('uNoise', skyNoise(device).tex);
+  mat.setParameter('uGround', groundTex);
+  mat.update();
+  const mi = new pc.MeshInstance(Q.mesh, mat);
+  mi.cull = false;
+  mi.drawOrder = 2;
+  const ent = new pc.Entity('mountain-clouds');
+  ent.addComponent('render', { meshInstances: [mi], castShadows: false, receiveShadows: false });
+  ent.enabled = false;
+  app.root.addChild(ent);
+
+  const order = puffs.map((_, i) => i);
+  const R = new pc.Vec3(), U = new pc.Vec3(), B = new pc.Vec3();
+  const lit = [0, 0, 0], shade = [0, 0, 0], fogc = [0, 0, 0], bankc = [0, 0, 0], skyc = [0, 0, 0];
+  const st = { top: BANK.day.top, density: 0, amount: 0, cloud: 0, time: 0, inside: 0 };
+  const bankArg = { top: 0, density: 0, soft: BANK_SOFT, amp: BANK_AMP, color: bankc, cloud: 0 };
+  let flowX = 0, flowZ = 0;
+
+  return {
+    /** 山の雲の塊の数・板の数（確かめ用） */
+    get counts() { return { groups: groups.length, puffs: puffs.length }; },
+    /** 今の値（確かめ用）：霧溜まりの上の面・濃さ、山の雲の量、カメラが雲の中にいる割合 */
+    get state() { return { ...st }; },
+    /**
+     * 毎フレーム。camera：カメラの入れ物、shut：洞窟・地下壕・縦穴の中（0〜1。その間は出さない）、scale：紹介の映像の間などに薄くする倍率
+     */
+    update(dt, camera, shut = 0, scale = 1) {
+      st.time += dt;
+      const cur = timeOfDay.current, kk = Math.min(1, dt * 0.4), off = 1 - shut;
+      const b = BANK[cur] || BANK.day;
+      st.top += (b.top - st.top) * kk;
+      st.density += (b.density * off * scale - st.density) * Math.min(1, dt * 2);
+      st.amount += ((CLOUDS[cur] ?? 0.8) * off * scale - st.amount) * Math.min(1, dt * 1.5);
+      // 色：霧の色（直線）から、雲の日の当たる所・陰、霧溜まりの色を作る
+      const fc = app.scene.fog.color;
+      fogc[0] = toLin(fc.r); fogc[1] = toLin(fc.g); fogc[2] = toLin(fc.b);
+      const L = LIT[cur] ?? 1.7;
+      for (let i = 0; i < 3; i++) { lit[i] = fogc[i] * L; shade[i] = fogc[i] * 0.62; bankc[i] = fogc[i] * 1.12; }
+      const cp = camera.getPosition();
+      // ---- 山の雲：カメラとの遠さ・霧・中にいるか ----
+      flowX += dt * 0.004; flowZ -= dt * 0.0017;
+      let inside = 0;
+      if (st.amount > 0.01) {
+        const t = st.time;
+        for (const p of puffs) {
+          const sw = Math.sin(t * 0.05 + p.ph);
+          p.cx = p.x + sw * 2.2; p.cy = p.y + Math.sin(t * 0.07 + p.ph * 1.7) * 0.7; p.cz = p.z + Math.cos(t * 0.043 + p.ph) * 1.6;
+          p.cr = p.r * (1 + 0.06 * Math.sin(t * 0.09 + p.ph * 2.3));
+          p.d = Math.hypot(p.cx - cp.x, p.cy - cp.y, p.cz - cp.z);
+          const amt = smooth(p.q * 0.55, p.q * 0.55 + 0.25, st.amount);   // 量が少ない時は、塊ごとに消える
+          inside = Math.max(inside, amt * smooth(1.05, 0.55, p.d / p.cr));
+          p.a = amt * smooth(0.9, 1.6, p.d / p.cr) * 0.92;   // 近づくと板は消す（中は霧で隠す）
+          p.fv = timeOfDay.fogVisibility ? timeOfDay.fogVisibility(p.d, cp.y, p.cy) : 1;
+        }
+      }
+      st.inside += (inside - st.inside) * Math.min(1, dt * 3);
+      st.cloud = st.inside;
+      // ---- 霧溜まりと雲の中を、霧の計算と空へ ----
+      bankArg.top = st.top; bankArg.density = st.density; bankArg.cloud = st.cloud;
+      setFogBank(bankArg);
+      const si = Math.max(app.scene.skyboxIntensity || 1, 1e-3);
+      for (let i = 0; i < 3; i++) skyc[i] = bankc[i] / si;
+      setSkyFog(bankAbove(cp.y), st.density, st.cloud, skyc);
+      // ---- 板を並べる ----
+      ent.enabled = st.amount > 0.01;
+      if (!ent.enabled) return;
+      R.copy(camera.right); U.copy(camera.up); B.copy(camera.forward).mulScalar(-1);
+      order.sort((i, j) => puffs[j].d - puffs[i].d);
+      for (let k = 0; k < N; k++) {
+        const p = puffs[order[k]], o = k * 12;
+        if (!p || p.a < 0.003) { Q.pos.fill(0, o, o + 12); for (let v = 0; v < 4; v++) Q.col[(k * 4 + v) * 4 + 3] = 0; continue; }
+        const s = p.cr, P = Q.pos;
+        const rx = R.x * s, ry = R.y * s, rz = R.z * s, ux = U.x * s, uy = U.y * s, uz = U.z * s;
+        P[o] = p.cx - rx - ux; P[o + 1] = p.cy - ry - uy; P[o + 2] = p.cz - rz - uz;
+        P[o + 3] = p.cx + rx - ux; P[o + 4] = p.cy + ry - uy; P[o + 5] = p.cz + rz - uz;
+        P[o + 6] = p.cx + rx + ux; P[o + 7] = p.cy + ry + uy; P[o + 8] = p.cz + rz + uz;
+        P[o + 9] = p.cx - rx + ux; P[o + 10] = p.cy - ry + uy; P[o + 11] = p.cz - rz + uz;
+        for (let v = 0; v < 4; v++) { const c = (k * 4 + v) * 4; Q.col[c] = p.fv; Q.col[c + 1] = p.seed; Q.col[c + 2] = p.hi; Q.col[c + 3] = p.a; }
+      }
+      Q.mesh.setPositions(Q.pos); Q.mesh.setColors(Q.col); Q.mesh.update(pc.PRIMITIVE_TRIANGLES);
+      mat.setParameter('uLit', lit); mat.setParameter('uShade', shade); mat.setParameter('uFog', fogc);
+      const sd2 = timeOfDay.skyDir, sy = Math.max(sd2.y, 0.15), sl = Math.hypot(sd2.x, sy, sd2.z) || 1;
+      mat.setParameter('uSun', [sd2.x / sl, sy / sl, sd2.z / sl]);
+      mat.setParameter('uRight', [R.x, R.y, R.z]); mat.setParameter('uUp', [U.x, U.y, U.z]); mat.setParameter('uBack', [B.x, B.y, B.z]);
+      mat.setParameter('uFlow', [flowX % 1, flowZ % 1]);
+    },
+  };
+}

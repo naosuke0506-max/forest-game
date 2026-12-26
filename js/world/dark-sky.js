@@ -21,6 +21,8 @@ uniform vec3 sky_cdark;   // 雲の陰の色
 uniform vec3 sky_clit;    // 雲の日の当たる所の色
 uniform vec4 sky_sun;     // xyz：太陽（夜は月）の向き、w：雲の縁の光の強さ
 uniform vec4 sky_flow;    // xy：風で流れた分（模様の uv）、z：雲の大きさ（uv の倍率）、w：使わない
+uniform vec4 sky_fogin;   // 霧溜まりと山の雲の中（2026-12-22。render/fog-banks.js）：x カメラの上の霧溜まりの厚み（m）、y 霧溜まりの濃さ（1 m あたり）、z 山の雲の中（0〜1）
+uniform vec3 sky_fogc;    // その色（空の写真の単位）
 float skyCloudAt(vec2 p, float h, float cover) {
 	vec4 n = texture2D(sky_noise, p);
 	float shape = n.r * 0.62 + n.g * 0.38 + (n.b - 0.5) * 0.3 + (n.a - 0.5) * 0.3;
@@ -50,6 +52,11 @@ vec3 darkSky(vec3 c, vec3 d) {
 		float sunA = pow(max(dot(d, sky_sun.xyz), 0.0), 6.0) * sky_sun.w;
 		acc += (1.0 - T) * sunA * sky_clit * 0.6;
 		c = mix(c, acc + T * c, smoothstep(-0.01, 0.16, d.y));   // 地平線の近くは靄に溶かす
+	}
+	// 霧溜まりの中・山の雲の中にいる時は、空も霧で隠す（真上ほど霧の層が薄いので少し見える）
+	if (sky_fogin.x * sky_fogin.y + sky_fogin.z > 0.0) {
+		float tb = sky_fogin.y * sky_fogin.x / max(d.y, 0.004);
+		c = mix(sky_fogc, c, exp(-tb) * (1.0 - sky_fogin.z));
 	}
 	return c;
 }
@@ -134,6 +141,7 @@ export function installDarkSky(device, q = 'medium') {
   uni = {
     noise: sc.resolve('sky_noise'), mood: sc.resolve('sky_mood'), tint: sc.resolve('sky_tint'), glow: sc.resolve('sky_glow'),
     cdark: sc.resolve('sky_cdark'), clit: sc.resolve('sky_clit'), sun: sc.resolve('sky_sun'), flow: sc.resolve('sky_flow'),
+    fogin: sc.resolve('sky_fogin'), fogc: sc.resolve('sky_fogc'),
   };
   uni.noise.setValue(skyNoise(device).tex);
   push();
@@ -143,6 +151,21 @@ function push() {
   if (!uni) return;
   uni.mood.setValue(st.mood); uni.tint.setValue(st.tint); uni.glow.setValue(st.glow);
   uni.cdark.setValue(st.cdark); uni.clit.setValue(st.clit); uni.sun.setValue(st.sun); uni.flow.setValue(st.flow);
+  uni.fogin.setValue(skyFog.v); uni.fogc.setValue(skyFog.c);
+}
+const skyFog = { v: new Float32Array(4), c: new Float32Array(3) };
+
+/**
+ * 霧溜まりの中・山の雲の中で、空も隠す（2026-12-22。render/fog-banks.js が毎フレーム呼ぶ）
+ * @param {number} thick カメラの上の霧溜まりの厚み（m）
+ * @param {number} density 霧溜まりの濃さ（1 m あたり）
+ * @param {number} cloud 山の雲の中（0〜1）
+ * @param {number[]} color 霧の色（空の写真の単位）
+ */
+export function setSkyFog(thick, density, cloud, color) {
+  skyFog.v[0] = thick; skyFog.v[1] = density; skyFog.v[2] = cloud;
+  skyFog.c[0] = color[0]; skyFog.c[1] = color[1]; skyFog.c[2] = color[2];
+  if (uni) { uni.fogin.setValue(skyFog.v); uni.fogc.setValue(skyFog.c); }
 }
 
 /**
