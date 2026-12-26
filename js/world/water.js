@@ -214,13 +214,13 @@ export function createWater(app, land, terrain = null) {
   const FALLS = R.falls || [R.fall];
   /**
    * 滝の線の、上から t（0〜1。高さの割合）の所の前への出（m）。滝壺の場所（t = 1）は前と同じ
-   *   地上の滝：落ち口から前へ飛び出し、放物線で落ちる（前への出 ∝ √t。2026-12-22 に作り直した。前は崖の坂に沿って這う板で、
-   *   横から見ると坂に貼った白い帯だった。線が地面から 4.5 m 以上離れることを計算で確かめた）
+   *   地上の滝：落ち口から前へ飛び出し、弧を描いて落ちる（前への出 ∝ t^0.6。2026-12-22 に作り直した。前は崖の坂に沿って這う板で、
+   *   横から見ると坂に貼った白い帯だった。中瀑・天瀑の線が地面から 3.2 m 以上離れることを計算で確かめた。√t だと落ち口の先が平らに張り出して板に見えた）
    *   洞窟の中へ落ちる滝（toCave）：真下へ落ち、落ちながら少し崖から離れる（bulge。前と同じ）
    */
   const outAt = (f, t) => (f.toCave
     ? -0.3 + (f.bulge ?? 2.6) * Math.sin(t * Math.PI * 0.5) ** 0.7
-    : -0.3 + (f.run + (f.bulge ?? 2.6)) * Math.max(0, t) ** (f.small ? 0.6 : 0.5));
+    : -0.3 + (f.run + (f.bulge ?? 2.6)) * Math.max(0, t) ** 0.6);
 
   // ---- 水面（川・泉の池・小川）：1 つの形。頂点の色の濃さ（a）で透け具合を決める ----
   const pos = [], nor = [], uv = [], col = [], idx = [];
@@ -260,7 +260,18 @@ export function createWater(app, land, terrain = null) {
     for (let s = R.sLip + 0.5; s < L; s += 3) low.push(s);
     low.push(R.sPool - 0.5, R.sPool + 0.5, L);
     low.sort((a, b) => a - b);
-    strip(at, up, (s) => R.widthAt(s) / 2 + extra(lipS - s), R.levelAt);
+    // 落ち口の脇で、岸が崖の縁で下がっている所（水面の下の地面が 1 m より深く、真ん中から 1.2 m より外）は水面を消す
+    // （2026-12-22：滝が前へ飛び出すようになって、落ち口の脇に崖の外へはみ出した水面が青緑の板に見えた）
+    const lipFade = (x, z) => {
+      let k = 1;
+      for (const f of FALLS) {
+        if (f.toCave || f.spring || Math.hypot(x - f.x, z - f.z) > 8) continue;
+        const l = Math.abs((x - f.x) * -f.dz + (z - f.z) * f.dx);
+        k = Math.min(k, 1 - smooth(1.0, 1.8, f.top + 0.2 - groundAt(x, z)) * smooth(1.2, 2.2, l));
+      }
+      return k;
+    };
+    strip(at, up, (s) => R.widthAt(s) / 2 + extra(lipS - s), R.levelAt, () => false, lipFade);
     strip(at, low, (s) => R.widthAt(s) / 2 + extra(L - s), (s) => (s < R.sPool + 0.5 ? poolLv : R.levelAt(s)));
   }
   // 湧泉の泉の池（丸）と小川。湖に近づくと薄くなって湖の水面に入れ替わる（重なる所で二重に濃くならない）。
@@ -380,15 +391,15 @@ export function createWater(app, land, terrain = null) {
   const fallTime = (d) => (Math.sqrt(V0 * V0 + 2 * G * Math.max(0, d)) - V0) / G;
   const SCROLL = 0.5;
   const LAYERS = [
-    { side: 1, k: SCROLL, u: 1, us: 0, rgb: [0.44, 0.53, 0.57], a: 0.9, wide: 0.96 },     // 奥（崖の側）：水の体（暗めの青みのある灰色。手前の白い筋と束が浮いて見える）
-    { side: -1, k: 0.3, u: 1.6, us: 0.37, rgb: [1, 1, 1], a: 0.72, wide: 1.06 },         // 手前：白い筋
+    { side: 1, k: SCROLL, u: 1, us: 0, rgb: [0.4, 0.49, 0.53], a: 0.85, wide: 0.96 },     // 奥（崖の側）：水の体（暗めの青みのある灰色。手前の白い筋と束が浮いて見える）
+    { side: -1, k: 0.3, u: 1.6, us: 0.37, rgb: [0.95, 0.97, 0.98], a: 0.6, wide: 1.06 },         // 手前：白い筋
   ];
   const GLASS = [0.3, 0.42, 0.42];   // 落ち口のつやのある水の色（川の水の色に近い）
   const COLS = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1];
   /** 水の柱の厚み（m。前後）：落ちるほど空気を含んで太る */
   const depthAt = (f, t) => (f.small ? 0.25 + 0.8 * t : (0.5 + 2.6 * t) * Math.min(1.15, f.width / 6.5) * (f.dim ? 0.8 : 1));
   /** 水の柱の幅の半分（m）：落ちるほど広がる */
-  const halfAt = (f, t) => (f.width / 2 + 0.6) * (1 + t * 0.3);
+  const halfAt = (f, t) => (f.width / 2 + 0.6 * smooth(0, 0.12, t)) * (1 + t * 0.3);   // 落ち口では川の幅に合わせる
   /**
    * 滝の線の t の所：真ん中の前への出 o・高さ y と、進む向き（前 to・上 ty）、裏の向き（bo・by：落ち口では下、下では崖の方）
    */
@@ -441,10 +452,10 @@ export function createWater(app, land, terrain = null) {
         for (let r = 0; r <= ROWS; r++) {
           const t = (r / ROWS) ** 2;   // 上ほど細かく（落ち口の丸い曲がり）
           const J = jetAt(f, t), D = depthAt(f, t), hw = halfAt(f, t) * L.wide;
-          const glass = lip ? 1 - smooth(0.004, 0.06, t) : 0;                     // 落ち口のつやのある水
+          const glass = lip ? 1 - smooth(0.002, 0.03, t) : 0;                     // 落ち口のつやのある水（縁を越えてすぐ白くなる）
           const fade = (f.spring ? smooth(0, 0.1, t) : 1)                          // 湧き出る所
-            * (1 - 0.5 * smooth(0.82, 1, t))                                       // 下の端（しぶきが覆う）
-            * (L.side < 0 ? smooth(0.02, 0.12, t) : 1);                            // 手前の白い筋は、落ちてから出る
+            * (1 - 0.25 * smooth(0.9, 1, t))                                       // 下の端（水面へ入るまで見せる。しぶきと泡が覆う）
+            * (L.side < 0 ? smooth(0.004, 0.05, t) : 1);                           // 手前の白い筋は、縁を越えてから出る
           // 天坑へ落ちる滝：ふちより下は穴の中で暗い。dim：洞窟の中の滝（冥瀑。⑩）は全体を暗く
           const dark = darkAt(f, J.y);
           const rgb = L.rgb.map((c, j) => lerp(c, GLASS[j], glass) * dark);
@@ -513,16 +524,16 @@ export function createWater(app, land, terrain = null) {
         const b = (rs() * 2 - 1) * 0.9;                        // 前後の場所（-1 が外側、1 が崖の側）
         const t0 = (f.spring ? 0.05 : 0.004) + 0.2 * Math.abs(a) ** 2.5 + rs() * 0.05;   // 端ほど下から始まる
         const w0 = (0.35 + rs() * 0.45) * wScale * (1 - 0.35 * Math.abs(a) ** 2);
-        const k = 0.34 + rs() * 0.24, ph = rs() * 3, bright = 0.82 + rs() * 0.18, A = (0.55 + rs() * 0.35) * (f.small ? 0.8 : 1);
+        const k = 0.34 + rs() * 0.24, ph = rs() * 3, bright = 0.62 + rs() * 0.34, A = (0.45 + rs() * 0.35) * (f.small ? 0.8 : 1);   // 明るさ・濃さをまちまちに（白一色に見えないように）
         const base = rows.length;
         for (let r = 0; r <= R; r++) {
           const t = t0 + (1 - t0) * (r / R) ** 1.6;
           const J = jetAt(f, t), D = depthAt(f, t), hw = halfAt(f, t);
           const P = jetPoint(f, J, a * hw * 0.92, b * D * 0.5);
           rows.push({ x: P[0], y: P[1], z: P[2], tx: f.dx * J.to, ty: J.ty, tz: f.dz * J.to, w: w0 * (1 + 1.4 * t) });
-          const glass = lip ? 1 - smooth(0.004, 0.07, t) : 0;
-          const dark = darkAt(f, J.y), c = bright * dark;
-          const al = A * smooth(t0, t0 + 0.07, t) * (1 - 0.6 * smooth(0.86, 1, t)) * (1 - 0.3 * Math.abs(a) ** 3);
+          const glass = lip ? 1 - smooth(0.002, 0.035, t) : 0;
+          const dark = darkAt(f, J.y), c = lerp(bright, 1, smooth(0.65, 1, t)) * dark;   // 下ほど空気を含んで白い
+          const al = A * smooth(t0, t0 + 0.07, t) * (1 - 0.3 * smooth(0.92, 1, t)) * (1 - 0.3 * Math.abs(a) ** 3);
           const v = fallTime(f.top - J.y) * k + ph;
           for (const u of [0, 1]) {
             sp.push(P[0], P[1], P[2]); sn.push(0, 1, 0); su.push(u, v);
@@ -572,7 +583,7 @@ export function createWater(app, land, terrain = null) {
   // ---- 滝壺の泡（2026-12-20 に作り直した）：丸い形に巻いた泡の絵を、回る向き（横）と外へ（縦）ずらす。4 つの滝で 1 つの形 ----
   const foamMat = new pc.StandardMaterial();
   foamMat.diffuse = new pc.Color(0.9, 0.93, 0.95);
-  foamMat.emissive = new pc.Color(0.04, 0.045, 0.05);
+  foamMat.emissive = new pc.Color(0.07, 0.075, 0.08);   // 崖の影の中でも、暗い水より白く見える分だけ（2026-12-22）
   foamMat.opacityMap = foamTexture(device); foamMat.opacityMapChannel = 'a';
   foamMat.opacityVertexColor = true; foamMat.opacityVertexColorChannel = 'a';
   foamMat.blendType = pc.BLEND_NORMAL;
@@ -582,9 +593,11 @@ export function createWater(app, land, terrain = null) {
     const fp = [], fn = [], fu = [], fc = [], fi = [], SEG = 24, RINGS = [0, 0.18, 0.42, 0.7, 1], ALPHA = [0.95, 0.9, 0.72, 0.35, 0];
     for (const p of pools) {
       const f = p.f, Rf = f.small ? 2 : f.toCave ? f.width * 0.8 : f.width * 1.05, base = fp.length / 3;
+      // 向きごとの半径のでこぼこ（2026-12-22：丸くそろった泡は、床に当たった光の輪に見えた）。下流の向きへ長く流れる
+      const wob = (ang) => 1 + 0.22 * Math.sin(ang * 3 + p.x) + 0.12 * Math.sin(ang * 7 + p.z) + 0.35 * Math.max(0, Math.cos(ang - Math.atan2(f.dz, f.dx)));
       for (let j = 0; j < RINGS.length; j++) for (let k = 0; k <= SEG; k++) {
-        const a = (k / SEG) * Math.PI * 2;
-        fp.push(p.x + Math.cos(a) * Rf * RINGS[j], p.y + 0.04, p.z + Math.sin(a) * Rf * RINGS[j]);
+        const a = (k / SEG) * Math.PI * 2, r = Rf * RINGS[j] * (j ? wob(a) : 1);
+        fp.push(p.x + Math.cos(a) * r, p.y + 0.04, p.z + Math.sin(a) * r);
         const d = f.dim ?? 1;
         fn.push(0, 1, 0); fu.push((k / SEG) * 3, (RINGS[j] * Rf) / 2.2); fc.push(d, d, d, ALPHA[j]);
       }
@@ -623,7 +636,7 @@ export function createWater(app, land, terrain = null) {
       const f = p.f, drop = f.top - f.bottom;
       const S = f.small ? 0.3 : Math.min(1.25, Math.max(0.4, Math.sqrt(drop / 40) * (f.width / 6.5)));
       const lum = (f.toCave ? 0.55 : 1) * (f.dim ?? 1) ** 1.5;   // 天坑の穴の中は暗い。洞窟の中の滝（dim）はもっと暗い
-      const amax = f.small ? 0.3 : f.dim ? 0.42 : 0.55;
+      const amax = f.small ? 0.32 : f.dim ? 0.45 : 0.62;
       const hw = halfAt(f, 1);
       const nC = f.small ? 6 : f.toCave ? 14 : 24, nV = f.small ? 0 : f.toCave ? 8 : 12, nD = f.small ? 4 : f.toCave ? 8 : 14;
       for (let i = 0; i < nC; i++) puffs.push({ kind: 'cloud', p, S, amax, lum, ph: i / nC + rp() * 0.2, life: 3 + rp() * 2.5, lat: (rp() - 0.5) * 2, fwd: rp(), rise: 0.6 + rp() * 0.8, hw });
@@ -678,12 +691,12 @@ export function createWater(app, land, terrain = null) {
       const age = (time / q.life + q.ph) % 1;
       let x, y, z, sz, a;
       if (q.kind === 'cloud') {
-        const fwd = 0.2 + q.fwd * 2.4 * q.S + age * 3.6 * q.S;
-        const lat = q.lat * q.hw * (0.75 + age * 0.45);
+        const fwd = -0.6 + q.fwd * 2.2 * q.S + age * 3.6 * q.S;
+        const lat = q.lat * q.hw * (0.8 + age * 0.5);
         x = p.x + f.dx * fwd - f.dz * lat; z = p.z + f.dz * fwd + f.dx * lat;
-        y = p.y + 0.3 * q.S + age * q.rise * 3.2 * q.S;
-        sz = q.S * (1.1 + age * 2.6);
-        a = q.amax * Math.sin(Math.PI * age) ** 1.3;
+        y = p.y + 0.15 * q.S + age * q.rise * 3.4 * q.S;
+        sz = q.S * (1.0 + age * 2.8);
+        a = q.amax * (1 - age) ** 1.1 * smooth(0, 0.12, age);   // 水面で湧いた所がいちばん濃い（2026-12-22）
       } else if (q.kind === 'veil') {
         // 落ちる水のまわり：柱の外側へ離れながら、少しずつ下りて広がる
         const t = Math.min(1, q.t0 + age * 0.25), J = jetAt(f, t), D = depthAt(f, t);
