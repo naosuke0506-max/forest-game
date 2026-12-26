@@ -243,6 +243,34 @@ export function createCape(body, cape, scale) {
       for (const c of chains) for (let j = 1; j < c.p.length; j++) if (c.p[j].y < fy) c.p[j].y = fy;
     }
   }
+  /**
+   * 確かめ用（作業用の試験が globalThis.__capeProbe に入れ物を置いた時だけ。ふだんは何もしない）：
+   *   in＝鎖の点が体の筒に入った数・through＝胴の向こう側（休みの形と逆の側）へ抜けた点の数・dev＝休みの形からの振れが 75° を越えた点の数・
+   *   fold＝鎖が 100° より大きく折れた所の数・devMax＝振れの最大（度）・pts＝数えた点の数
+   */
+  const torso = caps.filter((c) => /^(Hip|Spine|Neck)/.test(c.a.name));
+  function probe(P) {
+    P.frames = (P.frames || 0) + 1;
+    for (const c of chains) for (let j = 1; j < c.p.length; j++) {
+      const p = c.p[j];
+      P.pts = (P.pts || 0) + 1;
+      for (const cp of caps) if (axisDist(p, cp.a.getPosition(), cp.b.getPosition()) < cp.r * 0.9) { P.in = (P.in || 0) + 1; break; }
+      for (const cp of torso) {
+        const A = cp.a.getPosition(), B = cp.b.getPosition();
+        axisDist(p, A, B); _s1.sub2(p, _v3);
+        axisDist(c.rest[j], A, B); _s2.sub2(c.rest[j], _v3);
+        if (_s1.y > -0.5 && _s1.dot(_s2) < 0 && _s1.length() < 0.6) { P.through = (P.through || 0) + 1; break; }
+      }
+      _s1.sub2(p, c.p[0]).normalize(); _s2.sub2(c.rest[j], c.rest[0]).normalize();
+      const dev = Math.acos(Math.max(-1, Math.min(1, _s1.dot(_s2)))) * 180 / Math.PI;
+      P.devMax = Math.max(P.devMax || 0, dev);
+      if (dev > 75) P.dev = (P.dev || 0) + 1;
+      if (j + 1 < c.p.length) {
+        _s1.sub2(p, c.p[j - 1]).normalize(); _s2.sub2(c.p[j + 1], p).normalize();
+        if (_s1.dot(_s2) < Math.cos(100 * Math.PI / 180)) P.fold = (P.fold || 0) + 1;
+      }
+    }
+  }
   /** 骨を、鎖の点に合わせる（上から順に。首の根もとは背骨のまま） */
   function apply() {
     anchorW.getTranslation(_v); anchorBone.setPosition(_v); anchorBone.setRotation(anchorQ);
@@ -295,6 +323,7 @@ export function createCape(body, cape, scale) {
         restWorld();
       }
       apply();
+      if (globalThis.__capeProbe) probe(globalThis.__capeProbe);
     },
     reset,
     setVisible(v) { ent.enabled = v; },
