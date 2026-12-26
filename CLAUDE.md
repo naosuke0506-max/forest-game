@@ -87,10 +87,15 @@
     湧泉（泉の池と小川）の形は `landform.js` の `SPRING`・`BROOK`（`land.spring`。岩は `springRocks`）。透ける物の描く順番は `calculateSortDistance`（幕 → 泡 → しぶき）。
     **描画の部品（render）に付ける形に見える範囲の箱を決めるときは `entity.render.customAabb` に渡す**（形の `setCustomAabb` は部品が付ける時に消す。2026-12-20：しぶきが描かれなかった）。
     水を直す時は、作業用の場所の `wflive.js`（本物のページを 1 回開き、`live_cmd.json` の番号を変えるたびに water.js を読み込み直して撮る）が速い。前と同じ所を撮るのは `wfshot.js`
+    2026-12-22 に滝を作り直した（利用者の指示「立体感が無く、のっぺりしている。横や斜めから見ても、滝だけを見ても滝と分かるように」。`docs/DESIGN.md` の「洞窟で外へ飛ばされる不具合と、滝の作り直し」）：
+    地上の滝は落ち口から弧を描いて落ちる（`outAt`。前への出は t^0.6）。幕の奥と手前の間に厚み（`depthAt`）、カメラを向く水の束（`updateStrands`）、しぶきは霧・薄い霧・水しぶきの粒の 3 つ。
+    滝の線を変えたら、作業用の場所の `m15/arc.mjs`（水が地面から離れているか）、`m14/watercount.mjs`（三角形・頂点を数える）を回し、`m9/live.js` で前・斜め・横・滝壺・崖の上から撮る（`m9/cmd21.json`〜`cmd24.json`）
   - **マップ③：垂冰窟と古蹟**（2026-12-20。`docs/DESIGN.md` の「マップ③：垂冰窟と古蹟」）：縦穴・裂け目・池・石段の線は `js/world/spire-plan.js`（`land.spire`。`landform.js` が作り、`heightAt` を削る）、
     岩の壁・細かい地面・池・針は `js/world/spire.js`、石段と古蹟の石は `js/world/ruins.js`（村の入れ物。切り石 `ashlar`・敷石 `flags` は大廳の画像の使い回し）、古蹟の配置は `js/world/ruins-plan.js`（`plan.ruins`）。
     地面の網は縦穴のまわりだけ抜いて細かく作り直す（`terrain.js` の `patched`・`hole`）。石段の床は扇の面（`floors.addSurface`。前の 5° ごとの坂は、すき間から落ちた）。針の姿は案 A（❓）。
     直したら、作業用の場所の `m6/spwalk.mjs`（計算だけ 18 項目）と `spshot3.js`（本物のページで撮る。撮る時だけ `player.camera.camera.nearClip = 1.3` で手元の武器を写さない）を回す
+    縦穴の壁の押し返し（`spire-plan.js` の `wallResolve`）は、壁から 0.6 m までの、縦穴の底にいる人だけを押す（2026-12-22：遠い人まで押していたので、下の洞窟の上り道や崖のふもとを歩く人が縦穴の底へ飛ばされた。
+    押し返しの場を足す・変える時は、作業用の場所の `m15/simwalk.mjs`（洞窟と地上を歩かせ、横へ飛ぶ回数を数える）・`m15/pushscan.mjs` を回す）
   - **マップ④：廢營と地下壕**（2026-12-20。`docs/DESIGN.md` の「マップ④：廢營と地下壕」。形・名前・数は Claude の案 ❓）：地下壕の計算（切り通し・通路・部屋 5 つ・縦穴の螺旋の階段・縦坑舎・床の層・壁の場・暗さ `dark`・カメラ `camOk`・視線 `voidAt`）は `js/world/bunker-plan.js`（`land.bunker`。`landform.js` が作り、`heightAt` を削る）、
     形と家具・灯りは `js/world/bunker.js`（廢營の灯りも一緒に描く＝`lamps` の `blink`（点滅）・`night`（夜だけ）・`flood`）。廢營の配置は `js/world/base-plan.js`（`plan.base`。角度と半径で書く。崖の縁は `edge(a)`）、
     形・床・当たり判定・視線は `js/world/base.js`（村の入れ物）、金網と鉄条網の透ける板と探照灯の光の筋は `createBaseFx`。軍の車は `assets/village/military.glb`（`make_vehicles.py` を `SET=military`。`village-items.js` が `mil_` の車を置く時だけ読む）。

@@ -224,10 +224,17 @@ export function createSpirePlan(seed, base, { size = 640, seg = 256 } = {}) {
     if (p.y === undefined || p.y === null || far(p.x, p.z)) return;
     const s = sd(p.x, p.z);
     if (s < -radius - 0.02) return;
+    // 壁のすぐそば（壁から 0.6 m まで入り込んだ人）だけ押す（2026-12-22）。前は壁から遠い人も押していたので、
+    // 崖のふもとの地面や、下の洞窟（上り道 up-a）を歩く人を、縦穴の中へ 10〜37 m も引き込んでいた（「外の決まった所へ飛ばされる」不具合）
+    if (s > radius + 0.6) return;
     // 押し出す先が岩の中（その場所の地面が、足から上がれる段差 0.65 m より高い）のときだけ。浅い所（裂け目の口の外・石段の上の端）は止めない
     const [gx, gz] = grad(p.x, p.z), gl = Math.hypot(gx, gz) || 1;
     const ox = p.x + (gx / gl) * (radius + 0.05), oz = p.z + (gz / gl) * (radius + 0.05);
     if (!(base(ox, oz) > p.y + 0.65)) return;
+    // 縦穴・裂け目の底にいる人だけ。地上（掘る前の地面の高さ）に立つ人と、底より深い所（地下の洞窟）にいる人は押さない
+    if (p.y > base(p.x, p.z) - 0.65) return;
+    const ix = p.x - (gx / gl) * (Math.max(0, s) + 0.1), iz = p.z - (gz / gl) * (Math.max(0, s) + 0.1);
+    if (p.y < floorAt(ix, iz) - 2.5) return;
     const push = s + radius + 0.02;
     p.x -= (gx / gl) * push; p.z -= (gz / gl) * push;
   }
