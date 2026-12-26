@@ -20,6 +20,14 @@ const HEIGHT_FOG_PS = `
 		uniform vec4 fog_flow;     // 霧のむら（2026-12-21）：xy 風で流れた分（模様の uv）、z 霧の底の高さの揺れ（m）、w 濃さの揺れ（割合）
 		uniform sampler2D fog_noise;   // 雲と同じ模様（world/dark-sky.js）
 		uniform vec4 fog_grade;    // 色の調子：x 鮮やかさ、yzw 掛ける色
+		// 霧溜まりと山の雲の中（2026-12-22。利用者の指示「霧は低い場所にかかり、霧が濃く、中が全く見えない」。render/fog-banks.js が決める）
+		uniform vec4 fog_bank;     // x 霧溜まりの上の面の高さ（m）、y 濃さ（1 m あたり。0 で無し）、z 上の面のぼかしの厚み（m）、w 上の面の揺れ（m）
+		uniform vec4 fog_bankc;    // xyz 霧溜まり・雲の中の色（直線の色）、w 山の雲の中（0〜1。カメラが雲の塊の中にいる割合）
+		// 霧溜まりの濃さ（高さ y で。上の面より s/2 下は 1、s/2 上は 0、間は直線）を、a（＝上の面 − s/2）から y まで足した物
+		float fogBankF(float y, float a, float s) {
+			float u = min(y - a, s);
+			return u <= 0.0 ? u : u - u * u / (2.0 * s);
+		}
 		// カメラ（y0）から見る所（y1）までの線の上の、霧の濃さの平均（0〜1）。base：霧の底の高さ
 		float heightFogK(float y0, float y1, float base) {
 			float lo = max(min(y0, y1) - base, 0.0);
@@ -43,6 +51,18 @@ const HEIGHT_FOG_PS = `
 			}
 			float t = depth * fog_density * dens * heightFogK(camW.y, posW.y, base);
 			vec3 c = mix(fog_color * dBlendModeFogFactor, color, clamp(exp(-t * t), 0.0, 1.0));
+			// 霧溜まり（低い所に溜まる濃い霧）と山の雲の中：見る所までの線が霧の中を通る長さだけ、濃く隠す（指数。中は数 m 先も見えない）
+			if (fog_bank.y + fog_bankc.w > 0.0) {
+				float dist = length(posW - camW), tau = fog_bankc.w * 0.42 * dist;
+				if (fog_bank.y > 0.0) {
+					float nb = texture2D(fog_noise, posW.xz * (1.0 / 47.0) - fog_flow.xy * 2.3).b;
+					float s = fog_bank.z, a = fog_bank.x + fog_bank.w * (nb * 2.0 - 1.0) - 0.5 * s;
+					float lo = min(camW.y, posW.y), hi = max(camW.y, posW.y);
+					float avg = hi - lo > 0.05 ? (fogBankF(hi, a, s) - fogBankF(lo, a, s)) / (hi - lo) : clamp((a + s - lo) / s, 0.0, 1.0);
+					tau += fog_bank.y * dist * avg;
+				}
+				c = mix(fog_bankc.xyz * dBlendModeFogFactor, c, exp(-tau));
+			}
 			// 色の調子（2026-12-21。ダークファンタジー）：時刻ごとに鮮やかさを落とし、色を寄せる（森の中だけ。大廳と題の画面は霧の形が違うので変わらない）
 			float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
 			return mix(vec3(lum), c, fog_grade.x) * fog_grade.yzw;
@@ -54,7 +74,8 @@ const HEIGHT_FOG_PS = `
 `;
 const CALL = 'addFog(gl_FragColor.rgb)';
 
-let uniform = null, flowU = null, gradeU = null;
+let uniform = null, flowU = null, gradeU = null, bankU = null, bankCU = null;
+const bank = new Float32Array(4), bankC = new Float32Array(4);
 const value = new Float32Array(4), flow = new Float32Array(4), grade = new Float32Array([1, 1, 1, 1]);
 const params = { base: 0, invH: 0, haze: 1, on: 0, density: 0, amp: 0, vary: 0 };
 const WIND = [0.0016, -0.0007];   // 霧のむらが流れる速さ（模様の uv / 秒。雲とは違う向き）
@@ -74,6 +95,8 @@ export function installHeightFog(device) {
   flowU = device.scope.resolve('fog_flow');
   gradeU = device.scope.resolve('fog_grade');
   gradeU.setValue(grade);
+  bankU = device.scope.resolve('fog_bank'); bankCU = device.scope.resolve('fog_bankc');
+  bankU.setValue(bank); bankCU.setValue(bankC);
   device.scope.resolve('fog_noise').setValue(skyNoise(device).tex);
   setHeightFog(null);
   return true;
@@ -102,6 +125,42 @@ export function setHeightFog(h, density = params.density) {
 export function setSceneGrade(g) {
   if (g) grade.set(g); else grade.set([1, 1, 1, 1]);
   gradeU?.setValue(grade);
+}
+
+/**
+ * 霧溜まりと山の雲の中（2026-12-22。render/fog-banks.js が毎フレーム呼ぶ）
+ * @param {{ top: number, density: number, soft: number, amp: number, color: number[], cloud: number }} b top：霧溜まりの上の面の高さ（m）、
+ *   density：中の濃さ（1 m あたり。0 で無し）、soft：上の面のぼかしの厚み（m）、amp：上の面の揺れ（m）、color：色（直線の色）、cloud：山の雲の中（0〜1）
+ */
+export function setFogBank(b) {
+  bank[0] = b.top; bank[1] = b.density; bank[2] = Math.max(0.2, b.soft); bank[3] = b.amp;
+  bankC[0] = b.color[0]; bankC[1] = b.color[1]; bankC[2] = b.color[2]; bankC[3] = b.cloud;
+  bankU?.setValue(bank); bankCU?.setValue(bankC);
+}
+
+/**
+ * 霧溜まりを通して、2 つの所の間が何割見えるか（0〜1。shader と同じ計算。上の面の揺れは真ん中で見る）。bot の目に使う。
+ * 山の雲の中（bankC[3]）は、この iPad のカメラのまわりのことなので入れない（ほかの所の bot まで見えなくなるため）
+ */
+export function bankVisibility(x0, y0, z0, x1, y1, z1) {
+  if (bank[1] <= 0) return 1;
+  const dist = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
+  let tau = 0;
+  {
+    const s = bank[2], a = bank[0] - 0.5 * s;
+    const F = (y) => { const u = Math.min(y - a, s); return u <= 0 ? u : u - (u * u) / (2 * s); };
+    const lo = Math.min(y0, y1), hi = Math.max(y0, y1);
+    const avg = hi - lo > 0.05 ? (F(hi) - F(lo)) / (hi - lo) : Math.min(1, Math.max(0, (a + s - lo) / s));
+    tau += bank[1] * dist * avg;
+  }
+  return Math.exp(-tau);
+}
+
+/** 霧溜まりの、高さ y より上の厚み（濃さ 1 の m に直した物。空の色に使う） */
+export function bankAbove(y) {
+  if (bank[1] <= 0) return 0;
+  const s = bank[2], a = bank[0] - 0.5 * s, u = Math.min(y - a, s);
+  return 0.5 * s - (u <= 0 ? u : u - (u * u) / (2 * s));
 }
 
 /** 毎フレーム：霧のむらを風で流す */

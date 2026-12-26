@@ -96,8 +96,14 @@ function curtainTexture(device) {
     const x = rnd() * W, y = rnd() * H, rw = 2 + rnd() * 7, rh = 10 + rnd() * 34, a = (0.1 + rnd() * 0.25).toFixed(3);
     wrapDraw(W, H, x - rw, y - rh, rw * 2, rh * 2, (px, py) => blob(g, px + rw, py + rh, rw, rh, a));
   }
+  // 短い水の塊（2026-12-22 の 2 回目。利用者の指示「滝が停止しているように見える」）：長い筋だけだと、流しても止まった線に見えた。
+  //   短く濃い塊が下へ流れていくのが、動いている目印になる
+  for (let i = 0; i < 90; i++) {
+    const x = rnd() * W, y = rnd() * H, rw = 2 + rnd() * 6, rh = 3 + rnd() * 9, a = (0.18 + rnd() * 0.32).toFixed(3);
+    wrapDraw(W, H, x - rw, y - rh, rw * 2, rh * 2, (px, py) => blob(g, px + rw, py + rh, rw, rh, a));
+  }
   for (let i = 0; i < 170; i++) {
-    const x = rnd() * W, w = 0.5 + rnd() * 2, y = rnd() * H, len = 30 + rnd() * 170, a = 0.2 + rnd() * 0.6;
+    const x = rnd() * W, w = 0.5 + rnd() * 2, y = rnd() * H, len = 18 + rnd() * 90, a = 0.2 + rnd() * 0.6;
     wrapDraw(W, H, x, y, w, len, (px, py) => {
       const gr = g.createLinearGradient(0, py, 0, py + len);
       gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.25, `rgba(255,255,255,${a.toFixed(3)})`);
@@ -123,14 +129,26 @@ function strandTexture(device) {
     const x = W * 0.15 + rnd() * W * 0.7, y = rnd() * H, rw = 3 + rnd() * 8, rh = 14 + rnd() * 40, a = (0.12 + rnd() * 0.25).toFixed(3);
     wrapDraw(W, H, x - rw, y - rh, rw * 2, rh * 2, (px, py) => blob(g, px + rw, py + rh, rw, rh, a));
   }
+  // 短い水の塊（2026-12-22 の 2 回目）：束が下へ流れて見える目印
+  for (let i = 0; i < 34; i++) {
+    const x = W * 0.2 + rnd() * W * 0.6, y = rnd() * H, rw = 4 + rnd() * 9, rh = 4 + rnd() * 10, a = (0.3 + rnd() * 0.4).toFixed(3);
+    wrapDraw(W, H, x - rw, y - rh, rw * 2, rh * 2, (px, py) => blob(g, px + rw, py + rh, rw, rh, a));
+  }
   for (let i = 0; i < 52; i++) {
-    const x = W * 0.1 + rnd() * W * 0.8, w = 0.8 + rnd() * 3, y = rnd() * H, len = 40 + rnd() * 190, a = 0.25 + rnd() * 0.65;
+    const x = W * 0.1 + rnd() * W * 0.8, w = 0.8 + rnd() * 3, y = rnd() * H, len = 16 + rnd() * 80, a = 0.25 + rnd() * 0.65;
     wrapDraw(W, H, x, y, w, len, (px, py) => {
       const gr = g.createLinearGradient(0, py, 0, py + len);
       gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.2, `rgba(255,255,255,${a.toFixed(3)})`);
       gr.addColorStop(0.75, `rgba(255,255,255,${(a * 0.75).toFixed(3)})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
       g.fillStyle = gr; g.fillRect(px, py, w, len);
     });
+  }
+  // 縦のむら（水の塊と塊の間の薄い所。上下につながるよう sin で）
+  g.globalCompositeOperation = 'destination-out';
+  for (let y = 0; y < H; y++) {
+    const m = 0.5 + 0.5 * Math.sin((y / H) * Math.PI * 2 * 3 + 0.7) * Math.sin((y / H) * Math.PI * 2 * 5 + 2.1);
+    g.fillStyle = `rgba(0,0,0,${(0.55 * m).toFixed(3)})`;
+    g.fillRect(0, y, W, 1);
   }
   // 横の端をぼかす（帯の縁が見えないように）
   g.globalCompositeOperation = 'destination-in';
@@ -396,10 +414,12 @@ export function createWater(app, land, terrain = null) {
   // 2026-12-22：2 枚を水の柱の厚みの分だけ離した（前は同じ所に重なっていて、横から見ると 1 本の線だった）。柱の中は「水の束」が埋める（下）
   const G = 9.8, V0 = 1.6;   // 重さの加速（m/秒²）・落ち口での水の速さ（m/秒）
   const fallTime = (d) => (Math.sqrt(V0 * V0 + 2 * G * Math.max(0, d)) - V0) / G;
-  const SCROLL = 0.5;
+  // 2026-12-22 の 2 回目（利用者の指示「滝が停止しているように見える」）：0.5 → 1.1。絵が縦に引き伸ばされて、流しても止まった筋に見えていた
+  //   （42 m の滝で絵が 1.4 回しか繰り返さなかった）。今は 3 回ほど繰り返し、短い塊が下へ流れていくのが見える
+  const SCROLL = 1.1;
   const LAYERS = [
     { side: 1, k: SCROLL, u: 1, us: 0, rgb: [0.4, 0.49, 0.53], a: 0.85, wide: 0.96 },     // 奥（崖の側）：水の体（暗めの青みのある灰色。手前の白い筋と束が浮いて見える）
-    { side: -1, k: 0.3, u: 1.6, us: 0.37, rgb: [0.95, 0.97, 0.98], a: 0.6, wide: 1.06 },         // 手前：白い筋
+    { side: -1, k: 0.72, u: 1.6, us: 0.37, rgb: [0.95, 0.97, 0.98], a: 0.6, wide: 1.06 },         // 手前：白い筋（1.5 倍速く流れる）
   ];
   const GLASS = [0.3, 0.42, 0.42];   // 落ち口のつやのある水の色（川の水の色に近い）
   const COLS = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1];
@@ -505,6 +525,7 @@ export function createWater(app, land, terrain = null) {
   // ---- 水の束（2026-12-22）：水の柱の中に散らした細い帯。それぞれ落ちる線を軸にして、カメラの方へ向きを変える（毎フレーム並べ直す）。
   //   どの向きから見ても柱の太さと白い筋が見える（前は 2 枚の板だけで、横や斜めから見ると細い線か、のっぺりした板だった）。
   //   端の束は少し下から始まり細い（水が崖の縁でちぎれる）。束ごとに流れる速さと明るさを変える。5 つの滝で描画命令 1 つ ----
+  const STRAND_SCROLL = 1.3;   // 束の絵を流す速さ（update）
   const strandMat = new pc.StandardMaterial();
   strandMat.diffuse = new pc.Color(1, 1, 1);
   strandMat.diffuseVertexColor = true; strandMat.diffuseVertexColorChannel = 'rgb';
@@ -531,7 +552,8 @@ export function createWater(app, land, terrain = null) {
         const b = (rs() * 2 - 1) * 0.9;                        // 前後の場所（-1 が外側、1 が崖の側）
         const t0 = (f.spring ? 0.05 : 0.004) + 0.2 * Math.abs(a) ** 2.5 + rs() * 0.05;   // 端ほど下から始まる
         const w0 = (0.35 + rs() * 0.45) * wScale * (1 - 0.35 * Math.abs(a) ** 2);
-        const k = 0.34 + rs() * 0.24, ph = rs() * 3, bright = 0.62 + rs() * 0.34, A = (0.45 + rs() * 0.35) * (f.small ? 0.8 : 1);   // 明るさ・濃さをまちまちに（白一色に見えないように）
+        // k：絵の縦の繰り返し（秒あたり）。束の絵は STRAND_SCROLL で流すので、落ちる速さの 0.8〜1.3 倍で流れる（2026-12-22 の 2 回目：前は流していなかった）
+        const k = STRAND_SCROLL / (0.8 + rs() * 0.5), ph = rs() * 3, bright = 0.62 + rs() * 0.34, A = (0.45 + rs() * 0.35) * (f.small ? 0.8 : 1);   // 明るさ・濃さをまちまちに（白一色に見えないように）
         const base = rows.length;
         for (let r = 0; r <= R; r++) {
           const t = t0 + (1 - t0) * (r / R) ** 1.6;
@@ -643,17 +665,22 @@ export function createWater(app, land, terrain = null) {
     const rp = seeded(17);
     for (const p of pools) {
       const f = p.f, drop = f.top - f.bottom;
-      const S = f.small ? 0.3 : Math.min(1.25, Math.max(0.4, Math.sqrt(drop / 40) * (f.width / 6.5)));
+      // 大きさ S と昇る高さ Hr は、落ちる高さに合わせる（2026-12-22 の 2 回目。利用者の指示「水しぶきも小さいので高さを考慮して調整」。
+      //   前は 42 m の滝でも S 1・昇るのは 2〜5 m で、高い滝の下の霧には小さすぎた。今は中瀑で S 1.85・昇るのは 7〜13 m）
+      const S = f.small ? 0.35 : Math.min(2.4, Math.max(0.6, 0.45 + drop / 30)) * Math.min(1.1, Math.max(0.6, f.width / 6.5));
+      const Hr = f.small ? 1.6 : Math.min(16, Math.max(2.5, drop * 0.32));
       const lum = (f.toCave ? 0.55 : 1) * (f.dim ?? 1) ** 1.5;   // 天坑の穴の中は暗い。洞窟の中の滝（dim）はもっと暗い
-      const amax = f.small ? 0.32 : f.dim ? 0.45 : 0.62;
+      const amax = f.small ? 0.32 : f.dim ? 0.45 : S > 1.5 ? 0.52 : 0.62;   // 大きい霧は少し薄く（重なって白い塊にならないように）
       const hw = halfAt(f, 1);
-      const nC = f.small ? 6 : f.toCave ? 14 : 24, nV = f.small ? 0 : f.toCave ? 8 : 12, nD = f.small ? 4 : f.toCave ? 8 : 14;
-      for (let i = 0; i < nC; i++) puffs.push({ kind: 'cloud', p, S, amax, lum, ph: i / nC + rp() * 0.2, life: 3 + rp() * 2.5, lat: (rp() - 0.5) * 2, fwd: rp(), rise: 0.6 + rp() * 0.8, hw });
+      const big = !f.small && !f.toCave && drop > 25;
+      const nC = f.small ? 6 : f.toCave ? 16 : big ? 40 : 24, nV = f.small ? 0 : f.toCave ? 8 : big ? 18 : 12, nD = f.small ? 4 : f.toCave ? 10 : big ? 24 : 14;
+      const vk = Math.min(1.6, Math.max(0.8, Math.sqrt(drop / 20)));   // 水しぶきの跳ねる速さ（高い滝ほど強く跳ねる）
+      for (let i = 0; i < nC; i++) puffs.push({ kind: 'cloud', p, S, Hr, amax, lum, ph: i / nC + rp() * 0.2, life: 3.5 + rp() * 3, lat: (rp() - 0.5) * 2, fwd: rp(), rise: 0.5 + rp() * 0.5, hw });
       for (let i = 0; i < nV; i++) puffs.push({ kind: 'veil', p, S, amax: amax * 0.7, lum, ph: i / nV + rp() * 0.15, life: 2.6 + rp() * 1.8, lat: (rp() - 0.5) * 2, t0: 0.55 + rp() * 0.35, side: rp() < 0.5 ? -1 : 1 });
       for (let i = 0; i < nD; i++) {
         const ang = rp() * Math.PI * 2;
         puffs.push({ kind: 'drop', p, S, amax: f.small ? 0.4 : f.dim ? 0.5 : 0.7, lum, ph: i / nD + rp() * 0.1, life: 0.9 + rp() * 0.7, lat: (rp() - 0.5) * 2 * hw * 0.8,
-          vx: Math.cos(ang) * (1 + rp() * 2.2), vz: Math.abs(Math.sin(ang)) * (1 + rp() * 2.5), vy: (f.small ? 2 : 4) + rp() * (f.small ? 1.5 : 3.5) });
+          vx: Math.cos(ang) * (1 + rp() * 2.2) * vk, vz: Math.abs(Math.sin(ang)) * (1 + rp() * 2.5) * vk, vy: ((f.small ? 2 : 4) + rp() * (f.small ? 1.5 : 3.5)) * vk });
       }
     }
   }
@@ -682,7 +709,7 @@ export function createWater(app, land, terrain = null) {
     pools.forEach((p, i) => {
       const f = p.f, J = jetAt(f, 0.5), mid = jetPoint(f, J, 0, 0);
       const b = new pc.BoundingBox(new pc.Vec3((p.x + mid[0]) / 2, (p.y + mid[1]) / 2 + 3, (p.z + mid[2]) / 2),
-        new pc.Vec3(Math.abs(p.x - mid[0]) / 2 + 16, Math.abs(p.y - mid[1]) / 2 + 12, Math.abs(p.z - mid[2]) / 2 + 16));
+        new pc.Vec3(Math.abs(p.x - mid[0]) / 2 + 26, Math.abs(p.y - mid[1]) / 2 + 16, Math.abs(p.z - mid[2]) / 2 + 26));   // 2026-12-22 の 2 回目：しぶきを大きくした分だけ広げた
       if (i) box.add(b); else box.copy(b);
     });
     mistEnt.render.customAabb = box;
@@ -701,9 +728,9 @@ export function createWater(app, land, terrain = null) {
       let x, y, z, sz, a;
       if (q.kind === 'cloud') {
         const fwd = -0.6 + q.fwd * 2.2 * q.S + age * 3.6 * q.S;
-        const lat = q.lat * q.hw * (0.8 + age * 0.5);
+        const lat = q.lat * q.hw * (0.85 + age * (0.6 + 0.3 * q.S));
         x = p.x + f.dx * fwd - f.dz * lat; z = p.z + f.dz * fwd + f.dx * lat;
-        y = p.y + 0.15 * q.S + age * q.rise * 3.4 * q.S;
+        y = p.y + 0.15 * q.S + age ** 0.8 * q.rise * q.Hr;   // 湧いてすぐは速く昇り、だんだんゆっくり
         sz = q.S * (1.0 + age * 2.8);
         a = q.amax * (1 - age) ** 1.1 * smooth(0, 0.12, age);   // 水面で湧いた所がいちばん濃い（2026-12-22）
       } else if (q.kind === 'veil') {
@@ -763,6 +790,8 @@ export function createWater(app, land, terrain = null) {
       caveRiverMat.update();
       fallMat.opacityMapOffset.set(0, -t * SCROLL);
       fallMat.update();
+      strandMat.opacityMapOffset.set(0, -t * STRAND_SCROLL);   // 水の束も流す（2026-12-22 の 2 回目：前は止まっていて、滝が止まって見えた）
+      strandMat.update();
       foamMat.opacityMapOffset.set(t * 0.02, -t * 0.22);   // 回りながら外へ
       foamMat.update();
       if (camera) updateMist(t, camera);

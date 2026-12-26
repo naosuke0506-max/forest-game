@@ -9,6 +9,7 @@
 import { L } from './labels.js';
 import { ZONE_NAMES } from '../world/zones.js';
 import { fbm } from '../core/random.js';
+import { createBunkerMap } from './bunker-map.js';
 
 const ZONE_KEYS = ['mixed', 'deep', 'prairie', 'castle'];
 // エリアの色（上から見た自然な色で、見分けがつくように）
@@ -27,8 +28,11 @@ const INK = '#3b2a17';
  * @param {HTMLCanvasElement} canvas 左上の小さな地図
  * @param {{ areaRadius: number, zones: object, buildings: object[], heightAt: Function, trees: {x, z, r}[] }} opt
  */
-export function createMinimap(canvas, { areaRadius, zones = null, buildings = [], heightAt = null, trees = [], waterAt = null, cave = zones?.cave || null }) {
+export function createMinimap(canvas, { areaRadius, zones = null, buildings = [], heightAt = null, trees = [], waterAt = null, cave = zones?.cave || null, bunker = null, gate = null }) {
   const view = areaRadius + 8;                      // 地図に入れる範囲の半径（m）
+  // 地下壕・造獸所の地図（2026-12-22。ui/bunker-map.js）：中にいる間は、地上・洞窟の地図の代わりに、今の階の間取りを映す
+  const bmap = bunker ? createBunkerMap(bunker, gate) : null;
+  let bunkerName = null, bLevel = 0;
   const toPx = (x, z) => [(x / view * 0.5 + 0.5) * RES, (z / view * 0.5 + 0.5) * RES];
   const toD = (x, z) => [(x / view * 0.5 + 0.5) * DRES, (z / view * 0.5 + 0.5) * DRES];
   const kD = DRES / (2 * view);                     // 1m あたりの画素（細かい絵）
@@ -353,6 +357,8 @@ export function createMinimap(canvas, { areaRadius, zones = null, buildings = []
   const target = { cx: RES / 2, cy: RES / 2, half: RES / 2 };
 
   function aim(zone, px, py) {
+    // 地下壕・造獸所の中：自分を真ん中に、まわり 20 m を映す
+    if (bunkerName) { Object.assign(target, { cx: px, cy: py, half: (20 / view) * RES / 2 }); return; }
     // 洞窟の中：自分を真ん中に、まわり 45 m を映す（地下の地図）
     if (underName && cave) { Object.assign(target, { cx: px, cy: py, half: (45 / view) * RES / 2 }); return; }
     // 村の中：その村のまわりだけを映す（村は 3 つに分かれているので、エリア全体の四角では広すぎる）
@@ -407,7 +413,11 @@ export function createMinimap(canvas, { areaRadius, zones = null, buildings = []
     ctx.fillRect(0, 0, size, size);
     const sx = cam.cx - cam.half, sy = cam.cy - cam.half, sw = cam.half * 2;
     const inCave = underName && cave;
-    if (inCave) {
+    const pw = (p) => (p / RES * 2 - 1) * view;   // 起伏の絵の画素 → 世界
+    if (bunkerName) {
+      ctx.fillStyle = '#1f1c19'; ctx.fillRect(0, 0, size, size);
+      bmap.blit(ctx, bLevel, pw(sx), pw(sy), (sw / RES) * 2 * view, 0, 0, size);
+    } else if (inCave) {
       if (!caveFull) buildCaveMap();
       ctx.fillStyle = '#221e1a'; ctx.fillRect(0, 0, size, size);
       ctx.drawImage(caveFull, sx * 2, sy * 2, sw * 2, sw * 2, 0, 0, size, size);
@@ -425,13 +435,13 @@ export function createMinimap(canvas, { areaRadius, zones = null, buildings = []
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.font = `700 ${Math.round(size / 10)}px "Hiragino Mincho ProN", serif`;
       ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.7)';
-      const name = underName || villageNow?.name || ZONE_NAMES[zoneNow];
+      const name = bunkerName || underName || villageNow?.name || ZONE_NAMES[zoneNow];
       ctx.strokeText(name, size / 2, size - size / 9);
       ctx.fillStyle = '#fff3cf';
       ctx.fillText(name, size / 2, size - size / 9);
     }
     // 洞窟の口（地上の地図のときだけ。洞窟の中の地図は、口を外向きの矢じりで描いてある）
-    if (!inCave) {
+    if (!inCave && !bunkerName) {
       const r = size / 17;
       for (const m of mouths) {
         const [mx, my] = toPx(m.x, m.z), x = ((mx - sx) / sw) * size, y = ((my - sy) / sw) * size;
@@ -465,11 +475,15 @@ export function createMinimap(canvas, { areaRadius, zones = null, buildings = []
   // ===== 大きな地図（羊皮紙の地図）=====
   const bigWrap = document.getElementById('mapview');
   const big = bigWrap?.querySelector('canvas');
-  let open = false, lastMe = null, paper = null, paperSize = 0, paperUnder = false;
+  let open = false, lastMe = null, paper = null, paperSize = 0, paperUnder = false, paperKey = '';
 
   /** 羊皮紙と、地図の絵（色を少し古びさせる）・飾り（方位・縮尺・題・凡例）を 1 回だけ描く */
-  function drawPaper(s, under = false) {
-    const src = under ? caveFull : full, list = under ? caveLabels : labels;
+  function drawPaper(s, under = false, blevel = -1) {
+    // blevel：地下壕・造獸所の階（0〜3。-1 は地上か洞窟）。地下壕の時は、その間取りのまわりだけを映す
+    const inB = blevel >= 0 && !!bmap;
+    const src = under ? caveFull : full, list = inB ? bmap.labels(blevel) : under ? caveLabels : labels;
+    const bv = inB ? bmap.view(blevel) : null;
+    const vcx = inB ? bv.cx : 0, vcz = inB ? bv.cz : 0, vv = inB ? bv.half : view;   // 映す真ん中と半径（m）。地下壕はその階の間取りに合わせる
     const c = document.createElement('canvas');
     c.width = c.height = s;
     const g = c.getContext('2d');
@@ -493,9 +507,10 @@ export function createMinimap(canvas, { areaRadius, zones = null, buildings = []
     const R = s * 0.43, cx = s / 2, cy = s / 2 + s * 0.015;
     g.save();
     g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
-    g.drawImage(src, cx - R, cy - R, R * 2, R * 2);
+    if (inB) bmap.blit(g, blevel, vcx - vv, vcz - vv, vv * 2, cx - R, cy - R, R * 2);
+    else g.drawImage(src, cx - R, cy - R, R * 2, R * 2);
     g.globalCompositeOperation = 'multiply';
-    g.fillStyle = under ? 'rgba(236, 210, 160, .25)' : 'rgba(236, 210, 160, .55)';
+    g.fillStyle = under || inB ? 'rgba(236, 210, 160, .25)' : 'rgba(236, 210, 160, .55)';
     g.fillRect(cx - R, cy - R, R * 2, R * 2);
     g.globalAlpha = 0.5;
     g.drawImage(gc, 0, 0, s, s);
@@ -509,9 +524,9 @@ export function createMinimap(canvas, { areaRadius, zones = null, buildings = []
     g.strokeStyle = INK;
     g.lineWidth = s / 260; g.beginPath(); g.arc(cx, cy, R + s * 0.006, 0, Math.PI * 2); g.stroke();
     g.lineWidth = s / 520; g.beginPath(); g.arc(cx, cy, R + s * 0.016, 0, Math.PI * 2); g.stroke();
-    const scale = (2 * R) / (2 * view);
+    const scale = (2 * R) / (2 * vv);
     // 洞窟の口の印と名前（地上の地図だけ）。名前は、地図の真ん中から外へ向かう側に書く（地図の内側の村や森の名前と重ならないように）
-    if (!under) for (const m of mouths) {
+    if (!under && !inB) for (const m of mouths) {
       const x = cx + m.x * scale, y = cy + m.z * scale, r = s / 62, f = Math.round(s / 34);
       // 名前を書く側：まず外向き。ほかの名前（村・森）の近くに重なるなら、反対側へ
       const near = (side) => list.some((l) => {
@@ -525,8 +540,8 @@ export function createMinimap(canvas, { areaRadius, zones = null, buildings = []
     // エリアの名前（墨の明朝体。白く縁取る）
     g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const l of list) {
-      const x = cx + l.x * scale, y = cy + l.z * scale;
-      g.font = `700 ${Math.round(s / (l.small ? 34 : 24))}px "Hiragino Mincho ProN", "Yu Mincho", serif`;
+      const x = cx + (l.x - vcx) * scale, y = cy + (l.z - vcz) * scale;
+      g.font = `700 ${Math.round(s / (l.small ? 34 : inB ? 30 : 24))}px "Hiragino Mincho ProN", "Yu Mincho", serif`;
       const name = l.name || ZONE_NAMES[l.key];
       g.lineWidth = s / 110; g.strokeStyle = 'rgba(240, 225, 190, .85)'; g.strokeText(name, x, y);
       g.fillStyle = '#2b1d0e'; g.fillText(name, x, y);
@@ -535,9 +550,9 @@ export function createMinimap(canvas, { areaRadius, zones = null, buildings = []
     g.font = `700 ${Math.round(s / 20)}px "Hiragino Mincho ProN", "Yu Mincho", serif`;
     g.fillStyle = '#3b2a17';
     g.textAlign = 'left';
-    g.fillText(under ? `${L.title}・${L.caveMap}` : L.title, s * 0.04, s * 0.055);
+    g.fillText(inB ? `${L.title}・${bmap.title(blevel)}` : under ? `${L.title}・${L.caveMap}` : L.title, s * 0.04, s * 0.055);
     g.font = `${Math.round(s / 42)}px "Hiragino Mincho ProN", "Yu Mincho", serif`;
-    g.fillText(L.span, s * 0.045, s * 0.1);
+    if (!inB) g.fillText(L.span, s * 0.045, s * 0.1);
     // 方位（右上）
     {
       const ox = s * 0.89, oy = s * 0.11, r = s * 0.055;
@@ -555,21 +570,25 @@ export function createMinimap(canvas, { areaRadius, zones = null, buildings = []
       g.fillText(L.north, 0, -r - s * 0.018);
       g.restore();
     }
-    // 縮尺（左下）：50m
+    // 縮尺（左下）：50m（地下壕・造獸所は 10m）
     {
-      const len = 50 * scale, x0 = s * 0.05, y0 = s * 0.95;
+      const bar = inB ? 10 : 50;
+      const len = bar * scale, x0 = s * 0.05, y0 = s * 0.95;
       g.fillStyle = INK; g.strokeStyle = INK; g.lineWidth = s / 500;
       g.fillRect(x0, y0 - s * 0.006, len / 2, s * 0.008);
       g.strokeRect(x0, y0 - s * 0.006, len, s * 0.008);
       g.font = `${Math.round(s / 42)}px "Hiragino Mincho ProN", serif`;
-      g.textAlign = 'left'; g.fillText(`50 ${L.meter}`, x0 + len + s * 0.01, y0 - s * 0.002);
+      g.textAlign = 'left'; g.fillText(`${bar} ${L.meter}`, x0 + len + s * 0.01, y0 - s * 0.002);
     }
     // 凡例（右下）
     {
       const x0 = s * 0.74, lh = s * 0.032;
       g.font = `${Math.round(s / 44)}px "Hiragino Mincho ProN", serif`;
       g.textAlign = 'left';
-      const items = under ? [[L.cavePath, (x, y) => { g.fillStyle = '#b09670'; g.fillRect(x, y - 4, 20, 8); }],
+      const items = inB ? [[L.bunkerRoom, (x, y) => { g.fillStyle = '#b9b2a2'; g.strokeStyle = INK; g.lineWidth = 2; g.fillRect(x + 2, y - 6, 16, 12); g.strokeRect(x + 2, y - 6, 16, 12); }],
+        [L.ironGate, (x, y) => { g.strokeStyle = '#a3321f'; g.lineWidth = 4; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 20, y); g.stroke(); }],
+        [L.you, (x, y) => drawArrow(g, x + 10, y, 0, 6, true)]]
+        : under ? [[L.cavePath, (x, y) => { g.fillStyle = '#b09670'; g.fillRect(x, y - 4, 20, 8); }],
         [L.caveMouth, (x, y) => { g.fillStyle = '#e8d38a'; g.beginPath(); g.moveTo(x + 18, y); g.lineTo(x + 4, y - 7); g.lineTo(x + 7, y); g.lineTo(x + 4, y + 7); g.closePath(); g.fill(); }],
         [L.you, (x, y) => drawArrow(g, x + 10, y, 0, 6, true)]]
         : [[L.road, (x, y) => { g.fillStyle = '#c4aa7a'; g.fillRect(x, y - 3, 20, 6); }],
@@ -584,7 +603,7 @@ export function createMinimap(canvas, { areaRadius, zones = null, buildings = []
         g.fillStyle = '#2b1d0e'; g.fillText(name, x0 + 28, y + 1);
       });
     }
-    return { canvas: c, R, cx, cy };
+    return { canvas: c, R, cx, cy, vcx, vcz, vv };
   }
 
   function drawBig(me) {
@@ -593,15 +612,17 @@ export function createMinimap(canvas, { areaRadius, zones = null, buildings = []
     const s = Math.min(1600, Math.round(big.clientWidth * dpr));
     if (!s) return;
     if (big.width !== s) big.width = big.height = s;
-    const under = !!(underName && cave);
+    const under = !!(underName && cave) && !bunkerName;
+    const blevel = bunkerName ? bLevel : -1;
     if (under && !caveFull) buildCaveMap();
-    if (!paper || paperSize !== s || paperUnder !== under) { paper = drawPaper(s, under); paperSize = s; paperUnder = under; }
+    const key = `${blevel}:${gate?.broken ? 1 : 0}`;   // 地下壕の階・鐵扉が壊れたか（変わったら描き直す）
+    if (!paper || paperSize !== s || paperUnder !== under || paperKey !== key) { paper = drawPaper(s, under, blevel); paperSize = s; paperUnder = under; paperKey = key; }
     const c = big.getContext('2d');
     c.clearRect(0, 0, s, s);
     c.drawImage(paper.canvas, 0, 0);
     if (me) {
-      const scale = paper.R / view;
-      drawArrow(c, paper.cx + me.x * scale, paper.cy + me.z * scale, me.yaw, s / 60, me.alive, s * 0.06);
+      const scale = paper.R / paper.vv;
+      drawArrow(c, paper.cx + (me.x - paper.vcx) * scale, paper.cy + (me.z - paper.vcz) * scale, me.yaw, s / 60, me.alive, s * 0.06);
     }
   }
   const toggle = (v) => {
@@ -626,6 +647,13 @@ export function createMinimap(canvas, { areaRadius, zones = null, buildings = []
         villageNow = z === 'castle' && zones.villageAt ? zones.villageAt(me.x, me.z) : null;
         underName = zones.caveAt && zones.caveAt(me.x, me.z, me.y ?? null) > 0.5 ? (zones.caveName?.(me.x, me.z) || null) : null;
         if (underName) villageNow = null;
+        // 地下壕・造獸所の中（2026-12-22）：名前は部屋の名前。部屋でない所（廊・降坑）は階の名前
+        const bn = bmap && me.y != null ? bunker.nameAt?.(me.x, me.z, me.y) : null;
+        if (bn) {
+          bLevel = bmap.levelAt(me.y);
+          bunkerName = bn === (bunker.lab?.name || '造獸所') && bLevel > 0 ? bmap.short(bLevel) : bn;
+          villageNow = null;
+        } else bunkerName = null;
         aim(zoneNow, px, py);
       }
       // 映す範囲はなめらかに動かす

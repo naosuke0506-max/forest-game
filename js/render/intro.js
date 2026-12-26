@@ -84,7 +84,7 @@ export function createIntro({ camera, land, plan, terrain, zones = null }) {
     const BP = plan?.base;
     if (BP) {
       const [ax, az] = BP.P(131, 112), [bx, bz] = BP.P(135.5, 132), [lx, lz] = BP.P(138, 170), [mx, mz] = BP.P(139.5, 178);
-      shots.push({ name: BP.name || '廢營', note: '台地の上の、人が消えた軍の基地。崖のふもとの扉から地下壕に入り、縦穴の螺旋の階段で上れる', fog: 0.5,
+      shots.push({ name: BP.name || '廢營', note: '台地の上の、人が消えた軍の基地。地下壕へは縦穴の螺旋の階段で下りる。崖のふもとの鉄の扉は閉ざされている', fog: 0.5,
         a: new pc.Vec3(ax, 56, az), b: new pc.Vec3(bx, 59, bz), la: new pc.Vec3(lx, 50, lz), lb: new pc.Vec3(mx, 52, mz) });
     }
     // 4d. 天祠：北の山の頂の神殿を、盆地の側の空から上りながら見る（2026-12-20。world/summit-plan.js）。両脇の天梯が空に架かる

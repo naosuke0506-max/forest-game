@@ -1,6 +1,7 @@
 // 練習モードの試合：あなた＋bot 3 体。試合の計算（game/）と、見た目・画面（render/・ui/）をつなぐ
 import { cleanName } from './core/profile.js';
 import * as pc from 'playcanvas';
+import { bankVisibility } from './world/height-fog.js';
 import { CHARACTERS, BOT_NAMES, WEAPONS, AREA_RADIUS, ARMS, MUTATIONS, SHIELD_SKILLS, SHIELD_MOVES, SPRINT, DASH, MIRACLES, ELEMENTS, CONTROL } from './game/data.js';
 import { selectedMiracle, miraclesOf, miracleCool } from './game/miracles.js';
 import { createMinimap } from './ui/minimap.js';
@@ -93,7 +94,7 @@ export function planRoster(myChar, count = 3, exclude = []) {
  *   net：マルチ（2026-12-03。net/）。{ role: 'host', transport } ＝親（試合を計算する。roster の peer のある人は、ほかの人の iPad が動かす）・
  *        { role: 'guest', transport, start } ＝子（試合の計算はせず、親から届く様子を写す。start：親が決めた顔ぶれと出る場所）
  */
-export async function startPracticeMatch({ app, config, terrain, obstacles, player, myChar, loadout = null, timeOfDay = null, zones = null, buildings = [], trees = [], groundAt = null, insideHouse = null, hides = [], covers = [], furniture = null, sight = null, debug = false, phaseDuration = null, houses = [], tutorial = null, doors = null, church = null, labGate = null, roster = null, staged = false, trunks = [], villageMaterials = null, forest = null, net = null, plan = null, creatures: creaturesOn = true, training = false }) {
+export async function startPracticeMatch({ app, config, terrain, obstacles, player, myChar, loadout = null, timeOfDay = null, zones = null, buildings = [], trees = [], groundAt = null, insideHouse = null, hides = [], covers = [], furniture = null, sight = null, debug = false, phaseDuration = null, houses = [], tutorial = null, doors = null, gates = [], church = null, labGate = null, roster = null, staged = false, trunks = [], villageMaterials = null, forest = null, net = null, plan = null, creatures: creaturesOn = true, training = false }) {
   const rng = createRandom(config.seed + 9000);
 
   // マルチ（2026-12-03）：親（host）は試合を計算し、ほかの人の体を、その人の iPad から届く操作で動かす。子（guest）は計算せず、親の様子を写す
@@ -181,7 +182,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   // 壁裏隠れ（村の家の外の壁と中の壁に背を付ける）
   const cover = createCover(covers, { isFree: obstacles.isFree, groundAt: groundAt || ((x, z) => terrain.heightAt(x, z)) });
   // bot の目と耳（game/senses.js）：見える相手・聞こえた音で気づく。音を鳴らす出来事をつなぐ
-  const senses = createSenses({ sight, heightAt: terrain.heightAt });
+  const senses = createSenses({ sight, heightAt: terrain.heightAt, fog: bankVisibility });   // 濃い霧の向こうは bot にも見えない（2026-12-22）
   // 燃える物（利用者の指示 2026-11-18：火炎の人が草・木に触れると火が移る）：木の幹（4 m の升目で探す）と、大草原の草（1.2 m の升目に寄せる）。家の中は燃えない
   const trunkGrid = new Map();
   for (const t of trunks) { const k = `${Math.floor(t.x / 4)},${Math.floor(t.z / 4)}`; if (!trunkGrid.has(k)) trunkGrid.set(k, []); trunkGrid.get(k).push(t); }
@@ -207,10 +208,11 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     return true;
   };
   // 木の物を壊す（2026-12-12。game/wood.js）：扉・タンス・ベッド・木。壊れた形にする見た目は、扉・家具・木の部品と render/wood-fx.js（破片・家具を描かない）
+  //   地下壕の入口の鉄の戸（2026-12-22。world/bunker.js の gate）も扉と同じに壊せる（種類 iron。破片と描かない所は wood-fx.js）
   const wood = createWood({
-    doors: doors?.doors || [], spots: hides, trees: forest?.fellable || [],
+    doors: [...(doors?.doors || []), ...gates], spots: hides, trees: forest?.fellable || [],
     hooks: {
-      door: (d) => doors?.smash(d),
+      door: (d) => (d.iron ? d.smash() : doors?.smash(d)),
       spot: (s) => furniture?.smash?.(s),
       tree: (t, e) => forest?.fell(t, e.dx ?? 0, e.dz ?? 1),
     },
@@ -302,7 +304,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     if (arms && phase === arms.tier) { me.arms = loadout.arms; hud.addFeed(`兵器「${arms.name}」が届いた${arms.planned ? '（使う仕組みはこれから）' : ''}`); }
     if (mutation && phase === mutation.tier) { me.potion = loadout.mutation; hud.addFeed(`變異の藥「${mutation.name}」が届いた${mutation.planned ? '（飲む仕組みはこれから）' : ''}`); }
   });
-  const minimap = createMinimap(document.getElementById('minimap'), { areaRadius: AREA_RADIUS, zones, buildings, heightAt: terrain.heightAt, trees, waterAt: terrain.riverAt || terrain.waterAt });   // 地上の地図は川だけ（天坑の池は地下）
+  const minimap = createMinimap(document.getElementById('minimap'), { areaRadius: AREA_RADIUS, zones, buildings, heightAt: terrain.heightAt, trees, waterAt: terrain.riverAt || terrain.waterAt,
+    bunker: terrain.land?.bunker || null, gate: gates[0] || null });   // 地下壕・造獸所の中は、その階の間取り（ui/bunker-map.js。2026-12-22）   // 地上の地図は川だけ（天坑の池は地下）
   // 別のエリアに入ったら、左の知らせに出す
   let zoneNow = zones ? zones.zoneAt(me.x, me.z) : null, zoneTimer = 0;
   // ボタン：絵と文字。右手・左手の文字をキャラに合わせる（左手：盾持ちは防御、ほかは強攻撃・持ち替え など）

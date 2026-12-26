@@ -1124,6 +1124,7 @@ canvas.heat { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 12;
 .mt-go { border-color: var(--gold); color: var(--gold-hi); background: linear-gradient(180deg, rgba(90, 70, 34, .6), rgba(40, 30, 14, .6)); }
 .leave-btn { display: block; width: 100%; margin: 8px 0 14px; border-color: rgba(214, 110, 90, .6); color: #f0c3b4; }
 .leave-btn[hidden] { display: none; }
+.skip-btn { border-color: rgba(214, 180, 96, .6); color: #f1deac; }   /* 進刻（2026-12-22）：退出の赤と分ける古い金 */
 @keyframes mtWait { from { opacity: .45; } to { opacity: .9; } }
 @keyframes mtFound { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
 

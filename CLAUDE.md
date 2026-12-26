@@ -90,6 +90,8 @@
     2026-12-22 に滝を作り直した（利用者の指示「立体感が無く、のっぺりしている。横や斜めから見ても、滝だけを見ても滝と分かるように」。`docs/DESIGN.md` の「洞窟で外へ飛ばされる不具合と、滝の作り直し」）：
     地上の滝は落ち口から弧を描いて落ちる（`outAt`。前への出は t^0.6）。幕の奥と手前の間に厚み（`depthAt`）、カメラを向く水の束（`updateStrands`）、しぶきは霧・薄い霧・水しぶきの粒の 3 つ。
     滝の線を変えたら、作業用の場所の `m15/arc.mjs`（水が地面から離れているか）、`m14/watercount.mjs`（三角形・頂点を数える）を回し、`m9/live.js` で前・斜め・横・滝壺・崖の上から撮る（`m9/cmd21.json`〜`cmd24.json`）
+    2026-12-26（利用者の指示「停止しているようにみえる」「しぶきも小さい」）：水の束の絵も流す（`STRAND_SCROLL`）・幕の流れを速め、筋を短く・水の塊を足した。しぶきの大きさ・昇る高さ・数は落差で決める。
+    動いて見えるかは、滝壺の前で間をあけて撮った 2 枚の違う画素の割合で測る（前 2% → 19%）
   - **マップ③：垂冰窟と古蹟**（2026-12-20。`docs/DESIGN.md` の「マップ③：垂冰窟と古蹟」）：縦穴・裂け目・池・石段の線は `js/world/spire-plan.js`（`land.spire`。`landform.js` が作り、`heightAt` を削る）、
     岩の壁・細かい地面・池・針は `js/world/spire.js`、石段と古蹟の石は `js/world/ruins.js`（村の入れ物。切り石 `ashlar`・敷石 `flags` は大廳の画像の使い回し）、古蹟の配置は `js/world/ruins-plan.js`（`plan.ruins`）。
     地面の網は縦穴のまわりだけ抜いて細かく作り直す（`terrain.js` の `patched`・`hole`）。石段の床は扇の面（`floors.addSurface`。前の 5° ごとの坂は、すき間から落ちた）。針の姿は案 A（❓）。
@@ -100,6 +102,9 @@
     形と家具・灯りは `js/world/bunker.js`（廢營の灯りも一緒に描く＝`lamps` の `blink`（点滅）・`night`（夜だけ）・`flood`）。廢營の配置は `js/world/base-plan.js`（`plan.base`。角度と半径で書く。崖の縁は `edge(a)`）、
     形・床・当たり判定・視線は `js/world/base.js`（村の入れ物）、金網と鉄条網の透ける板と探照灯の光の筋は `createBaseFx`。軍の車は `assets/village/military.glb`（`make_vehicles.py` を `SET=military`。`village-items.js` が `mil_` の車を置く時だけ読む）。
     直したら、作業用の場所の `m7/bkwalk.mjs`・`m7/bkfurn.mjs`・`m7/basetest.mjs`（計算だけ。`node --import ./stub.mjs` で playcanvas を空の物に替えて回す）と `bkshot.js`・`baseshot.js`（本物のページで撮る）を回す
+    地下壕の入口（崖のふもと。ガソリンスタンドの向かい）の鐵扉は閉じている（2026-12-26。利用者の指示「秘密基地からガソリンスタンドに行ける扉を閉じる。壊せる物は壊せる」）：戸板は `bunker-plan.js` の `leaves`（`open: 0`）・
+    戸の所の壁は `gateWall`、壊れるのは木の物と同じ仕組み（`game/wood.js`。丈夫さ `WOOD.hp.iron`・鉄の破片は `wood-fx.js` の `ironBurst`）。中の地図は `js/ui/bunker-map.js`（階ごとの間取り。`minimap.js` が中にいる時に使う）。
+    造獸所の降坑の扉の下の壁の帯は、扉の床より 0.1 m 下で止める（`lab-plan.js` の `ringY`。2026-12-26：帯が床と同じ高さで、扉をくぐれなかった）
   - **マップ⑤：天祠と嶺道**（2026-12-20。`docs/DESIGN.md` の「マップ⑤：天祠と嶺道」。形・名前・数・色は Claude の案 ❓。渡雲橋はやめた）：天祠・天梯（石段 3 本）・鐵梯（廢營の鉄の階段塔と橋）・嶺道の配置は `js/world/summit-plan.js`（`plan.summit`。`main.js` が古蹟・廢營の後に作り、段の下の地面を `land.setCarve` で削る。数は `SUMMIT`）、
     形・床・当たり判定・視線は `js/world/summit.js`（村の入れ物。火の場所 `lamps`）。天祠の山の形は `landform.js` の `LAND.temple`（岩の筋 `rib`・尾根の切れ込み `recess`。台へは段からしか上れない）、山の大岩は `summit-plan.js` の `rocks`（props.js の `fixed`）。
     青白い火と鬼火は `js/render/spirit-fire.js`（炎の舌は `miracle-fx.js` の `FIRE_VS`・`FIRE_FS` の色替え）、霧の海と流れる霧は `js/render/fog-sea.js`（時刻ごとの濃さ `SEA`・`MIST`・高さ `SEA_Y`。地面の高さの絵で崖のふもとを薄く）、時刻の霧の色は `time-of-day.js` の `fogTint`。
@@ -109,6 +114,9 @@
       時刻ごとの空の調子は `time-of-day.js` の `mood`（雲の色 `dark`・`lit` は地平線の空の色に掛ける倍率。朝の写真は地平線がとても明るいので小さい値）、霧の色は `fogTint`・`fogMax`、森の色の調子は `grade`（`height-fog.js` の `setSceneGrade`）、
       霧のむらは `fogH` の `amp`・`vary`（`height-fog.js`。雲と同じ模様 `skyNoise`）。雲が太陽・月を隠すと、円盤とまぶしさも弱める（`cloudAt`）。
       確かめは作業用の場所の `m9/live.js`（本物のページを 1 回開き、`live_cmd.json` の番号を変えるたびに JS を動かして撮る。`set` で時刻を替えて撮る）
+      **霧溜まりと山の雲**（2026-12-26。利用者の指示「雲は山など高い場所、霧は低い場所に。立体的で、濃く、中が全く見えない」）：`js/render/fog-banks.js`（時刻ごとの霧溜まりの高さ・濃さ `BANK`・雲の量 `CLOUDS`・置き方 `CLOUD`）。
+      霧溜まりの計算は `height-fog.js` の `fog_bank`（見る線が層の中を通る長さで隠す）・`bankVisibility`（bot の目＝`senses.js` の `fog`）、空は `dark-sky.js` の `setSkyFog`。
+      撮る時は、作業用の場所の `m17/hook.js`（カメラを置き直し、`fogBanks.update(30, …)` で時刻の値へすぐ合わせる。`window.__fbOff = true` で前の見た目）
     - **⑦ 中嶽の山道の城「嶽道」**（2026-12-21 に作った）：配置は `js/world/peak-plan.js`（`plan.peak`。道のり s m で書く。`main.js` が天祠の後に作り、庇の下の崖を `land.setCarve` で削る）、形・床・当たり判定・視線は `js/world/peak-works.js`
       （門・胸壁・角樓・石垣は村の入れ物。庇の板・氷柱の棘・胸壁の下の岩の帯は `createPeakRock` の 1 つの形）。崖の大岩は `rocks`（props.js の `fixed`）。木・草は `peak.clear`、電柱は `peak.blockAt` で避ける。
       **嶽道を変えたら**、作業用の場所の `m10/peaktest.mjs`（計算だけ。`node --import ./stub.mjs`）と m6／m7／m8 の試験を回し、`m9/live.js` で空から撮る（空にカメラを置くには、`update` でカメラを置き直す差し込みを `code` に書く＝`spawn` の y では浮かない）
@@ -154,6 +162,8 @@
     揺らすのは `js/render/cape.js`（Verlet・体の筒の外へ押し出す・背骨 Spine02 に付ける。遠いマントは揺らさない）、出すのは `character-view.js` の `updateCape`
     （一人称の自分・隠れている間は出さない）。マントを付ける人物は `data.js` の `CHARACTERS` の `cape: true`。
     確かめは作業用の場所の `heroshot.js`（大廳で前・後ろ・横）と `capetest.js`（教練「基本」で立つ・走る・止まる・前転・攻撃。草を消して撮る・マントあり／なしの重さ）
+    2026-12-26（利用者の指示「体を貫通していたり、グニャグニャになったり」）：体が左右に回った分の 8 割はマントも回す（`SIM.follow`。前かがみは回さない）・55° より開かない／横へ 32° まで（`swing`・`side`）・
+    鋭く折れない（`bend`）。確かめは作業用の場所の `m16/capeshot.js`（訓練場で 6 人を走らせて撮り、`globalThis.__capeProbe` で体の中・抜ける・振れすぎ・折れを数える。`TAG=名前`）
     腰に巻く布（天翔弓聖・天啓聖者）は `characters.json` の `cape` に `"mount": "waist"`（腰の骨 Hip に付ける。体を一周する布は `"wrap": true`）。
     Tripo の弓には弦が無いので、`weapons.js` の `addBowString` が弦を張り、引く間は右手へ寄せる（弓の先は `weapons.json` の `tips` を `BOW_TIPS` に写す）。
     護符「聖印」は利用者の円い板に `tools/make_talisman.py` が鎖を付けた物（板は唱える間に光る）。ふだんは胸に下げ（背骨 Spine02 の入れ物。`character-view.js` の `CHEST`）、
@@ -260,6 +270,7 @@
     `js/ui/pad-remap.js` が欄と押したボタンを拾う画面）。`gamepad.js` の試合の操作は割り当てを読む（決まったボタンを書かない）。**操作を足すときは** `pad-map.js` の `ACTIONS` と
     `DEFAULT_MAP`、`gamepad.js` の `fire` にも足す。オプション・スティック・選ぶ画面の ○ × 十字キーは替えない。確かめは作業用の場所の `padmaptest.js`（偽のコントローラー・32 項目）
 - **設定と名乘**（2026-12-03。利用者の指示）：試驗用の欄（進刻・斃傀儡・自斃・刻之長）は利用者の指示で無くした（確かめは URL の `?debug=1`・`?phase=秒`）。
+  進刻だけは 2026-12-26 に利用者の指示「フェーズを飛ばすことが出来る設定を復活」で戻した（獨戰と親の試合だけ。`settings.js` の `onSkip`・`setInMatch(v, { skip })`）。
   設定は画面全部を使い、札「基本」「操縱器」で分ける（`js/ui/settings.js`）。名前は初めて「入」を押した時に決めてもらい（`js/ui/namer.js`。決めるまで大廳に入らない）、
   この端末に保存（`js/core/profile.js`）。設定の「改名」でいつでも替えられる。マルチの名簿と試合の顔ぶれに使う（自分の画面では「汝」）。ほかの人から届いた名前は `cleanName` で整えてから使う。
   試験で題の画面から大廳へ進むときは、名乘の画面に名前を入れて「決定」を押す（作業用の場所の `lib.js` の `toHall`）。設定の画面だけを撮るときは作業用の場所の `setlab.js`

@@ -31,4 +31,5 @@ export const L = {
   // 地圖
   north: '北', road: '徑', house: '家屋', tree: '樹', span: '東西 350 米', meter: '米',
   caveMap: '地底圖', cavePath: '洞', caveMouth: '洞口',   // 地下の地図（洞窟の中で切り替わる）：題・通り道・口
+  bunkerRoom: '室', ironGate: '鐵扉',   // 地下壕・造獸所の地図（2026-12-22。ui/bunker-map.js）：部屋・閉じた入口の鉄の戸
 };
