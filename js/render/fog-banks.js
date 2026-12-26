@@ -22,10 +22,14 @@ const BANK = {
   night: { top: 0.5, density: 0.45 },
 };
 const BANK_SOFT = 2.4, BANK_AMP = 1.3;   // 上の面のぼかしの厚み・揺れ（m）
+// 霧溜まりの色：霧の色に掛ける（少し暗く、青みの灰色に。霧の色のままだと、上から見て雪の野原のように見えた）
+const BANK_TINT = [0.8, 0.85, 0.92];
 // 山の雲：時刻ごとの量（0〜1）と、日の当たる所の明るさ（霧の色に掛ける）
 const CLOUDS = { morning: 1, day: 0.75, dusk: 0.85, night: 0.9 };
-const LIT = { morning: 1.9, day: 1.7, dusk: 1.6, night: 1.5 };
-const CLOUD = { lo: 44, hi: 112, groups: 26, gap: 30, max: 190 };
+//   （前は 1.5〜1.9 倍で、灰色の空の前で白い湯気の玉に見えた）
+const LIT = { morning: 1.35, day: 1.3, dusk: 1.2, night: 1.2 };
+// 置き方：高さの帯・塊の数・塊の間（m）・板の数の上限。塊は斜面の等高線に沿って横に長く（帯のように）
+const CLOUD = { lo: 40, hi: 112, groups: 24, gap: 34, max: 240 };
 
 const VS = /* glsl */ `
 attribute vec3 aPosition;
@@ -63,7 +67,7 @@ void main() {
   vec4 n = texture2D(uNoise, vUv * 0.42 + vec2(vC.g * 7.0, vC.g * 3.0) + uFlow);
   float nb = texture2D(uNoise, vUv * 1.1 - vec2(vC.g * 5.0, 0.0) + uFlow * 1.6).b;
   float shape = (1.0 - r2) * (0.5 + 0.75 * n.r) + (nb - 0.5) * 0.35;
-  float a = smoothstep(0.1, 0.62, shape);
+  float a = smoothstep(0.04, 0.72, shape);   // 縁はやわらかく（前は縁が硬く、綿の玉に見えた）
   // 地面に近い所は薄く（地面の高さの絵：-20〜130 m）
   float g = texture2D(uGround, (vW.xz + 240.0) / 480.0).r * 150.0 - 20.0;
   a *= smoothstep(0.5, 7.0, vW.y - g);
@@ -74,7 +78,7 @@ void main() {
   lit *= mix(0.62, 1.0, clamp(nn.y * 0.5 + 0.5, 0.0, 1.0)) * mix(0.8, 1.05, vC.b);
   vec3 col = mix(uShade, uLit, lit);
   col = mix(uFog, col, vC.r);
-  gl_FragColor = vec4(gammaCorrectOutput(toneMap(col)), clamp(a * vC.a, 0.0, 0.95));
+  gl_FragColor = vec4(gammaCorrectOutput(toneMap(col)), clamp(a * vC.a, 0.0, 0.9));
 }`;
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -113,14 +117,16 @@ export function createFogBanks(app, { terrain, timeOfDay, seed = 20261222 }) {
     let nx = -g.gx, nz = -g.gz, L = Math.hypot(nx, nz);
     if (L < 0.05) { nx = g.x; nz = g.z; L = Math.hypot(nx, nz) || 1; }
     nx /= L; nz /= L;
-    const tx = -nz, tz = nx, R = 9 + rnd() * 6, n = 5 + Math.floor(rnd() * 4), q = rnd();
+    const tx = -nz, tz = nx, R = 10 + rnd() * 7, n = 7 + Math.floor(rnd() * 4), q = rnd();
     for (let i = 0; i < n && puffs.length < CLOUD.max; i++) {
       const top = i >= n - 2;   // 上の段（小さく丸い頭）
       const r = R * (top ? 0.45 + rnd() * 0.25 : 0.7 + rnd() * 0.3);
-      const along = (rnd() - 0.5) * 2.3 * R, out = R * (0.25 + rnd() * 0.45);
+      const along = (rnd() - 0.5) * 3.2 * R, out = R * (0.1 + rnd() * 0.35);
       const x = g.x + tx * along + nx * out, z = g.z + tz * along + nz * out;
-      const y = Math.max(H(x, z), g.h - out * 0.6) + r * (top ? 0.95 + rnd() * 0.3 : 0.25 + rnd() * 0.35);
-      puffs.push({ x, y, z, r, seed: rnd(), ph: rnd() * 6.283, hi: top ? 0.85 : 0.25 + rnd() * 0.3, q, d: 0, a: 0 });
+      const y = Math.max(H(x, z), g.h - out * 0.6) + r * (top ? 0.8 + rnd() * 0.3 : 0.15 + rnd() * 0.3);
+      // 下の板は横に長く（等高線に沿う帯）、上の頭は丸く
+      puffs.push({ x, y, z, r, sx: top ? 1 : 1.35 + rnd() * 0.3, sy: top ? 1 : 0.8 + rnd() * 0.1,
+        seed: rnd(), ph: rnd() * 6.283, hi: top ? 0.85 : 0.25 + rnd() * 0.3, q, d: 0, a: 0 });
     }
   }
 
@@ -179,7 +185,7 @@ export function createFogBanks(app, { terrain, timeOfDay, seed = 20261222 }) {
       const fc = app.scene.fog.color;
       fogc[0] = toLin(fc.r); fogc[1] = toLin(fc.g); fogc[2] = toLin(fc.b);
       const L = LIT[cur] ?? 1.7;
-      for (let i = 0; i < 3; i++) { lit[i] = fogc[i] * L; shade[i] = fogc[i] * 0.62; bankc[i] = fogc[i] * 1.12; }
+      for (let i = 0; i < 3; i++) { lit[i] = fogc[i] * L; shade[i] = fogc[i] * 0.5; bankc[i] = fogc[i] * BANK_TINT[i]; }
       const cp = camera.getPosition();
       // ---- 山の雲：カメラとの遠さ・霧・中にいるか ----
       flowX += dt * 0.004; flowZ -= dt * 0.0017;
@@ -192,8 +198,8 @@ export function createFogBanks(app, { terrain, timeOfDay, seed = 20261222 }) {
           p.cr = p.r * (1 + 0.06 * Math.sin(t * 0.09 + p.ph * 2.3));
           p.d = Math.hypot(p.cx - cp.x, p.cy - cp.y, p.cz - cp.z);
           const amt = smooth(p.q * 0.55, p.q * 0.55 + 0.25, st.amount);   // 量が少ない時は、塊ごとに消える
-          inside = Math.max(inside, amt * smooth(1.05, 0.55, p.d / p.cr));
-          p.a = amt * smooth(0.9, 1.6, p.d / p.cr) * 0.92;   // 近づくと板は消す（中は霧で隠す）
+          inside = Math.max(inside, amt * smooth(1.1, 0.6, p.d / p.cr));
+          p.a = amt * smooth(0.95, 1.7, p.d / p.cr) * 0.9;   // 近づくと板は消す（中は霧で隠す）
           p.fv = timeOfDay.fogVisibility ? timeOfDay.fogVisibility(p.d, cp.y, p.cy) : 1;
         }
       }
@@ -213,8 +219,8 @@ export function createFogBanks(app, { terrain, timeOfDay, seed = 20261222 }) {
       for (let k = 0; k < N; k++) {
         const p = puffs[order[k]], o = k * 12;
         if (!p || p.a < 0.003) { Q.pos.fill(0, o, o + 12); for (let v = 0; v < 4; v++) Q.col[(k * 4 + v) * 4 + 3] = 0; continue; }
-        const s = p.cr, P = Q.pos;
-        const rx = R.x * s, ry = R.y * s, rz = R.z * s, ux = U.x * s, uy = U.y * s, uz = U.z * s;
+        const sx = p.cr * p.sx, sy = p.cr * p.sy, P = Q.pos;
+        const rx = R.x * sx, ry = R.y * sx, rz = R.z * sx, ux = U.x * sy, uy = U.y * sy, uz = U.z * sy;
         P[o] = p.cx - rx - ux; P[o + 1] = p.cy - ry - uy; P[o + 2] = p.cz - rz - uz;
         P[o + 3] = p.cx + rx - ux; P[o + 4] = p.cy + ry - uy; P[o + 5] = p.cz + rz - uz;
         P[o + 6] = p.cx + rx + ux; P[o + 7] = p.cy + ry + uy; P[o + 8] = p.cz + rz + uz;
