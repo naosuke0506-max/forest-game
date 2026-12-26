@@ -16,9 +16,10 @@ const PRONE = [[0.75, 0.32, 0], [0.45, 0.28, 0.18], [0.45, 0.28, -0.18], [0.1, 0
   [-0.3, 0.2, 0.15], [-0.3, 0.2, -0.15], [-0.75, 0.12, 0.1], [-0.75, 0.12, -0.1]];
 
 /**
- * @param {{ sight: object, heightAt: Function }} opt sight：視線をさえぎる物（game/sight.js。無ければ何にもさえぎられない）
+ * @param {{ sight: object, heightAt: Function, fog?: Function }} opt sight：視線をさえぎる物（game/sight.js。無ければ何にもさえぎられない）、
+ *   fog：2 つの所の間が濃い霧を通して何割見えるか（world/height-fog.js の bankVisibility。2026-12-22）
  */
-export function createSenses({ sight = null, heightAt }) {
+export function createSenses({ sight = null, heightAt, fog = null }) {
   const noises = [];   // 鳴った音 { f（鳴らした人）, x, y, z, r（届く距離）, age }
   const yOf = (f) => f.y ?? heightAt(f.x, f.z);
 
@@ -67,7 +68,8 @@ export function createSenses({ sight = null, heightAt }) {
     const need = Math.ceil(pts.length * visible);
     let seen = 0, hidden = 0;
     for (const q of pts) {
-      if (sight.blocked(eye, q)) { if (++hidden > pts.length - need) return false; }
+      // 濃い霧（霧溜まり・山の雲の中。render/fog-banks.js）の向こうの点も見えない（fog：見える割合 0〜1）
+      if (sight.blocked(eye, q) || (fog && fog(eye[0], eye[1], eye[2], q[0], q[1], q[2]) < 0.2)) { if (++hidden > pts.length - need) return false; }
       else if (++seen >= need) return true;
     }
     return seen >= need;

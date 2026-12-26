@@ -1,6 +1,7 @@
 // 練習モードの試合：あなた＋bot 3 体。試合の計算（game/）と、見た目・画面（render/・ui/）をつなぐ
 import { cleanName } from './core/profile.js';
 import * as pc from 'playcanvas';
+import { bankVisibility } from './world/height-fog.js';
 import { CHARACTERS, BOT_NAMES, WEAPONS, AREA_RADIUS, ARMS, MUTATIONS, SHIELD_SKILLS, SHIELD_MOVES, SPRINT, DASH, MIRACLES, ELEMENTS, CONTROL } from './game/data.js';
 import { selectedMiracle, miraclesOf, miracleCool } from './game/miracles.js';
 import { createMinimap } from './ui/minimap.js';
@@ -181,7 +182,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   // 壁裏隠れ（村の家の外の壁と中の壁に背を付ける）
   const cover = createCover(covers, { isFree: obstacles.isFree, groundAt: groundAt || ((x, z) => terrain.heightAt(x, z)) });
   // bot の目と耳（game/senses.js）：見える相手・聞こえた音で気づく。音を鳴らす出来事をつなぐ
-  const senses = createSenses({ sight, heightAt: terrain.heightAt });
+  const senses = createSenses({ sight, heightAt: terrain.heightAt, fog: bankVisibility });   // 濃い霧の向こうは bot にも見えない（2026-12-22）
   // 燃える物（利用者の指示 2026-11-18：火炎の人が草・木に触れると火が移る）：木の幹（4 m の升目で探す）と、大草原の草（1.2 m の升目に寄せる）。家の中は燃えない
   const trunkGrid = new Map();
   for (const t of trunks) { const k = `${Math.floor(t.x / 4)},${Math.floor(t.z / 4)}`; if (!trunkGrid.has(k)) trunkGrid.set(k, []); trunkGrid.get(k).push(t); }

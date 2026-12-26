@@ -12,13 +12,14 @@ import { quads } from './hall-fire.js';
 import { skyNoise, setSkyFog } from '../world/dark-sky.js';
 import { setFogBank, bankAbove } from '../world/height-fog.js';
 
-// 霧溜まり：時刻ごとの上の面の高さ（m）と、中の濃さ（1 m あたり。0.42 で 7 m 先の 95% が隠れる）
-//   盆地の床はおおむね −1〜3 m、鏡湖のくぼみと北西の川の溝が −3 m より低い（2026-12-22 に測った）
+// 霧溜まり：時刻ごとの上の面の高さ（m）と、中の濃さ（1 m あたり。0.45 で 7 m 先の 95% が隠れる）
+//   盆地の床はおおむね −1〜3 m、鏡湖の水面は −1 m、北西の川の溝はそれより低い（2026-12-22 に測った）。
+//   朝は盆地の床に膝〜腰の高さの濃い霧（低い所と水の上では頭まで）、夜はそれより低く、昼は水の上と一番低い所だけ
 const BANK = {
-  morning: { top: -0.4, density: 0.45 },
-  day: { top: -2.4, density: 0.34 },
-  dusk: { top: -1.4, density: 0.4 },
-  night: { top: -0.9, density: 0.45 },
+  morning: { top: 1.0, density: 0.45 },
+  day: { top: -0.7, density: 0.32 },
+  dusk: { top: -0.2, density: 0.4 },
+  night: { top: 0.5, density: 0.45 },
 };
 const BANK_SOFT = 2.4, BANK_AMP = 1.3;   // 上の面のぼかしの厚み・揺れ（m）
 // 山の雲：時刻ごとの量（0〜1）と、日の当たる所の明るさ（霧の色に掛ける）

@@ -139,13 +139,14 @@ export function setFogBank(b) {
 }
 
 /**
- * 霧溜まりと山の雲の中を通して、2 つの所の間が何割見えるか（0〜1。shader と同じ計算。上の面の揺れは真ん中で見る）。bot の目に使う
+ * 霧溜まりを通して、2 つの所の間が何割見えるか（0〜1。shader と同じ計算。上の面の揺れは真ん中で見る）。bot の目に使う。
+ * 山の雲の中（bankC[3]）は、この iPad のカメラのまわりのことなので入れない（ほかの所の bot まで見えなくなるため）
  */
 export function bankVisibility(x0, y0, z0, x1, y1, z1) {
-  if (bank[1] <= 0 && bankC[3] <= 0) return 1;
+  if (bank[1] <= 0) return 1;
   const dist = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
-  let tau = bankC[3] * 0.42 * dist;
-  if (bank[1] > 0) {
+  let tau = 0;
+  {
     const s = bank[2], a = bank[0] - 0.5 * s;
     const F = (y) => { const u = Math.min(y - a, s); return u <= 0 ? u : u - (u * u) / (2 * s); };
     const lo = Math.min(y0, y1), hi = Math.max(y0, y1);
