@@ -161,6 +161,8 @@ export function createFogBanks(app, { terrain, timeOfDay, seed = 20261222 }) {
   return {
     /** 山の雲の塊の数・板の数（確かめ用） */
     get counts() { return { groups: groups.length, puffs: puffs.length }; },
+    /** 雲の板の場所と大きさ（確かめ用）：[[x, y, z, r], …] */
+    get puffs() { return puffs.map((p) => [+p.x.toFixed(1), +p.y.toFixed(1), +p.z.toFixed(1), +p.r.toFixed(1)]); },
     /** 今の値（確かめ用）：霧溜まりの上の面・濃さ、山の雲の量、カメラが雲の中にいる割合 */
     get state() { return { ...st }; },
     /**
