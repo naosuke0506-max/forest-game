@@ -482,7 +482,8 @@ export function createMinimap(canvas, { areaRadius, zones = null, buildings = []
     // blevel：地下壕・造獸所の階（0〜3。-1 は地上か洞窟）。地下壕の時は、その間取りのまわりだけを映す
     const inB = blevel >= 0 && !!bmap;
     const src = under ? caveFull : full, list = inB ? bmap.labels(blevel) : under ? caveLabels : labels;
-    const vcx = inB ? bmap.cx : 0, vcz = inB ? bmap.cz : 0, vv = inB ? bmap.half - 22 : view;   // 映す真ん中と半径（m）
+    const bv = inB ? bmap.view(blevel) : null;
+    const vcx = inB ? bv.cx : 0, vcz = inB ? bv.cz : 0, vv = inB ? bv.half : view;   // 映す真ん中と半径（m）。地下壕はその階の間取りに合わせる
     const c = document.createElement('canvas');
     c.width = c.height = s;
     const g = c.getContext('2d');
@@ -650,7 +651,7 @@ export function createMinimap(canvas, { areaRadius, zones = null, buildings = []
         const bn = bmap && me.y != null ? bunker.nameAt?.(me.x, me.z, me.y) : null;
         if (bn) {
           bLevel = bmap.levelAt(me.y);
-          bunkerName = bn === (bunker.lab?.name || '造獸所') && bLevel > 0 ? bmap.title(bLevel) : bn;
+          bunkerName = bn === (bunker.lab?.name || '造獸所') && bLevel > 0 ? bmap.short(bLevel) : bn;
           villageNow = null;
         } else bunkerName = null;
         aim(zoneNow, px, py);

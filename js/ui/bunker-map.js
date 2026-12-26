@@ -5,6 +5,7 @@
 //   縦穴と降坑は丸、巨槽は水の色、入口の鐵扉は閉じている間だけ赤い線（毎回の上描き。壊れたら消える）
 const PX = 8;   // 1 m あたりの画素
 const INK = '#2a1e12';
+const WALL = '#7a6650';   // 壁（床と暗い岩の間の帯。2026-12-22：墨の色だと暗い岩にまぎれて見えなかった）
 const FLOOR = '#b9b2a2';
 const HALL = '#a8a191';
 const ROCK = '#1f1c19';
@@ -32,9 +33,9 @@ export function createBunkerMap(K, gate = null) {
     }
     const names = K.rooms.map((r) => ({ name: r.name, s: (r.s0 + r.s1) / 2, t: (r.t0 + r.t1) / 2 }));
     names.push({ name: '縱穴', s: 0, t: 0, small: true });
-    names.push({ name: '入口', s: K.doorS - 3.2, t: 0, small: true });
+    names.push({ name: '入口', s: K.doorS - 6.5, t: 0, small: true });   // 鐵扉の赤い線に掛からないよう、外へ離す
     if (lab) names.push({ name: '降坑', s: lab.c[0], t: lab.c[1], small: true });
-    levels.push({ title: K.name || '地下壕', shapes: sh, names, rings: [{ s: 0, t: 0, r: (Sh.rIn + Sh.rOut) / 2 }, ...(lab ? [{ s: lab.c[0], t: lab.c[1], r: (lab.well.rIn + lab.well.rOut) / 2 }] : [])] });
+    levels.push({ title: K.name || '地下壕', short: K.name || '地下壕', shapes: sh, names, rings: [{ s: 0, t: 0, r: (Sh.rIn + Sh.rOut) / 2 }, ...(lab ? [{ s: lab.c[0], t: lab.c[1], r: (lab.well.rIn + lab.well.rOut) / 2 }] : [])] });
   }
   // 1〜3：造獸所の地下 1〜3 層
   if (lab) {
@@ -57,18 +58,22 @@ export function createBunkerMap(K, gate = null) {
       names.push({ name: '降坑', s: cs, t: ct, small: true });
       // 巨槽（地下 2・3 層の奥。窓の向こうの水）
       const tank = i >= 1 ? lab.tank : null;
-      levels.push({ title: `${LB.name || '造獸所'} 地下 ${i + 1} 層`, shapes: sh, names, tank, rings: [{ s: cs, t: ct, r: (W.rIn + W.rOut) / 2 }] });
+      levels.push({ title: `${LB.name || '造獸所'} 地下 ${i + 1} 層`, short: `地下 ${i + 1} 層`, shapes: sh, names, tank, rings: [{ s: cs, t: ct, r: (W.rIn + W.rOut) / 2 }] });
     }
   }
 
   // ---- 描く範囲（世界の四角）：全部の階の形の角から ----
+  //   階ごとの範囲（大きな地図はその階の間取りに合わせて映す）も覚える
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-  const grow = (s, t) => { const [x, z] = K.toW(s, t); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); };
   for (const L of levels) {
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    const grow = (s, t) => { const [x, z] = K.toW(s, t); a0 = Math.min(a0, x); a1 = Math.max(a1, x); b0 = Math.min(b0, z); b1 = Math.max(b1, z); };
     for (const p of L.shapes) {
       if (p.kind === 'rect') { grow(p.s0, p.t0); grow(p.s0, p.t1); grow(p.s1, p.t0); grow(p.s1, p.t1); } else { grow(p.s - p.r, p.t - p.r); grow(p.s + p.r, p.t + p.r); grow(p.s - p.r, p.t + p.r); grow(p.s + p.r, p.t - p.r); }
     }
     if (L.tank) { const T = L.tank; grow(T.s0, T.t0); grow(T.s1, T.t1); grow(T.s0, T.t1); grow(T.s1, T.t0); }
+    L.view = { cx: (a0 + a1) / 2, cz: (b0 + b1) / 2, half: Math.max(a1 - a0, b1 - b0) / 2 + 5 };
+    x0 = Math.min(x0, a0); x1 = Math.max(x1, a1); z0 = Math.min(z0, b0); z1 = Math.max(z1, b1);
   }
   const pad = 30;   // 外の岩（小さな地図で縁まで寄っても岩が映る）
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, half = Math.max(x1 - x0, z1 - z0) / 2 + pad;
@@ -102,8 +107,10 @@ export function createBunkerMap(K, gate = null) {
       g.strokeStyle = 'rgba(180, 220, 230, .35)'; g.lineWidth = 1;
       for (let s = T.s0 + 2; s < T.s1; s += 2.5) { g.beginPath(); g.moveTo(...lp(s, T.t0 + 0.5)); g.lineTo(...lp(s - 1.5, T.t1 - 0.5)); g.stroke(); }   // 水の筋
     }
-    // 壁（床を壁の厚みだけ広げて墨で塗る）→ 床
+    // 壁（床を壁の厚みだけ広げて塗る。外の縁は墨で締める）→ 床
     g.fillStyle = INK;
+    for (const p of L.shapes) { path(g, p, 0.7); g.fill(); }
+    g.fillStyle = WALL;
     for (const p of L.shapes) { path(g, p, 0.45); g.fill(); }
     for (const p of L.shapes) { g.fillStyle = p.fill; path(g, p); g.fill(); }
     // 床のむら（升目の目地）
@@ -133,6 +140,10 @@ export function createBunkerMap(K, gate = null) {
       return best;
     },
     title: (level) => levels[level]?.title || '',
+    /** 小さな地図の下に書く短い名前（造獸所の廊・降坑は「地下 1 層」など） */
+    short: (level) => levels[level]?.short || '',
+    /** 大きな地図で映す所（その階の間取りの真ん中と半径 m） */
+    view: (level) => levels[level]?.view || { cx, cz, half },
     labels,
     /** 地図の絵（世界の四角 ox・oz から 1 m = PX 画素） */
     image, ox, oz, px: PX, size: SIZE, cx, cz, half,
