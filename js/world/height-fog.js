@@ -34,26 +34,31 @@ const HEIGHT_FOG_PS = `
 			vec4 g = texture2D(fog_ground, xz * fog_gnd.z + 0.5);
 			return vec4((g.r * 65280.0 + g.g * 255.0) * (1.0 / 65535.0) * fog_gnd.y + fog_gnd.x, g.b, g.a, 0.0);
 		}
-		// 所々の霧の塊の上の面の高さ（地面から m）。len：区切りの長さ（長い区切りは模様をぼかし、平均の量へ寄せる＝遠くでちらつかない）
-		float fogPatchTop(vec2 xz, float len, float wet) {
+		// 所々の霧の塊の上の面の高さ（地面から m）と明るさ。len：区切りの長さ（長い区切りは模様をぼかし、平均の量へ寄せる＝遠くでちらつかない）
+		//   塊の上の面は細かい模様ででこぼこにし、高く盛り上がった所ほど明るい（日の当たる頭と、陰の谷。立体に見える）
+		vec2 fogPatchTop(vec2 xz, float len, float wet) {
 			float lod = clamp(log2(len * 0.85 + 0.001), 0.0, 4.0);
 			float nb = texture2DLod(fog_noise, xz * (1.0 / 150.0) + fog_bank2.xy, lod).b;
-			float nr = texture2DLod(fog_noise, xz * (1.0 / 58.0) + fog_bank2.zw, lod).r;
-			float th = fog_bank.w - fog_bank3.w * wet;
-			float m = smoothstep(th, th + 0.14, nb * 0.72 + nr * 0.28);
-			return fog_bank.x * mix(m, fog_bank3.z, clamp((len - 5.0) / 30.0, 0.0, 1.0));
+			vec3 ns = texture2DLod(fog_noise, xz * (1.0 / 58.0) + fog_bank2.zw, lod).rgb;
+			float th = fog_bank.w - fog_bank3.w * wet, f = clamp((len - 5.0) / 30.0, 0.0, 1.0);
+			float m = mix(smoothstep(th, th + 0.22, nb * 0.72 + ns.r * 0.28), fog_bank3.z, f);
+			float bump = mix(0.66 + 0.34 * ns.b, 0.83, f);
+			return vec2(fog_bank.x * m * bump, mix(0.8 + 0.18 * m + 0.5 * (ns.b - 0.5), 0.95, f));
 		}
 		// 上の面から d m 下までの濃さを足した物（上の面から s m は薄い）
 		float fogDP(float d, float s) { return d <= 0.0 ? 0.0 : (d < s ? d * d / (2.0 * s) : d - 0.5 * s); }
-		// 端 p0 から dir へ t0〜t1 の区切り（地面からの高さは a0 + k t）が、霧の中を通る長さ（濃さを掛けた m）
-		float fogPiece(vec3 p0, vec3 dir, float a0, float k, float t0, float t1, float wet) {
-			float top = fogPatchTop((p0 + dir * (0.5 * (t0 + t1))).xz, t1 - t0, wet), s = fog_bank.z;
-			float dA = top - (a0 + k * t0), dB = top - (a0 + k * t1);
-			return abs(dB - dA) < 0.01 ? (t1 - t0) * clamp(dA / s, 0.0, 1.0) : (t1 - t0) * (fogDP(dB, s) - fogDP(dA, s)) / (dB - dA);
+		// 端 p0 から dir へ t0〜t1 の区切り（地面からの高さは a0 + k t）が、霧の中を通る長さ（濃さを掛けた m）と、それに明るさを掛けた物。
+		//   塊の縁（低い所）は薄い（縁がくっきりした板に見えないように）
+		vec2 fogPiece(vec3 p0, vec3 dir, float a0, float k, float t0, float t1, float wet) {
+			vec2 pt = fogPatchTop((p0 + dir * (0.5 * (t0 + t1))).xz, t1 - t0, wet);
+			float s = fog_bank.z, dA = pt.x - (a0 + k * t0), dB = pt.x - (a0 + k * t1);
+			float v = abs(dB - dA) < 0.01 ? (t1 - t0) * clamp(dA / s, 0.0, 1.0) : (t1 - t0) * (fogDP(dB, s) - fogDP(dA, s)) / (dB - dA);
+			v *= 0.3 + 0.7 * clamp(pt.x / max(fog_bank.x, 0.01), 0.0, 1.0);
+			return vec2(v, v * pt.y);
 		}
 		// 端 p0（地面からの高さ a0）から dir へ、霧の層（地面から fog_bank.x まで）の中を通る長さ。ext：層の中の線の長さ（返す）
 		//   端のそば 6 m の地面で、線が地面から離れていく速さ k を測り、層を出る所までを 3 つに区切って、区切りごとに塊の高さを見る
-		float fogEnd(vec3 p0, float a0, vec3 dir, float far, float wet, out float ext) {
+		vec2 fogEnd(vec3 p0, float a0, vec3 dir, float far, float wet, out float ext) {
 			float T = min(far, 6.0);
 			vec3 pT = p0 + dir * T;
 			float k = (pT.y - fogGround(pT.xz).x - a0) / max(T, 0.01);
@@ -86,17 +91,20 @@ const HEIGHT_FOG_PS = `
 			vec3 c = mix(fog_color * dBlendModeFogFactor, color, clamp(exp(-t * t), 0.0, 1.0));
 			// 霧溜まり（低い所に溜まる濃い霧）と山の雲の中：見る所までの線が霧の中を通る長さだけ、濃く隠す（指数。中は数 m 先も見えない）
 			if (fog_bank.y + fog_bankc.w > 0.0) {
-				float dist = length(posW - camW), tau = fog_bankc.w * 0.42 * dist;
+				float dist = length(posW - camW), tau = fog_bankc.w * 0.42 * dist, bright = 1.0;
 				if (fog_bank.y > 0.0 && dist > 0.02) {
 					// 見る所の端と、カメラの端（カメラが霧の中か、すぐ上にいる時だけ）。家の中（b が 0）は霧が無い。地面より深い所（洞窟の中を口から見る）は数えない
 					vec3 dir = (camW - posW) / dist;
 					vec4 g1 = fogGround(posW.xz);
-					float a1 = posW.y - g1.x, a0 = camW.y - fog_bank3.x, eT = 0.0, e0 = 0.0, L = 0.0;
+					float a1 = posW.y - g1.x, a0 = camW.y - fog_bank3.x, eT = 0.0, e0 = 0.0;
+					vec2 L = vec2(0.0);
 					if (a1 < fog_bank.x && a1 > -1.5 && g1.y > 0.01) L += fogEnd(posW, a1, dir, dist, g1.z, eT) * g1.y;
 					if (a0 < fog_bank.x && fog_bank3.y > 0.01 && dist - eT > 0.02) L += fogEnd(camW, a0, -dir, dist - eT, 0.0, e0) * fog_bank3.y;
-					tau += fog_bank.y * L;
+					float tb = fog_bank.y * L.x;
+					tau += tb;
+					bright = mix(1.0, L.x > 1e-4 ? L.y / L.x : 1.0, tb / max(tau, 1e-4));
 				}
-				c = mix(fog_bankc.xyz * dBlendModeFogFactor, c, exp(-tau));
+				c = mix(fog_bankc.xyz * bright * dBlendModeFogFactor, c, exp(-tau));
 			}
 			// 色の調子（2026-12-21。ダークファンタジー）：時刻ごとに鮮やかさを落とし、色を寄せる（森の中だけ。大廳と題の画面は霧の形が違うので変わらない）
 			float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -207,16 +215,17 @@ const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)
 export function bankPatchTop(x, z, len = 0, wet = 0) {
   if (!noiseData) return 0;
   const nb = noiseAt(noiseData[2], x / 150 + bank2[0], z / 150 + bank2[1]);
-  const nr = noiseAt(noiseData[0], x / 58 + bank2[2], z / 58 + bank2[3]);
-  const th = bank[3] - bank3[3] * wet;
-  const m = sstep(th, th + 0.14, nb * 0.72 + nr * 0.28);
-  return bank[0] * (m + (bank3[2] - m) * Math.min(1, Math.max(0, (len - 5) / 30)));
+  const u = x / 58 + bank2[2], v = z / 58 + bank2[3], nr = noiseAt(noiseData[0], u, v), nf = noiseAt(noiseData[2], u, v);
+  const th = bank[3] - bank3[3] * wet, f = Math.min(1, Math.max(0, (len - 5) / 30));
+  const m0 = sstep(th, th + 0.22, nb * 0.72 + nr * 0.28), m = m0 + (bank3[2] - m0) * f;
+  return bank[0] * m * ((0.66 + 0.34 * nf) * (1 - f) + 0.83 * f);
 }
 const fogDP = (d, s) => (d <= 0 ? 0 : d < s ? (d * d) / (2 * s) : d - 0.5 * s);
 function fogPiece(px, py, pz, dx, dy, dz, a0, k, t0, t1, wet) {
   const tm = 0.5 * (t0 + t1), top = bankPatchTop(px + dx * tm, pz + dz * tm, t1 - t0, wet), s = bank[2];
   const dA = top - (a0 + k * t0), dB = top - (a0 + k * t1);
-  return Math.abs(dB - dA) < 0.01 ? (t1 - t0) * Math.min(1, Math.max(0, dA / s)) : ((t1 - t0) * (fogDP(dB, s) - fogDP(dA, s))) / (dB - dA);
+  const v = Math.abs(dB - dA) < 0.01 ? (t1 - t0) * Math.min(1, Math.max(0, dA / s)) : ((t1 - t0) * (fogDP(dB, s) - fogDP(dA, s))) / (dB - dA);
+  return v * (0.3 + 0.7 * Math.min(1, Math.max(0, top / Math.max(bank[0], 0.01))));
 }
 function fogEnd(px, py, pz, a0, dx, dy, dz, far, wet, out) {
   const T = Math.min(far, 6), k = (py + dy * T - ground.heightAt(px + dx * T, pz + dz * T) - a0) / Math.max(T, 0.01);

@@ -19,12 +19,12 @@ import { createFogGround } from '../world/fog-ground.js';
 //   腰の高さ（人の体の 1.8 m のうち 1 m ほど）。濃さ 1.0 で、塊の向こう 3 m の 95% が隠れる（足もとは半分ほど見える）。
 //   朝と夜は多く、夕暮れは少し、昼は水の上と所々だけ（2026-12-26。前は朝に盆地の床が全部霧に沈んでいた）
 const BANK = {
-  morning: { top: 1.05, density: 1.1, cover: 0.26 },
-  day: { top: 0.75, density: 0.75, cover: 0.1 },
-  dusk: { top: 0.95, density: 0.95, cover: 0.18 },
-  night: { top: 1.0, density: 1.0, cover: 0.24 },
+  morning: { top: 1.05, density: 1.1, cover: 0.2 },
+  day: { top: 0.75, density: 0.75, cover: 0.08 },
+  dusk: { top: 0.95, density: 0.95, cover: 0.14 },
+  night: { top: 1.0, density: 1.0, cover: 0.18 },
 };
-const BANK_SOFT = 0.35, BANK_WET = 0.06;   // 上の面のぼかしの厚み（m）・水の上でしきいを下げる量
+const BANK_SOFT = 0.35, BANK_WET = 0.025;   // 上の面のぼかしの厚み（m）・水の上でしきいを下げる量
 // 漂う速さ（m/秒）：大きい模様と小さい模様を、違う向き・速さで流す（形が変わりながら動く）。向きはゆっくり回る
 const DRIFT = { big: 0.38, small: 0.62, turn: 0.004, skew: 0.9 };
 // 霧溜まりの色：霧の色に掛ける（少し暗く、青みの灰色に。霧の色のままだと、上から見て雪の野原のように見えた）
@@ -150,9 +150,9 @@ export function createFogBanks(app, { terrain, timeOfDay, floors = null, seed = 
   const thOf = new Map();
   const threshold = (cover) => {
     if (!thOf.has(cover)) {
-      const th = samples[Math.min(samples.length - 1, Math.floor((1 - cover) * samples.length))] - 0.07;
+      const th = samples[Math.min(samples.length - 1, Math.floor((1 - cover) * samples.length))] - 0.11;
       let mean = 0;
-      for (const v of samples) mean += smooth(th, th + 0.14, v);
+      for (const v of samples) mean += smooth(th, th + 0.22, v);
       thOf.set(cover, { th, mean: mean / samples.length });
     }
     return thOf.get(cover);
