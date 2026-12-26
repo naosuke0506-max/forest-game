@@ -168,8 +168,8 @@ export function buildBunker(B, { land, terrain, obstacles, floors, sight = null,
     const hs2 = hs - 0.3;   // 開口のまわりの枠（0.3 m 張り出す）の前に蝶番
     const cs = hs2 + (ds * q.w) / 2 - 0.11, ct = ht + (dt * q.w) / 2;
     const rot = Math.atan2(dt, ds) / DEG;
-    // 戸板：長さの向きを dir に
-    lb('steel', cs, ct, Y0 + 0.04, q.w, q.thick, q.h, OLIVE, rot);
+    // 戸板：長さの向きを dir に。下の端は前庭のコンクリートまで（2026-12-22：閉めると、戸の下に中の床がすき間で見えた）
+    lb('steel', cs, ct, K.cut + 0.05, q.w, q.thick, q.h + Y0 - K.cut - 0.01, OLIVE, rot);
     // 補強の横木と丸いハンドル（輪を 8 つの短い棒で）
     for (const yy of [0.5, 1.6, 2.7]) lb('steel', cs, ct, Y0 + yy, q.w * 0.92, q.thick + 0.06, 0.12, DGREEN, rot);
     const nx = -dt, nt = ds;   // 戸板の面の向き（局所）
@@ -187,7 +187,7 @@ export function buildBunker(B, { land, terrain, obstacles, floors, sight = null,
   //   視線をさえぎる箱（壊れたら off）・人を止める壁の線（world/bunker-plan.js の gateWall）・壊れた時に描かない箱（render/wood-fx.js の hideBox。
   //   戸板・横木・ハンドル・蝶番の鉄だけが入る大きさ。扉の枠のコンクリートは残る）
   const gate = (() => {
-    const sF0g = K.doorS - N.wall / 2, sc = sF0g - 0.46, w = K.door.w;
+    const sF0g = K.doorS - N.wall / 2, sc = sF0g - 0.41, w = K.door.w;   // 右の戸の内側のハンドル（sF0g − 0.21）まで入る
     const [cx, cz] = K.toW(K.gateS, 0), [bx, bz] = K.toW(sc, 0), td = D(0, 1);
     const yaw = Math.atan2(-td[2], td[0]) / DEG;
     return {
@@ -195,7 +195,7 @@ export function buildBunker(B, { land, terrain, obstacles, floors, sight = null,
       cx, cz, y: Y0, w, yaw,
       closedSolids: [K.gateWall],
       closedSight: sbox(K.gateS, 0, Y0, 0.3, w + 0.1, K.door.h),
-      box: { x: bx, z: bz, y: Y0, w: w + 0.2, d: 0.44, h: K.door.h, yaw },
+      box: { x: bx, z: bz, y: K.cut - 0.03, w: w + 0.2, d: 0.6, h: K.door.h - K.cut, yaw },
       broken: false,
       smash() { this.broken = true; },   // 見た目は render/wood-fx.js（hideBox と鉄の破片）
     };

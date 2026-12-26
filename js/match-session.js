@@ -303,7 +303,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     if (arms && phase === arms.tier) { me.arms = loadout.arms; hud.addFeed(`兵器「${arms.name}」が届いた${arms.planned ? '（使う仕組みはこれから）' : ''}`); }
     if (mutation && phase === mutation.tier) { me.potion = loadout.mutation; hud.addFeed(`變異の藥「${mutation.name}」が届いた${mutation.planned ? '（飲む仕組みはこれから）' : ''}`); }
   });
-  const minimap = createMinimap(document.getElementById('minimap'), { areaRadius: AREA_RADIUS, zones, buildings, heightAt: terrain.heightAt, trees, waterAt: terrain.riverAt || terrain.waterAt });   // 地上の地図は川だけ（天坑の池は地下）
+  const minimap = createMinimap(document.getElementById('minimap'), { areaRadius: AREA_RADIUS, zones, buildings, heightAt: terrain.heightAt, trees, waterAt: terrain.riverAt || terrain.waterAt,
+    bunker: terrain.land?.bunker || null, gate: gates[0] || null });   // 地下壕・造獸所の中は、その階の間取り（ui/bunker-map.js。2026-12-22）   // 地上の地図は川だけ（天坑の池は地下）
   // 別のエリアに入ったら、左の知らせに出す
   let zoneNow = zones ? zones.zoneAt(me.x, me.z) : null, zoneTimer = 0;
   // ボタン：絵と文字。右手・左手の文字をキャラに合わせる（左手：盾持ちは防御、ほかは強攻撃・持ち替え など）
