@@ -203,7 +203,9 @@ export function createLabPlan(K) {
     cut.sort((p, q) => p[0] - q[0]);
     const out = [];
     let y = F3 - 1;
-    for (const [a, b] of cut) { if (a > y) out.push([y, a]); y = Math.max(y, b); }
+    // 扉の下の帯は、扉の床より 0.1 m 下で止める（2026-12-22：床の高さちょうどで止めていたので、床に立つ人が帯に当たり、
+    //   どの階も廊から降坑へ出入りできなかった＝利用者の「研究所が入れない入り口が多数ある」）
+    for (const [a, b] of cut) { if (a - 0.1 > y) out.push([y, a - 0.1]); y = Math.max(y, b); }
     if (W.top + 0.2 > y) out.push([y, W.top + 0.2]);
     return out;
   };
