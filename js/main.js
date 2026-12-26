@@ -290,7 +290,7 @@ async function boot() {
   const timeOfDay = createTimeOfDay(app, env, CONFIG, player.camera);
   if (!arenaWorld) fogSea = createFogSea(app, { terrain, timeOfDay });   // 霧の海と流れる霧（訓練場には無い）
   if (!arenaWorld) fogBanks = createFogBanks(app, { terrain, timeOfDay, floors });   // 所々の腰の高さの霧溜まりと、山にかかる雲（2026-12-22・12-26。訓練場には無い）
-  if (fogBanks) coldSmoke = createColdSmoke(app, { ground: fogBanks.ground, timeOfDay, land });   // 冷気の煙（2026-12-26。洞窟の口・垂冰窟の縁・鐵扉の下・くぼみから地面を這う）
+  if (fogBanks) coldSmoke = createColdSmoke(app, { ground: fogBanks.ground, timeOfDay, land, plan });   // 冷気の煙（2026-12-26。洞窟の口・垂冰窟の縁・鐵扉の下・古蹟・天祠・くぼみから地面を這う）
   // 太陽（月）が直接見えるか：地面の起伏・建物と物（bot の目と同じ形。家・教会・岩・車・木の幹など）・木の葉で調べる（2026-11-22）
   const skyOcclusion = createSkyOcclusion({
     canopies: trees?.canopies || [], trunks: trees?.trunks || [], heightAt: terrain.heightAt, sight, reach: CONFIG.atmosphere.sightReach,

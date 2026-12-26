@@ -41,9 +41,9 @@ const HEIGHT_FOG_PS = `
 			float nb = texture2DLod(fog_noise, xz * (1.0 / 150.0) + fog_bank2.xy, lod).b;
 			vec3 ns = texture2DLod(fog_noise, xz * (1.0 / 58.0) + fog_bank2.zw, lod).rgb;
 			float th = fog_bank.w - fog_bank3.w * wet, f = clamp((len - 5.0) / 30.0, 0.0, 1.0);
-			float m = mix(smoothstep(th, th + 0.22, nb * 0.72 + ns.r * 0.28), fog_bank3.z, f);
-			float bump = mix(0.66 + 0.34 * ns.b, 0.83, f);
-			return vec2(fog_bank.x * m * bump, mix(0.8 + 0.18 * m + 0.5 * (ns.b - 0.5), 0.95, f));
+			float hb = smoothstep(0.32, 0.68, ns.b);   // 細かい盛り上がり（0〜1）
+			float m = mix(smoothstep(th, th + 0.22, nb * 0.72 + ns.r * 0.28 + (hb - 0.5) * 0.06), fog_bank3.z, f);
+			return vec2(fog_bank.x * m * mix(0.62 + 0.38 * hb, 0.81, f), mix(0.74 + 0.14 * m + 0.26 * hb, 0.94, f));
 		}
 		// 上の面から d m 下までの濃さを足した物（上の面から s m は薄い）
 		float fogDP(float d, float s) { return d <= 0.0 ? 0.0 : (d < s ? d * d / (2.0 * s) : d - 0.5 * s); }
@@ -96,7 +96,9 @@ const HEIGHT_FOG_PS = `
 					// 見る所の端と、カメラの端（カメラが霧の中か、すぐ上にいる時だけ）。家の中（b が 0）は霧が無い。地面より深い所（洞窟の中を口から見る）は数えない
 					vec3 dir = (camW - posW) / dist;
 					vec4 g1 = fogGround(posW.xz);
+					// 水の中の所（湖の底を水面越しに見る）は、水面の高さにある物として数える（前は深い所だけ霧が切れ、浅い所との境がくっきり見えた）
 					float a1 = posW.y - g1.x, a0 = camW.y - fog_bank3.x, eT = 0.0, e0 = 0.0;
+					if (g1.z > 0.5) a1 = max(a1, 0.0);
 					vec2 L = vec2(0.0);
 					if (a1 < fog_bank.x && a1 > -1.5 && g1.y > 0.01) L += fogEnd(posW, a1, dir, dist, g1.z, eT) * g1.y;
 					if (a0 < fog_bank.x && fog_bank3.y > 0.01 && dist - eT > 0.02) L += fogEnd(camW, a0, -dir, dist - eT, 0.0, e0) * fog_bank3.y;
@@ -215,10 +217,10 @@ const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)
 export function bankPatchTop(x, z, len = 0, wet = 0) {
   if (!noiseData) return 0;
   const nb = noiseAt(noiseData[2], x / 150 + bank2[0], z / 150 + bank2[1]);
-  const u = x / 58 + bank2[2], v = z / 58 + bank2[3], nr = noiseAt(noiseData[0], u, v), nf = noiseAt(noiseData[2], u, v);
+  const u = x / 58 + bank2[2], v = z / 58 + bank2[3], nr = noiseAt(noiseData[0], u, v), hb = sstep(0.32, 0.68, noiseAt(noiseData[2], u, v));
   const th = bank[3] - bank3[3] * wet, f = Math.min(1, Math.max(0, (len - 5) / 30));
-  const m0 = sstep(th, th + 0.22, nb * 0.72 + nr * 0.28), m = m0 + (bank3[2] - m0) * f;
-  return bank[0] * m * ((0.66 + 0.34 * nf) * (1 - f) + 0.83 * f);
+  const m0 = sstep(th, th + 0.22, nb * 0.72 + nr * 0.28 + (hb - 0.5) * 0.06), m = m0 + (bank3[2] - m0) * f;
+  return bank[0] * m * ((0.62 + 0.38 * hb) * (1 - f) + 0.81 * f);
 }
 const fogDP = (d, s) => (d <= 0 ? 0 : d < s ? (d * d) / (2 * s) : d - 0.5 * s);
 function fogPiece(px, py, pz, dx, dy, dz, a0, k, t0, t1, wet) {
@@ -247,8 +249,8 @@ export function bankVisibility(x0, y0, z0, x1, y1, z1) {
   const dx = (x0 - x1) / dist, dy = (y0 - y1) / dist, dz = (z0 - z1) / dist;
   let L = 0, eT = 0;
   // 見る所（体の点）の端
-  const g1 = ground.heightAt(x1, z1), open1 = ground.openAt(x1, z1), a1 = y1 - g1;
-  if (a1 < bank[0] && a1 > -1.5 && open1 > 0.01) { L += fogEnd(x1, y1, z1, a1, dx, dy, dz, dist, ground.wetAt(x1, z1), _o) * open1; eT = _o.e; }
+  const g1 = ground.heightAt(x1, z1), open1 = ground.openAt(x1, z1), wet1 = ground.wetAt(x1, z1), a1 = wet1 > 0.5 ? Math.max(0, y1 - g1) : y1 - g1;
+  if (a1 < bank[0] && a1 > -1.5 && open1 > 0.01) { L += fogEnd(x1, y1, z1, a1, dx, dy, dz, dist, wet1, _o) * open1; eT = _o.e; }
   // 目の端（目が霧の中か、すぐ上にある時）
   const a0 = y0 - ground.heightAt(x0, z0), open0 = ground.openAt(x0, z0);
   if (a0 < bank[0] && open0 > 0.01 && dist - eT > 0.02) L += fogEnd(x0, y0, z0, a0, -dx, -dy, -dz, dist - eT, 0, _o) * open0;

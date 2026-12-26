@@ -1,7 +1,7 @@
 // 冷気の煙（2026-12-26。利用者の指示「新たに霧ではなく、煙を追加します」「煙は濃く白に近い灰色」「イメージ冷気のような漂い方」）
 //   ドライアイスの煙のように、湧き出た所から地面を這って低い方へ流れ、広がりながら薄れて消える。
 //   湧く所（Claude の案。docs/DESIGN.md の「冷気の煙」❓）：洞窟の口（地下の冷たい空気が外へ流れ出る）・垂冰窟の縁（縦穴へ流れ落ちる）・
-//   地下壕の閉じた鐵扉の下・盆地のくぼみ（冷たい空気の溜まり）。どれも所々に出る
+//   地下壕の閉じた鐵扉の下・古蹟の祠と石碑・天祠・盆地のくぼみ（冷たい空気の溜まり）。どれも所々に出る
 //   ・粒はカメラを向く平たい板（横に長い）。地面の高さの絵（world/fog-ground.js）で地面の坂を見て、下る向きへ押す。
 //     崖の縁を越えると、地面に沿って流れ落ちる（落ちる速さに上限）。水の上は平らなので、そこで広がって溜まる
 //   ・湧く所はカメラから ACTIVE m の中だけ動かす（初めて入った時は、前から湧いていたように先に進めておく）
@@ -13,9 +13,9 @@ import { quads } from './hall-fire.js';
 import { skyNoise } from '../world/dark-sky.js';
 
 // 粒の数・命の秒・湧く速さ（1 秒に何粒。湧く所の強さ k を掛ける）・大きさ（m。生まれた時 → 消える時）・平たさ（縦 / 横）・濃さ
-const SMOKE = { max: 320, life: [9, 15], rate: 2.4, size0: [0.6, 1.0], size1: [2.4, 3.4], flat: 0.42, alpha: 0.72 };
+const SMOKE = { max: 400, life: [13, 20], rate: 3.6, size0: [0.8, 1.3], size1: [2.8, 4.2], flat: 0.38, alpha: 0.42 };
 const ACTIVE = 110;            // 湧く所を動かす遠さ（m）。粒は 90 m から薄くして消す
-const FLOW = { slope: 2.6, drag: 0.55, max: 1.3, fall: 1.8, lift: 0.12, swirl: 0.14 };   // 坂を下る強さ・止まる強さ・速さの上限・落ちる速さ・地面から浮く高さ・渦
+const FLOW = { slope: 3.4, drag: 0.4, max: 1.4, fall: 2.0, lift: 0.2, swirl: 0.18 };   // 坂を下る強さ・止まる強さ・速さの上限・落ちる速さ・地面から浮く高さ・渦
 // 時刻ごとの明るさ（白に近い灰色に掛ける）と、湧く量
 const LIGHT = { morning: 0.88, day: 1.0, dusk: 0.66, night: 0.3 };
 const AMOUNT = { morning: 1, day: 0.6, dusk: 0.85, night: 1 };
@@ -54,15 +54,16 @@ void main() {
   vec2 q = vec2(cs * p.x - sn * p.y, sn * p.x + cs * p.y);
   vec4 n = texture2D(uNoise, q * 0.33 + vec2(vC.g * 7.0, vC.g * 3.0) + uFlow);
   float nb = texture2D(uNoise, q * 0.85 + vec2(vC.g * 5.0, vC.g * 2.0) - uFlow * 1.7).b;
-  float shape = (1.0 - r2) * (0.45 + 0.85 * n.r) + (nb - 0.5) * 0.5;
-  float a = smoothstep(0.06, 0.62, shape);
+  // 濃い芯と、ちぎれた薄い縁（巻いた筋）。板の丸い縁は必ず消す
+  float shape = (1.0 - r2) * (0.35 + 1.0 * n.r) + (nb - 0.5) * 0.7 + (n.a - 0.5) * 0.3;
+  float a = smoothstep(0.12, 0.8, shape) * smoothstep(1.0, 0.55, r2);
   // 地面に刺さる所は薄く（地面の高さの絵。world/fog-ground.js）
   vec4 gg = texture2D(uGround, (vW.xz + 240.0) / 480.0);
   float g = (gg.r * 65280.0 + gg.g * 255.0) * (150.0 / 65535.0) - 20.0;
   a *= smoothstep(-0.15, 0.4, vW.y - g);
   // 上は明るく、下と奥は少し暗い（uv の y は下が 1）
   float up = clamp(1.0 - vUv.y + (nb - 0.5) * 0.35, 0.0, 1.0);
-  vec3 col = mix(uShade, uLit, clamp(up * 0.75 + n.g * 0.35, 0.0, 1.0));
+  vec3 col = mix(uShade, uLit, clamp(up * 0.55 + shape * 0.45 + (n.g - 0.5) * 0.3, 0.0, 1.0));
   col = mix(uFog, col, vC.r);
   gl_FragColor = vec4(gammaCorrectOutput(toneMap(col)), clamp(a * vC.a, 0.0, 0.94));
 }`;
@@ -72,9 +73,9 @@ const toLin = (c) => Math.pow(c, 2.2);
 
 /**
  * @param {pc.AppBase} app
- * @param {{ ground: object, timeOfDay: object, land?: object, seed?: number }} ctx ground：world/fog-ground.js（render/fog-banks.js の ground）
+ * @param {{ ground: object, timeOfDay: object, land?: object, plan?: object, seed?: number }} ctx ground：world/fog-ground.js（render/fog-banks.js の ground）
  */
-export function createColdSmoke(app, { ground, timeOfDay, land = null, seed = 20261226 }) {
+export function createColdSmoke(app, { ground, timeOfDay, land = null, plan = null, seed = 20261226 }) {
   const device = app.graphicsDevice;
   let sd = seed % 2147483647 || 1;
   const rnd = () => { sd = (sd * 16807) % 2147483647; return (sd - 1) / 2147483646; };
@@ -86,7 +87,7 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, seed = 20
   // 洞窟の口：口の外の端の少し内から、外へ向けて
   for (const m of land?.cave?.mouthFaces || []) {
     if (Math.hypot(m.x, m.z) > 236) continue;
-    emit.push({ kind: 'cave', x: m.x - m.out[0] * 1.2, z: m.z - m.out[1] * 1.2, out: m.out, r: Math.max(1.2, (m.hw || 1.7) * 0.8), k: 1, push: 0.55 });
+    emit.push({ kind: 'cave', x: m.x - m.out[0] * 1.2, z: m.z - m.out[1] * 1.2, out: m.out, r: Math.max(1.2, (m.hw || 1.7) * 0.8), k: 1, push: 0.9 });
   }
   // 垂冰窟の縁：縁から 2.5 m 外の所を 4 つ（縦穴へ流れ落ちる）
   const sp = land?.spire;
@@ -112,18 +113,37 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, seed = 20
     const L = Math.hypot(o[0] - i[0], o[1] - i[1]) || 1;
     emit.push({ kind: 'gate', x: o[0], z: o[1], out: [(o[0] - i[0]) / L, (o[1] - i[1]) / L], r: 0.9, k: 0.7, push: 0.4 });
   }
-  // 盆地のくぼみ：まわり 8 m より 0.4 m 以上低く、水の上でも家の中でもない所。深い順に 30 m あけて 6 つ
+  // 家の中・床の上（霧が入れない所）なら、まわり 3〜7 m の開けた所へずらす
+  const place = (x, z) => {
+    if (ground.openAt(x, z) > 0.99) return [x, z];
+    for (const r of [3, 5, 7]) for (let a = 0; a < 12; a++) {
+      const t = (a / 12) * Math.PI * 2, px = x + Math.cos(t) * r, pz = z + Math.sin(t) * r;
+      if (ground.openAt(px, pz) > 0.99 && ground.wetAt(px, pz) < 0.1) return [px, pz];
+    }
+    return null;
+  };
+  const addAt = (kind, x, z, k, r = 2) => {
+    const q = place(x, z);
+    if (q && !emit.some((e) => Math.hypot(e.x - q[0], e.z - q[1]) < 12)) emit.push({ kind, x: q[0], z: q[1], out: [0, 0], r, k, push: 0 });
+  };
+  // 古蹟の祠と大きい石碑・天祠（古い石の所から、冷たい空気が這い出る）
+  const ru = plan?.ruins;
+  if (ru?.shrine) addAt('ruin', ru.shrine.x, ru.shrine.z, 0.7, 2.5);
+  for (const st of (ru?.stelae || []).slice(0, 3)) addAt('ruin', st.x, st.z, 0.5, 1.5);
+  const tp = plan?.summit?.temple;
+  if (tp) addAt('temple', tp.x, tp.z, 0.7, 2.5);
+  // 盆地のくぼみ：まわり 10 m より 0.25 m 以上低く、水の上でも家の中でもない所。深い順に 30 m あけて 5 つ
   const holes = [];
   for (let x = -200; x <= 200; x += 6) for (let z = -200; z <= 200; z += 6) {
     if (Math.hypot(x, z) > 215 || ground.wetAt(x, z) > 0.05 || ground.openAt(x, z) < 0.99) continue;
     const h = G(x, z);
     let low = Infinity;
-    for (let a = 0; a < 8; a++) { const t = (a / 8) * Math.PI * 2; low = Math.min(low, G(x + Math.cos(t) * 8, z + Math.sin(t) * 8)); }
-    if (low - h > 0.4 && h < 30) holes.push({ x, z, d: low - h });
+    for (let a = 0; a < 8; a++) { const t = (a / 8) * Math.PI * 2; low = Math.min(low, G(x + Math.cos(t) * 10, z + Math.sin(t) * 10)); }
+    if (low - h > 0.25 && h < 25) holes.push({ x, z, d: low - h });
   }
   holes.sort((a, b) => b.d - a.d);
   for (const c of holes) {
-    if (emit.filter((e) => e.kind === 'hollow').length >= 6) break;
+    if (emit.filter((e) => e.kind === 'hollow').length >= 5) break;
     if (emit.some((e) => Math.hypot(e.x - c.x, e.z - c.z) < 30)) continue;
     emit.push({ kind: 'hollow', x: c.x, z: c.z, out: [0, 0], r: 3, k: 0.6, push: 0 });
   }
