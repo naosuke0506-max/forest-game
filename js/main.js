@@ -480,7 +480,9 @@ async function boot() {
     document.body.classList.remove('in-hall');
     window.__forest.session = session;
     applyWorld(settings);
-    settings.setInMatch?.(true);   // 設定に「退出」（大廳へ戻る）を出す。教練の間も出る
+    // 設定に「退出」（大廳へ戻る）を出す。教練の間も出る。進刻（次の刻へ）は試合の間だけ（マルチの子は試合を計算しないので出さない）
+    settings.onSkip = () => session?.debugAction?.('skip');
+    settings.setInMatch?.(true, { skip: !loadout?.tutorial && !training && net?.role !== 'guest' });
     const enter = () => {
       touchLayer.hidden = false;
       document.getElementById('hud').hidden = false;

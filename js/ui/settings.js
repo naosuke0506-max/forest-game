@@ -1,6 +1,7 @@
 // 設定（2026-12-03 に作り直した：画面全部を使い、札「基本」「操縱器」で分ける）。
 //   基本：名乘（名前。core/profile.js）・視點・音・性能表示。操縱器：コントローラーのボタンの割り当て（ui/pad-remap.js）。
 //   試驗用の欄（進刻・斃傀儡・自斃・刻之長）は、2026-12-03 に利用者の指示で無くした（確かめる時は URL の ?debug=1・?phase=秒 を使う）。
+//   進刻（次の刻へ進める）だけは、2026-12-22 に利用者の指示「フェーズを飛ばすことが出来る設定を復活」で戻した（試合の間だけ出る）。
 //   設定はこの端末に保存する（保存できない環境でも動く）
 import { returnToHall } from '../core/resume.js';
 import { getName } from '../core/profile.js';
@@ -74,7 +75,11 @@ export function createSettings(onChange) {
   // 退出：試合・教練の間だけ出る（main.js が setInMatch(true) で出す）。押すと大廳へ戻る（core/resume.js）
   const leave = document.getElementById('settings-leave');
   leave?.addEventListener('click', () => { close(); returnToHall(); });
-  Object.defineProperty(settings, 'setInMatch', { value: (v) => { if (leave) leave.hidden = !v; }, enumerable: false });
+  // 進刻：試合の間だけ出る（教練・訓練場・マルチの子では出さない。main.js が setInMatch(true, { skip }) で決める）。押すと次の刻へ（settings.onSkip）
+  const skip = document.getElementById('settings-skip');
+  skip?.addEventListener('click', () => { close(); settings.onSkip?.(); });
+  Object.defineProperty(settings, 'onSkip', { value: null, writable: true, enumerable: false });
+  Object.defineProperty(settings, 'setInMatch', { value: (v, o = {}) => { if (leave) leave.hidden = !v; if (skip) skip.hidden = !(v && o.skip); }, enumerable: false });
 
   render();
   onChange(settings);
