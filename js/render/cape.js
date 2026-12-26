@@ -36,6 +36,10 @@ const SIM = {
   stiff: 0.06,      // 休みの形へ引き戻す強さ（1 歩ごと）
   iterations: 3,    // つなぎと押し出しを繰り返す回数
   margin: 0.035,    // 体の筒の外へ、さらに空ける（m）
+  follow: 0.8,      // 体が回った分のうち、マントも一緒に回す割合（2026-12-22。0 だと向きを変えるたびに横へ大きく振れた）
+  swing: 55,        // 休みの形の向きから、これより開かない（度）
+  side: 32,         // 横へは、これより振れない（度。走りながら向きを変えると、翼のように横へ突き出た）
+  bend: 0.85,       // 鎖の 1 つおきの点の間が、休みのこの割合より縮まない（鋭く折れない）
   far: 40,          // これより遠いマントは揺らさない（m）
   step: 1 / 60,     // 1 歩の長さ（秒）
 };
@@ -92,7 +96,8 @@ export function createCape(body, cape, scale) {
     const rots = names.map((n) => { const m = new pc.Mat4().copy(anchorInv).mul(bind(capeSkin, n)); return new pc.Quat().setFromMat4(m); });
     const dirs = pts.slice(0, -1).map((p, j) => new pc.Vec3().sub2(pts[j + 1], p).normalize());
     const lens = pts.slice(0, -1).map((p, j) => p.distance(pts[j + 1]) * scale);
-    return { bones, pts, rots, dirs, lens, p: pts.map(() => new pc.Vec3()), prev: pts.map(() => new pc.Vec3()), rest: pts.map(() => new pc.Vec3()) };
+    const bends = pts.map((p, j) => (j > 0 && j + 1 < pts.length ? pts[j - 1].distance(pts[j + 1]) * scale : 0));
+    return { bones, pts, rots, dirs, lens, bends, p: pts.map(() => new pc.Vec3()), prev: pts.map(() => new pc.Vec3()), rest: pts.map(() => new pc.Vec3()) };
   });
   // 鎖のとなり同士（向きの順）：同じ段の点の、休みの間の長さ
   const order = meta.thetas.map((t, i) => [t, i]).sort((a, b) => a[0] - b[0]).map(([, i]) => i);
@@ -105,6 +110,13 @@ export function createCape(body, cape, scale) {
     const A = chains[order[order.length - 1]], B = chains[order[0]];
     for (let j = 1; j < Math.min(A.pts.length, B.pts.length); j++) pairs.push({ A, B, j, len: A.pts[j].distance(B.pts[j]) * scale });
   }
+  // 横の向き（首の根もとの空間）：左（−90° に一番近い鎖）の根もと → 右（+90° に一番近い鎖）の根もと
+  const nearest = (t) => meta.thetas.reduce((bi, v, i) => (Math.abs(v - t) < Math.abs(meta.thetas[bi] - t) ? i : bi), 0);
+  const latL = new pc.Vec3().sub2(chains[nearest(90)].pts[0], chains[nearest(-90)].pts[0]);
+  if (latL.length() < 1e-6) latL.set(1, 0, 0);
+  latL.normalize();
+  const latW = new pc.Vec3();
+  const cosSwing = Math.cos(S.swing * Math.PI / 180), sinSwing = Math.sin(S.swing * Math.PI / 180), sinSide = Math.sin(S.side * Math.PI / 180);
   // 体の筒（キャラの骨）
   const caps = (meta.capsules || []).map((c) => ({ a: body.findByName(c.a), b: body.findByName(c.b), r: c.r * scale })).filter((c) => c.a && c.b);
   // 足（足首 → つま先）の筒も足す（2026-12-02。腰の布の裾は足首の高さなので、走って後ろへ蹴り上げた足が布から出た）。太さはすねと同じ
@@ -113,7 +125,7 @@ export function createCape(body, cape, scale) {
     if (calf && foot && toe) caps.push({ a: foot, b: toe, r: calf.r });
   }
 
-  const anchorW = new pc.Mat4(), anchorQ = new pc.Quat();
+  const anchorW = new pc.Mat4(), anchorQ = new pc.Quat(), lastQ = new pc.Quat(), dq = new pc.Quat(), fq = new pc.Quat(), IDQ = new pc.Quat();
   let ready = false, acc = 0;
   const lastAnchor = new pc.Vec3();
   const frameMove = new pc.Vec3(), bodyStep = new pc.Vec3(), shift = new pc.Vec3();   // このフレームで首の根もとが進んだ分・1 歩で進む分・まだ進んでいない分
@@ -133,7 +145,50 @@ export function createCape(body, cape, scale) {
     computeAnchor(); restWorld();
     for (const c of chains) for (let j = 0; j < c.pts.length; j++) { c.p[j].copy(c.rest[j]); c.prev[j].copy(c.rest[j]); }
     anchorW.getTranslation(lastAnchor);
+    lastQ.copy(anchorQ);
     ready = true;
+  }
+  /**
+   * 体が回った分（このフレーム）の S.follow の割合だけ、鎖の点も首の根もとのまわりに回す（2026-12-22）。
+   * 体に対する揺れの速さは、回しても同じ（前の位置も一緒に回す）
+   */
+  function followTurn() {
+    dq.copy(lastQ).invert(); dq.mul2(anchorQ, dq);
+    lastQ.copy(anchorQ);
+    if (S.follow <= 0 || 1 - Math.abs(dq.w) < 1e-7) return;
+    fq.slerp(IDQ, dq, S.follow);
+    for (const c of chains) for (let j = 1; j < c.p.length; j++) {
+      for (const q of [c.p[j], c.prev[j]]) { _v.sub2(q, lastAnchor); fq.transformVector(_v, _v); q.copy(lastAnchor).add(_v); }
+    }
+  }
+  /**
+   * 鎖の点が、休みの形の向きから開きすぎない・横へ振れすぎない（2026-12-22。利用者の指示「マントがグニャグニャになる」）。
+   * 根もと（点 0）から見た向きで、横の向きの差を sin(S.side) まで、休みの向きとの角を S.swing 度までにする
+   */
+  function limitSwing() {
+    for (const c of chains) {
+      const p0 = c.p[0], r0 = c.rest[0];
+      for (let j = 1; j < c.p.length; j++) {
+        const p = c.p[j];
+        _a.sub2(p, p0);
+        const L = _a.length();
+        if (L < 1e-6) continue;
+        _b.sub2(c.rest[j], r0);
+        const Lr = _b.length();
+        if (Lr < 1e-6) continue;
+        _b.mulScalar(1 / Lr);
+        _a.mulScalar(1 / L);
+        const ex = _a.dot(latW) - _b.dot(latW);
+        if (Math.abs(ex) > sinSide) { _a.sub(_v.copy(latW).mulScalar(ex - Math.sign(ex) * sinSide)); _a.normalize(); }
+        const cs = _a.dot(_b);
+        if (cs < cosSwing) {
+          _a.sub(_v.copy(_b).mulScalar(cs));
+          const pl = _a.length();
+          if (pl > 1e-6) _a.mulScalar(sinSwing / pl).add(_v.copy(_b).mulScalar(cosSwing)); else _a.copy(_b);
+        }
+        p.copy(p0).add(_a.mulScalar(L));
+      }
+    }
   }
   /** 点 p を、筒（a → b、太さ r）の外へ押し出す */
   function pushOut(p, a, b, r) {
@@ -219,15 +274,22 @@ export function createCape(body, cape, scale) {
           c.p[j].copy(c.p[j - 1]).add(_v.mulScalar(c.lens[j - 1] / d));
         }
       }
-      // となりの鎖と、離れすぎ・近づきすぎない
+      // 鋭く折れない：1 つおきの点の間を、休みの S.bend より縮めない（下の点を動かす）
+      for (const c of chains) for (let j = 1; j + 1 < c.p.length; j++) {
+        _v.sub2(c.p[j + 1], c.p[j - 1]);
+        const d = _v.length(), want = c.bends[j] * S.bend;
+        if (d < want && d > 1e-6) c.p[j + 1].add(_v.mulScalar((want - d) / d));
+      }
+      // となりの鎖と、離れすぎ・近づきすぎない（2026-12-22：0.6〜1.25 倍 → 0.75〜1.15 倍。広がって翼のようになった）
       for (const { A, B, j, len } of pairs) {
         _v.sub2(B.p[j], A.p[j]);
         const d = _v.length() || 1e-6;
-        const want = Math.max(len * 0.6, Math.min(len * 1.25, d));
+        const want = Math.max(len * 0.75, Math.min(len * 1.15, d));
         if (want === d) continue;
         _v.mulScalar((d - want) / d * 0.5);
         A.p[j].add(_v); B.p[j].sub(_v);
       }
+      limitSwing();
       // 体の筒の外へ・地面より上へ
       for (const cp of caps) {
         _a.copy(cp.a.getPosition()).sub(back); _b.copy(cp.b.getPosition()).sub(back);   // 筒も、まだ進んでいない分だけ戻す
@@ -300,6 +362,8 @@ export function createCape(body, cape, scale) {
       anchorW.getTranslation(_v);
       // 初めて・遠くへ飛んだ（復活・梯子・天坑）：休みの形から
       if (!ready || _v.distance(lastAnchor) > 1.5) reset();
+      else followTurn();   // 体が回った分、マントも一緒に回す
+      anchorQ.transformVector(latL, latW).normalize();
       frameMove.sub2(_v, lastAnchor);
       lastAnchor.copy(_v);
       const far = camPos && _v.distance(camPos) > S.far;
