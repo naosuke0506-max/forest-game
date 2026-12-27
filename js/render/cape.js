@@ -160,6 +160,7 @@ export function createCape(body, cape, scale) {
     if (up && fore && hand) caps.push({ a: fore, b: hand, r: up.r * 0.8 });
   }
   for (const cp of caps) cp.torso = /^(Hip|Spine|Neck)/.test(cp.a.name);   // 胴の筒（マントの付け根と一緒に動く）
+  for (const cp of caps) cp.arm = /_(Upperarm|Forearm)$/.test(cp.a.name);   // 腕の筒（肩の点は休みの形より内へ押さない）
   const NC = caps.length, SHOULDER = 1;   // SHOULDER：腕の筒でも休みの形より内へ押さない、鎖の上からの点の番号（肩の布）
   for (const c of chains) c.rd = new Float32Array(c.pts.length * NC);   // 休みの点の、胴の筒の軸からの離れ
 
@@ -319,7 +320,7 @@ export function createCape(body, cape, scale) {
     restWorld(back);
     // 休みの形の点が、筒の軸からどれだけ離れているか（押し出しの下限に使う。腕・脚の筒は肩の点だけ）
     for (let ci = 0; ci < caps.length; ci++) {
-      const cp = caps[ci], last = cp.torso ? Infinity : SHOULDER;
+      const cp = caps[ci], last = cp.torso ? Infinity : cp.arm ? SHOULDER : -1;
       _a.copy(cp.a.getPosition()).sub(back); _b.copy(cp.b.getPosition()).sub(back);
       for (const c of chains) for (let j = 0; j < c.p.length && j <= last; j++) c.rd[j * NC + ci] = axisDist(c.rest[j], _a, _b);
     }
@@ -387,7 +388,7 @@ export function createCape(body, cape, scale) {
         // 胴の筒は、休みの形の点より内へは押さない（2026-12-27：マントの付け根が胸の筒の中にあり、1 つ目の点が上・後ろへはね上がった）。
         //   腕の筒も、肩の点（根もとと 1 つ目）は同じ（2026-12-27 の 2 回目：巖嶽槍王のマントを大きくすると、横の鎖の根もとが肩の上＝腕の筒の中に来て、
         //   1 つ目の点がいつも肩の上へはね上がり、肩が盛り上がって見えた）
-        const R = (c, j) => (cp.torso || j <= SHOULDER ? Math.min(r, c.rd[j * NC + ci]) : r);
+        const R = (c, j) => (cp.torso || (cp.arm && j <= SHOULDER) ? Math.min(r, c.rd[j * NC + ci]) : r);
         for (const c of chains) for (let j = 1; j < c.p.length; j++) pushOut(c.p[j], _a, _b, R(c, j));
         for (const c of chains) for (let j = 1; j < c.p.length; j++) pushSeg(c.p[j - 1], c.p[j], _a, _b, Math.min(R(c, j - 1), R(c, j)), j === 1);
         for (const { A, B, j } of pairs) {   // となりの鎖の間の布（横の線と、四角の真ん中）
@@ -412,7 +413,7 @@ export function createCape(body, cape, scale) {
       P.pts = (P.pts || 0) + 1;
       for (const cp of caps) {
         const A = cp.a.getPosition(), B = cp.b.getPosition();
-        const lim = cp.torso || j <= SHOULDER ? Math.min(cp.r, axisDist(c.rest[j], A, B)) : cp.r;   // 胴の筒と肩の点は、休みの形の点の所まで（押し出しと同じ）
+        const lim = cp.torso || (cp.arm && j <= SHOULDER) ? Math.min(cp.r, axisDist(c.rest[j], A, B)) : cp.r;   // 胴の筒と肩の点は、休みの形の点の所まで（押し出しと同じ）
         if (axisDist(p, A, B) < lim * 0.9) { P.in = (P.in || 0) + 1; break; }
       }
       for (const cp of torso) {
