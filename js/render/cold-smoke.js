@@ -21,10 +21,10 @@ import { skyNoise } from '../world/dark-sky.js';
 //   2026-12-27（利用者の指示「もっと増やして」）：粒 400 → 800・1 秒に 3.6 → 6 粒・命 13〜20 → 15〜24 秒（長く流れる）。湧く所も増やした（下）
 const SMOKE = { max: 1100, life: [15, 24], rate: 6, size0: [0.8, 1.3], size1: [2.8, 4.2], flat: 0.38, alpha: 0.42 };
 // 湧く所の種類ごと（2026-12-27 の 2 回目）：浮く高さ（m）・生まれてから消えるまでに昇る高さ（m）・平たさ（縦 / 横。SMOKE.flat の代わり）・
-//   大きさの倍率・風に乗る割合（0〜1）・坂を下る割合（0〜1）
+//   大きさの倍率・風に乗る割合（0〜1）・坂を下る割合（0〜1）・濃さの倍率
 //   冷気（洞窟の口など）は地面を這って低い方へ流れながら少し昇る。村・森は高く浮いて風に乗る（雲のように流れる）
-const COLD = { lift: 0.5, rise: 2.2, flat: 0.62, big: 1.1, wind: 0.25, slope: 1 };
-const DRIFTER = { lift: 1.4, rise: 4.0, flat: 0.72, big: 1.5, wind: 1, slope: 0.2 };
+const COLD = { lift: 0.5, rise: 2.2, flat: 0.62, big: 1.1, wind: 0.25, slope: 1, alpha: 1 };
+const DRIFTER = { lift: 1.4, rise: 4.0, flat: 0.72, big: 1.5, wind: 1, slope: 0.2, alpha: 1.35 };   // 風で広がって薄く見えるので、濃く
 const KINDS = { cave: COLD, spire: COLD, gate: COLD, ruin: COLD, temple: COLD, hollow: COLD, village: DRIFTER, forest: DRIFTER };
 // 湧く・止むの繰り返し：一回りの秒・湧いている割合・湧き始めと止む時のなだらかさ（秒）
 const CYCLE = { period: [55, 115], duty: [0.35, 0.6], ramp: 9 };
@@ -167,14 +167,14 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, plan = nu
   const nearAny = (x, z, d) => emit.some((e) => Math.hypot(e.x - x, e.z - z) < d);
   for (const w of plan?.wells || []) {
     const q = place(w.x + 4, w.z);
-    if (q && !nearAny(q[0], q[1], 10)) emit.push({ kind: 'village', x: q[0], z: q[1], out: [0, 0], r: 3, k: 0.7, push: 0 });
+    if (q && !nearAny(q[0], q[1], 10)) emit.push({ kind: 'village', x: q[0], z: q[1], out: [0, 0], r: 3, k: 0.95, push: 0 });
   }
   for (const v of plan?.villages || []) {
     let n = emit.filter((e) => e.kind === 'village' && Math.hypot(e.x - v.x, e.z - v.z) < v.r + 10).length;
     for (let t = 0; t < 80 && n < 4; t++) {
       const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * v.r, x = v.x + Math.cos(a) * r, z = v.z + Math.sin(a) * r;
       if (ground.openAt(x, z) < 0.99 || ground.wetAt(x, z) > 0.05 || (plan.areaAt && plan.areaAt(x, z) < 0.4) || nearAny(x, z, 14)) continue;
-      emit.push({ kind: 'village', x, z, out: [0, 0], r: 3, k: 0.6, push: 0 });
+      emit.push({ kind: 'village', x, z, out: [0, 0], r: 3, k: 0.85, push: 0 });
       n++;
     }
   }
@@ -190,7 +190,7 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, plan = nu
     for (const c of woods) {
       if (emit.filter((e) => e.kind === 'forest').length >= 14) break;
       if (nearAny(c.x, c.z, 32)) continue;
-      emit.push({ kind: 'forest', x: c.x, z: c.z, out: [0, 0], r: 4, k: 0.55, push: 0 });
+      emit.push({ kind: 'forest', x: c.x, z: c.z, out: [0, 0], r: 4, k: 0.85, push: 0 });
     }
   }
   // 湧く・止むの一回り（湧く所ごとに違う長さ・始まり）
@@ -212,7 +212,7 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, plan = nu
     x: new Float32Array(N), y: new Float32Array(N), z: new Float32Array(N), vx: new Float32Array(N), vz: new Float32Array(N),
     age: new Float32Array(N), life: new Float32Array(N), s0: new Float32Array(N), s1: new Float32Array(N), seed: new Float32Array(N),
     rot: new Float32Array(N), rotV: new Float32Array(N), alive: new Uint8Array(N), d: new Float32Array(N), a: new Float32Array(N), fv: new Float32Array(N),
-    lift: new Float32Array(N), rise: new Float32Array(N), flat: new Float32Array(N), wind: new Float32Array(N), slope: new Float32Array(N),
+    lift: new Float32Array(N), rise: new Float32Array(N), flat: new Float32Array(N), wind: new Float32Array(N), slope: new Float32Array(N), am: new Float32Array(N),
   };
   const wa0 = (windDeg * Math.PI) / 180;   // 風の吹いていく向き（config の wind.direction。草・木の揺れと同じ）
   let free = [];
@@ -231,7 +231,7 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, plan = nu
     P.s1[i] = (SMOKE.size1[0] + rnd() * (SMOKE.size1[1] - SMOKE.size1[0])) * K.big;
     P.seed[i] = rnd(); P.rot[i] = rnd(); P.rotV[i] = (rnd() - 0.5) * 0.03;
     P.lift[i] = K.lift * (0.7 + rnd() * 0.6); P.rise[i] = K.rise * (0.6 + rnd() * 0.8); P.flat[i] = K.flat;
-    P.wind[i] = K.wind; P.slope[i] = K.slope;
+    P.wind[i] = K.wind; P.slope[i] = K.slope; P.am[i] = K.alpha;
     P.y[i] = G(P.x[i], P.z[i]) + P.lift[i] + P.s0[i] * P.flat[i] * 0.5;
     P.alive[i] = 1;
     // 前から湧いていたように、生まれてから age 秒だけ先に進める
@@ -309,12 +309,22 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, plan = nu
   }
 
   return {
-    /** 湧く所の一覧（確かめ用）：[{ kind, x, z }] */
-    get emitters() { return emit.map((e) => ({ kind: e.kind, x: +e.x.toFixed(1), z: +e.z.toFixed(1), on: e.on })); },
+    /** 湧く所の一覧（確かめ用）：[{ kind, x, z, on：動かしているか, amt：今の湧く強さ 0〜1 }] */
+    get emitters() { return emit.map((e) => ({ kind: e.kind, x: +e.x.toFixed(1), z: +e.z.toFixed(1), on: e.on, amt: +env(e, time).toFixed(2) })); },
     /** 今の粒の数（確かめ用） */
     get count() { return N - free.length; },
     /** 見えている粒の数（確かめ用） */
     get shown() { return shown; },
+    /** 見えている粒の濃さ・霧を通して見える割合・遠さ・大きさの平均（確かめ用） */
+    get stats() {
+      let a = 0, f = 0, d = 0, sz = 0, hy = 0;
+      for (let k = 0; k < shown; k++) {
+        const i = order[k], u = Math.min(1, P.age[i] / P.life[i]);
+        a += P.a[i]; f += P.fv[i]; d += P.d[i]; sz += P.s0[i] + (P.s1[i] - P.s0[i]) * (1 - (1 - u) * (1 - u)); hy += P.y[i] - G(P.x[i], P.z[i]);
+      }
+      const n = Math.max(1, shown);
+      return { shown, alpha: +(a / n).toFixed(3), fogVis: +(f / n).toFixed(3), dist: +(d / n).toFixed(1), size: +(sz / n).toFixed(2), height: +(hy / n).toFixed(2) };
+    },
     /** 撮る時：カメラのまわりの煙を sec 秒ぶん先に進める */
     warm(camera, sec = 20) {
       const cp = camera.getPosition(), a = AMOUNT[timeOfDay.current] ?? 1;
@@ -341,7 +351,7 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, plan = nu
         if (!P.alive[i]) continue;
         const d = Math.hypot(P.x[i] - cp.x, P.y[i] - cp.y, P.z[i] - cp.z);
         const u = P.age[i] / P.life[i];
-        const a = SMOKE.alpha * smooth(0, 0.12, u) * (1 - smooth(0.5, 1, u)) * smooth(0.8, 2.6, d) * (1 - smooth(ACTIVE - 25, ACTIVE - 5, d));
+        const a = SMOKE.alpha * P.am[i] * smooth(0, 0.12, u) * (1 - smooth(0.5, 1, u)) * smooth(0.8, 2.6, d) * (1 - smooth(ACTIVE - 25, ACTIVE - 5, d));
         if (a < 0.004 || shut > 0.5) continue;
         P.d[i] = d; P.a[i] = a;
         P.fv[i] = timeOfDay.fogVisibility ? timeOfDay.fogVisibility(d, cp.y, P.y[i]) : 1;
