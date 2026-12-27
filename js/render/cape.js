@@ -54,7 +54,7 @@ const SIM = {
 };
 
 const _m = new pc.Mat4(), _m2 = new pc.Mat4(), _q = new pc.Quat(), _q2 = new pc.Quat(), _v = new pc.Vec3(), _v2 = new pc.Vec3(), _v3 = new pc.Vec3();
-const _a = new pc.Vec3(), _b = new pc.Vec3(), _s1 = new pc.Vec3(), _s2 = new pc.Vec3(), _s3 = new pc.Vec3();
+const _a = new pc.Vec3(), _b = new pc.Vec3(), _s1 = new pc.Vec3(), _s2 = new pc.Vec3(), _s3 = new pc.Vec3(), _nk = new pc.Vec3();
 
 /**
  * @param {pc.Entity} body キャラの模型（instantiateRenderEntity した物。大きさ・向きを付けた所）
@@ -245,7 +245,7 @@ export function createCape(body, cape, scale) {
         const jl = Math.min(j, L.p.length - 1), jr = Math.min(j, R.p.length - 1);
         _a.sub2(L.p[jl], L.rest[jl]); _b.sub2(R.p[jr], R.rest[jr]); _a.add(_b).mulScalar(0.5);
         _v.sub2(c.p[j], c.rest[j]);
-        c.sh[j].copy(_v).add(_a.sub(_v).mulScalar(k));
+        c.sh[j].copy(_v).add(_a.sub(_v).mulScalar(k * (1 - 0.8 * c.side)));   // 横・前の鎖は、後ろの鎖に引かれすぎない（腕の向こうへ回らない）
       }
     }
     for (const c of chains) {
@@ -318,6 +318,7 @@ export function createCape(body, cape, scale) {
     const g = S.gravity * h * h, k = 1 - S.damping, ka = 1 - S.air, F = S.flutter;
     // はためきの強さ（m/秒²）：止まっていても少し、走るほど強く
     const fl = (F.idle + F.run * Math.min(1, speed / 4.5)) * h * h;
+    anchorW.getTranslation(_nk).sub(back);   // 首の根もと（この歩の所）
     for (const c of chains) {
       c.p[0].copy(c.rest[0]); c.prev[0].copy(c.rest[0]);
       const n = c.p.length - 1;
@@ -327,9 +328,10 @@ export function createCape(body, cape, scale) {
         _v.sub2(p, q).sub(bodyStep).mulScalar(k).add(bodyStep).mulScalar(ka);
         q.copy(p);
         p.add(_v); p.y -= g;
-        // はためき：上から裾へ進む波で、体の外向き（休みの点の、根もとから見た水平の向き）へ押す。裾ほど大きい
+        // はためき：上から裾へ進む波で、体の外向き（首の根もとから見た、休みの点の水平の向き）へ押す。裾ほど大きい
+        //   （鎖の根もとから見た向きだと、真下へ下がる鎖では横を向き、布が横へはね出した）
         if (fl > 0) {
-          _v.sub2(c.rest[j], c.rest[0]); _v.y = 0;
+          _v.sub2(c.rest[j], _nk); _v.y = 0;
           const hl = _v.length();
           if (hl > 1e-4) {
             const ph = clock * F.freq - j * F.wave + c.phase, u = Math.pow(j / n, 1.3);
