@@ -10,8 +10,8 @@
 //   2026-12-27 の 2 回目（利用者の指示「煙の高さを上げて」「煙は常時あるものではなく、消えたりします」「消えたり発生したりを繰り返します」
 //   「村の中や、森の中でも煙は発生し、雲のように流れます」）：
 //   ・湧く所ごとに、じわじわ湧く → 止む を繰り返す（CYCLE。長さと始まりは湧く所ごとに違う）。止むと、残った煙が流れながら薄れて消える
-//   ・煙は流れながら昇り（KINDS の rise）、粒は前より厚い（flat）
-//   ・村（広場と道・家の間）と森（木の多い所）にも湧く所。こちらは高く浮いて（〜3 m）、風（config の wind の向き）に乗って雲のように流れる
+//   ・煙は流れながら昇り（KINDS の rise。冷気は 2 m ほど・村と森は 4 m ほど）、粒は前より厚い（flat）
+//   ・村（広場と道・家の間）と森（木の多い所）にも湧く所。こちらは高く浮いて（地面から 1.4〜5 m）、風（config の wind の向き）に乗って雲のように流れる
 //   重さ：描画命令 1（粒が見える時だけ）。三角形は粒 1 つに 2（SMOKE.max 粒まで）
 import * as pc from 'playcanvas';
 import { quads } from './hall-fire.js';
@@ -23,8 +23,8 @@ const SMOKE = { max: 1100, life: [15, 24], rate: 6, size0: [0.8, 1.3], size1: [2
 // 湧く所の種類ごと（2026-12-27 の 2 回目）：浮く高さ（m）・生まれてから消えるまでに昇る高さ（m）・平たさ（縦 / 横。SMOKE.flat の代わり）・
 //   大きさの倍率・風に乗る割合（0〜1）・坂を下る割合（0〜1）
 //   冷気（洞窟の口など）は地面を這って低い方へ流れながら少し昇る。村・森は高く浮いて風に乗る（雲のように流れる）
-const COLD = { lift: 0.3, rise: 1.0, flat: 0.52, big: 1, wind: 0.25, slope: 1 };
-const DRIFTER = { lift: 0.9, rise: 2.2, flat: 0.62, big: 1.35, wind: 1, slope: 0.2 };
+const COLD = { lift: 0.5, rise: 2.2, flat: 0.62, big: 1.1, wind: 0.25, slope: 1 };
+const DRIFTER = { lift: 1.4, rise: 4.0, flat: 0.72, big: 1.5, wind: 1, slope: 0.2 };
 const KINDS = { cave: COLD, spire: COLD, gate: COLD, ruin: COLD, temple: COLD, hollow: COLD, village: DRIFTER, forest: DRIFTER };
 // 湧く・止むの繰り返し：一回りの秒・湧いている割合・湧き始めと止む時のなだらかさ（秒）
 const CYCLE = { period: [55, 115], duty: [0.35, 0.6], ramp: 9 };
