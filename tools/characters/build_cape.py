@@ -144,6 +144,63 @@ else:
 cape.data.update()
 print('マント：大きさ', round(s, 3), '三角形', tris, '→', sum(len(p.vertices) - 2 for p in cape.data.polygons))
 
+# ---- 2b. 体に羽織らせる（fit：首に付けるマントだけ。2026-12-27。利用者の指示「長柄騎士のマントが小さく、羽織れておらずクシャクシャ」） ----
+#   マントの元の模型が体（大きい肩当て・背中の鎧）より細いと、ほとんどの頂点が体の中に入り、3. で外へ押し出されて紙くずのようになる。
+#   そこで肩の少し下から腰までの高さごとに「体の外側＋fit（m）」を囲むのに要る倍率を測り、まず奥行き（背中の向き ±45°。首より後ろだけ）、
+#   次に横（横の向き 50〜fitArc°）を広げる（同じ倍率で全部を広げると、背中に合わせた分だけ横が鐘のように広がった）。腕は T ポーズで横へ
+#   伸びているので、腕の頂点は測らない。首の輪（上の端）は首を囲むよう 1 倍のまま、肩の高さで全部の倍率にし、腰より下は fitTaper の割合まで戻す
+FIT = C.get('fit')
+if MOUNT != 'waist' and FIT:
+    ARM = ('Upperarm', 'Forearm', 'Elbow', 'Hand', 'Pinky', 'Ring', 'Mid', 'Index', 'Thumb')
+    gname = {g.index: g.name for g in body.vertex_groups}
+    armv = []
+    for bv in body.data.vertices:
+        w = sum(g.weight for g in bv.groups if any(k in gname.get(g.group, '') for k in ARM))
+        armv.append(w > 0.5)
+    TP = [p for p in BP if not any(armv[i] for i in p)]
+    tbvh = BVHTree.FromPolygons(BV, TP)
+    cx, cy = neck.x, neck.y
+    arc = C.get('fitArc', 115)
+    ztop = max(v.co.z for v in V); zb0 = min(v.co.z for v in V)
+    zs = [shL.z + (hip.z - shL.z) * f for f in (0.12, 0.25, 0.4, 0.55, 0.7, 0.85, 1.0)]
+    taper = C.get('fitTaper', 0.6)
+
+    def measure(angs):
+        """向きの並び angs で、布の内側が体の外側＋fit に届くのに要る倍率（大きい順）"""
+        cv = BVHTree.FromPolygons([v.co.copy() for v in V], [tuple(p.vertices) for p in cape.data.polygons])
+        out = []
+        for z in zs:
+            for ang in angs:
+                r = math.radians(ang); dv = Vector((math.sin(r), math.cos(r), 0))
+                c0 = Vector((cx, cy, z))
+                hc = cv.ray_cast(c0, dv, 1.5)                  # 布の内側（軸から外へ、最初に当たる所）
+                hb = tbvh.ray_cast(c0 + dv * 1.5, -dv, 1.5)    # 体の外側（外から軸へ、最初に当たる所）
+                if hc[0] is None or hb[0] is None: continue
+                rc, rb = hc[3], 1.5 - hb[3]
+                if rc > 1e-4 and rb > 0: out.append(((rb + FIT) / rc, round((shL.z - z) / max(1e-6, shL.z - hip.z), 2), ang, round(rb, 3), round(rc, 3)))
+        out.sort(reverse=True)
+        if os.environ.get('FITLOG'): print('羽織らせる：大きい順', [tuple(round(x, 3) if isinstance(x, float) else x for x in n) for n in out[:8]])
+        return min(C.get('fitMax', 2.2), max([1.0] + [n[0] for n in out]))
+
+    def prof(z, need):
+        """高さ z での倍率（首の輪 1 → 肩 need → 腰 need → 裾 1＋(need−1)×taper）"""
+        if z >= shL.z:
+            t = (ztop - z) / max(1e-6, ztop - shL.z)
+            return 1 + (need - 1) * (t * t * (3 - 2 * t))
+        if z >= hip.z: return need
+        t = (hip.z - z) / max(1e-6, hip.z - zb0)
+        return need + (1 + (need - 1) * taper - need) * t
+
+    ky = measure(range(-45, 46, 5))
+    for v in V:
+        if v.co.y > cy: v.co.y = cy + (v.co.y - cy) * prof(v.co.z, ky)
+    cape.data.update()
+    kx = measure([a for a in range(-arc, arc + 1, 5) if abs(a) >= 50])
+    for v in V:
+        v.co.x = cx + (v.co.x - cx) * prof(v.co.z, kx)
+    cape.data.update()
+    print('羽織らせる：奥行き', round(ky, 3), '横', round(kx, 3), '（裾は 1＋(倍率−1)×', taper, '）腕を除いた体の面', len(TP), '/', len(BP))
+
 # ---- 3. 体にめり込んだ所を外へ押し出す ----
 MARGIN = C.get('margin', 0.012)
 pushed = 0
