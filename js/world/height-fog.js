@@ -27,6 +27,7 @@ const HEIGHT_FOG_PS = `
 		uniform vec4 fog_bank;     // x 塊の上の面の一番高い所（地面から m）、y 濃さ（1 m あたり。0 で無し）、z 上の面のぼかしの厚み（m）、w 霧になる模様のしきい
 		uniform vec4 fog_bank2;    // xy 大きい模様の流れ（uv）、zw 小さい模様の流れ（uv）
 		uniform vec4 fog_bank3;    // x カメラの下の地面の高さ（m）、y カメラの所に霧が入れるか、z 遠くで平均した霧の量、w 水の上でしきいを下げる量
+		uniform vec4 fog_bank4;    // 霧の塊のうねり（2026-12-27）：x 秒（6283.19 で一回り）、y 小さい模様を波で揺らす幅（m）、z 塊ごとに膨らむ・縮む強さ（0〜1）
 		uniform vec4 fog_bankc;    // xyz 霧溜まり・雲の中の色（直線の色）、w 山の雲の中（0〜1。カメラが雲の塊の中にいる割合）
 		uniform sampler2D fog_ground;  // 地面（水の上は水面）の高さの絵（world/fog-ground.js。r・g：16 bit の高さ、b：霧が入れるか、a：水の上か）
 		uniform vec4 fog_gnd;      // x 高さの底（m）、y 高さの幅（m）、z 1 / 絵の一辺（m）
@@ -39,11 +40,17 @@ const HEIGHT_FOG_PS = `
 		vec2 fogPatchTop(vec2 xz, float len, float wet) {
 			float lod = clamp(log2(len * 0.85 + 0.001), 0.0, 4.0);
 			float nb = texture2DLod(fog_noise, xz * (1.0 / 150.0) + fog_bank2.xy, lod).b;
-			vec3 ns = texture2DLod(fog_noise, xz * (1.0 / 58.0) + fog_bank2.zw, lod).rgb;
-			float th = fog_bank.w - fog_bank3.w * wet, f = clamp((len - 5.0) / 30.0, 0.0, 1.0);
+			// 小さい模様は、進む波で揺らして引く（塊の縁と上の面が、うねりながら転がるように動く）
+			float tt = fog_bank4.x;
+			vec2 xw = xz + fog_bank4.y * vec2(sin(xz.y * 0.21 + tt * 0.9), sin(xz.x * 0.19 - tt * 0.7));
+			vec3 ns = texture2DLod(fog_noise, xw * (1.0 / 58.0) + fog_bank2.zw, lod).rgb;
+			float f = clamp((len - 5.0) / 30.0, 0.0, 1.0);
+			// 塊ごとに（大きい模様の値で時をずらして）膨らむ・縮む
+			float br = sin(tt * 0.45 + nb * 25.0) * fog_bank4.z * (1.0 - f);
+			float th = fog_bank.w - fog_bank3.w * wet - 0.045 * br;
 			float hb = smoothstep(0.32, 0.68, ns.b);   // 細かい盛り上がり（0〜1）
 			float m = mix(smoothstep(th, th + 0.22, nb * 0.72 + ns.r * 0.28 + (hb - 0.5) * 0.06), fog_bank3.z, f);
-			return vec2(fog_bank.x * m * mix(0.62 + 0.38 * hb, 0.81, f), mix(0.74 + 0.14 * m + 0.26 * hb, 0.94, f));
+			return vec2(fog_bank.x * m * (1.0 + 0.22 * br) * mix(0.62 + 0.38 * hb, 0.81, f), mix(0.74 + 0.14 * m + 0.26 * hb, 0.94, f));
 		}
 		// 上の面から d m 下までの濃さを足した物（上の面から s m は薄い）
 		float fogDP(float d, float s) { return d <= 0.0 ? 0.0 : (d < s ? d * d / (2.0 * s) : d - 0.5 * s); }
@@ -119,8 +126,8 @@ const HEIGHT_FOG_PS = `
 `;
 const CALL = 'addFog(gl_FragColor.rgb)';
 
-let uniform = null, flowU = null, gradeU = null, bankU = null, bankCU = null, bank2U = null, bank3U = null, groundU = null, gndU = null;
-const bank = new Float32Array(4), bankC = new Float32Array(4), bank2 = new Float32Array(4), bank3 = new Float32Array(4), gnd = new Float32Array([0, 1, 1 / 480, 0]);
+let uniform = null, flowU = null, gradeU = null, bankU = null, bankCU = null, bank2U = null, bank3U = null, bank4U = null, groundU = null, gndU = null;
+const bank = new Float32Array(4), bankC = new Float32Array(4), bank2 = new Float32Array(4), bank3 = new Float32Array(4), bank4 = new Float32Array(4), gnd = new Float32Array([0, 1, 1 / 480, 0]);
 let ground = null, noiseData = null;   // 地面の高さの絵（world/fog-ground.js）と、模様の JS の値（bot の目の計算）
 const value = new Float32Array(4), flow = new Float32Array(4), grade = new Float32Array([1, 1, 1, 1]);
 const params = { base: 0, invH: 0, haze: 1, on: 0, density: 0, amp: 0, vary: 0 };
@@ -142,8 +149,8 @@ export function installHeightFog(device) {
   gradeU = device.scope.resolve('fog_grade');
   gradeU.setValue(grade);
   bankU = device.scope.resolve('fog_bank'); bankCU = device.scope.resolve('fog_bankc');
-  bank2U = device.scope.resolve('fog_bank2'); bank3U = device.scope.resolve('fog_bank3');
-  bankU.setValue(bank); bankCU.setValue(bankC); bank2U.setValue(bank2); bank3U.setValue(bank3);
+  bank2U = device.scope.resolve('fog_bank2'); bank3U = device.scope.resolve('fog_bank3'); bank4U = device.scope.resolve('fog_bank4');
+  bankU.setValue(bank); bankCU.setValue(bankC); bank2U.setValue(bank2); bank3U.setValue(bank3); bank4U.setValue(bank4);
   const sn = skyNoise(device);
   device.scope.resolve('fog_noise').setValue(sn.tex);
   noiseData = sn.data;
@@ -199,8 +206,9 @@ export function setFogBank(b) {
   bank[0] = b.top; bank[1] = ground ? b.density : 0; bank[2] = Math.max(0.05, b.soft); bank[3] = b.th;
   bank2[0] = b.flow[0]; bank2[1] = b.flow[1]; bank2[2] = b.flow[2]; bank2[3] = b.flow[3];
   bank3[0] = b.camGround; bank3[1] = b.camOpen; bank3[2] = b.mean; bank3[3] = b.wet;
+  bank4[0] = b.time || 0; bank4[1] = b.warp || 0; bank4[2] = b.breath || 0;
   bankC[0] = b.color[0]; bankC[1] = b.color[1]; bankC[2] = b.color[2]; bankC[3] = b.cloud;
-  bankU?.setValue(bank); bank2U?.setValue(bank2); bank3U?.setValue(bank3); bankCU?.setValue(bankC);
+  bankU?.setValue(bank); bank2U?.setValue(bank2); bank3U?.setValue(bank3); bank4U?.setValue(bank4); bankCU?.setValue(bankC);
 }
 
 // ---- shader と同じ計算（JS）：bot の目（game/senses.js）と、カメラが霧の中か（空の色）に使う ----
@@ -217,10 +225,12 @@ const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)
 export function bankPatchTop(x, z, len = 0, wet = 0) {
   if (!noiseData) return 0;
   const nb = noiseAt(noiseData[2], x / 150 + bank2[0], z / 150 + bank2[1]);
-  const u = x / 58 + bank2[2], v = z / 58 + bank2[3], nr = noiseAt(noiseData[0], u, v), hb = sstep(0.32, 0.68, noiseAt(noiseData[2], u, v));
-  const th = bank[3] - bank3[3] * wet, f = Math.min(1, Math.max(0, (len - 5) / 30));
+  const tt = bank4[0], xw = x + bank4[1] * Math.sin(z * 0.21 + tt * 0.9), zw = z + bank4[1] * Math.sin(x * 0.19 - tt * 0.7);
+  const u = xw / 58 + bank2[2], v = zw / 58 + bank2[3], nr = noiseAt(noiseData[0], u, v), hb = sstep(0.32, 0.68, noiseAt(noiseData[2], u, v));
+  const f = Math.min(1, Math.max(0, (len - 5) / 30)), br = Math.sin(tt * 0.45 + nb * 25) * bank4[2] * (1 - f);
+  const th = bank[3] - bank3[3] * wet - 0.045 * br;
   const m0 = sstep(th, th + 0.22, nb * 0.72 + nr * 0.28 + (hb - 0.5) * 0.06), m = m0 + (bank3[2] - m0) * f;
-  return bank[0] * m * ((0.62 + 0.38 * hb) * (1 - f) + 0.81 * f);
+  return bank[0] * m * (1 + 0.22 * br) * ((0.62 + 0.38 * hb) * (1 - f) + 0.81 * f);
 }
 const fogDP = (d, s) => (d <= 0 ? 0 : d < s ? (d * d) / (2 * s) : d - 0.5 * s);
 function fogPiece(px, py, pz, dx, dy, dz, a0, k, t0, t1, wet) {

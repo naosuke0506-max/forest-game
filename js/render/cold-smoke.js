@@ -13,7 +13,8 @@ import { quads } from './hall-fire.js';
 import { skyNoise } from '../world/dark-sky.js';
 
 // 粒の数・命の秒・湧く速さ（1 秒に何粒。湧く所の強さ k を掛ける）・大きさ（m。生まれた時 → 消える時）・平たさ（縦 / 横）・濃さ
-const SMOKE = { max: 400, life: [13, 20], rate: 3.6, size0: [0.8, 1.3], size1: [2.8, 4.2], flat: 0.38, alpha: 0.42 };
+//   2026-12-27（利用者の指示「もっと増やして」）：粒 400 → 800・1 秒に 3.6 → 6 粒・命 13〜20 → 15〜24 秒（長く流れる）。湧く所も増やした（下）
+const SMOKE = { max: 800, life: [15, 24], rate: 6, size0: [0.8, 1.3], size1: [2.8, 4.2], flat: 0.38, alpha: 0.42 };
 const ACTIVE = 110;            // 湧く所を動かす遠さ（m）。粒は 90 m から薄くして消す
 const FLOW = { slope: 3.4, drag: 0.4, max: 1.4, fall: 2.0, lift: 0.2, swirl: 0.18 };   // 坂を下る強さ・止まる強さ・速さの上限・落ちる速さ・地面から浮く高さ・渦
 // 時刻ごとの明るさ（白に近い灰色に掛ける）と、湧く量
@@ -89,7 +90,7 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, plan = nu
     if (Math.hypot(m.x, m.z) > 236) continue;
     emit.push({ kind: 'cave', x: m.x - m.out[0] * 1.2, z: m.z - m.out[1] * 1.2, out: m.out, r: Math.max(1.2, (m.hw || 1.7) * 0.8), k: 1, push: 0.9 });
   }
-  // 垂冰窟の縁：縁から 2.5 m 外の所を 4 つ（縦穴へ流れ落ちる）
+  // 垂冰窟の縁：縁から 2.5 m 外の所を 6 つ（縦穴へ流れ落ちる。2026-12-27：4 → 6）
   const sp = land?.spire;
   if (sp?.sd && sp.bbox) {
     const B = sp.bbox, ring = [];
@@ -99,8 +100,8 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, plan = nu
     }
     ring.sort((a, b) => a.k - b.k);
     for (const c of ring) {
-      if (emit.filter((e) => e.kind === 'spire').length >= 4) break;
-      if (emit.some((e) => e.kind === 'spire' && Math.hypot(e.x - c.x, e.z - c.z) < 14)) continue;
+      if (emit.filter((e) => e.kind === 'spire').length >= 6) break;
+      if (emit.some((e) => e.kind === 'spire' && Math.hypot(e.x - c.x, e.z - c.z) < 11)) continue;
       const [gx, gz] = grad(c.x, c.z), L = Math.hypot(gx, gz) || 1;
       emit.push({ kind: 'spire', x: c.x, z: c.z, out: [-gx / L, -gz / L], r: 2.2, k: 0.8, push: 0.25 });
     }
@@ -129,10 +130,10 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, plan = nu
   // 古蹟の祠と大きい石碑・天祠（古い石の所から、冷たい空気が這い出る）
   const ru = plan?.ruins;
   if (ru?.shrine) addAt('ruin', ru.shrine.x, ru.shrine.z, 0.7, 2.5);
-  for (const st of (ru?.stelae || []).slice(0, 3)) addAt('ruin', st.x, st.z, 0.5, 1.5);
+  for (const st of (ru?.stelae || []).slice(0, 6)) addAt('ruin', st.x, st.z, 0.5, 1.5);
   const tp = plan?.summit?.temple;
   if (tp) addAt('temple', tp.x, tp.z, 0.7, 2.5);
-  // 盆地のくぼみ：まわり 10 m より 0.25 m 以上低く、水の上でも家の中でもない所。深い順に 30 m あけて 5 つ
+  // 盆地のくぼみ：まわり 10 m より 0.25 m 以上低く、水の上でも家の中でもない所。深い順に 22 m あけて 10 まで（2026-12-27：30 m あけて 5 → 22 m あけて 10）
   const holes = [];
   for (let x = -200; x <= 200; x += 6) for (let z = -200; z <= 200; z += 6) {
     if (Math.hypot(x, z) > 215 || ground.wetAt(x, z) > 0.05 || ground.openAt(x, z) < 0.99) continue;
@@ -143,8 +144,8 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, plan = nu
   }
   holes.sort((a, b) => b.d - a.d);
   for (const c of holes) {
-    if (emit.filter((e) => e.kind === 'hollow').length >= 5) break;
-    if (emit.some((e) => Math.hypot(e.x - c.x, e.z - c.z) < 30)) continue;
+    if (emit.filter((e) => e.kind === 'hollow').length >= 10) break;
+    if (emit.some((e) => Math.hypot(e.x - c.x, e.z - c.z) < 22)) continue;
     emit.push({ kind: 'hollow', x: c.x, z: c.z, out: [0, 0], r: 3, k: 0.6, push: 0 });
   }
   for (const e of emit) { e.on = false; e.acc = 0; }

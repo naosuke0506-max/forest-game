@@ -18,15 +18,20 @@ import { createFogGround } from '../world/fog-ground.js';
 // 霧溜まり：時刻ごとの塊の上の面の一番高い所（地面から m）・中の濃さ（1 m あたり）・塊が地面の何割にあるか（cover）
 //   腰の高さ（人の体の 1.8 m のうち 1 m ほど）。濃さ 1.0 で、塊の向こう 3 m の 95% が隠れる（足もとは半分ほど見える）。
 //   朝と夜は多く、夕暮れは少し、昼は水の上と所々だけ（2026-12-26。前は朝に盆地の床が全部霧に沈んでいた）
+//   2026-12-27：量（cover）を前の 6 割に（利用者の指示「今が 100% なら 60% ほどに」。前は朝 0.2・昼 0.08・夕暮れ 0.14・夜 0.18）
 const BANK = {
-  morning: { top: 1.05, density: 1.1, cover: 0.2 },
-  day: { top: 0.75, density: 0.75, cover: 0.08 },
-  dusk: { top: 0.95, density: 0.95, cover: 0.14 },
-  night: { top: 1.0, density: 1.0, cover: 0.18 },
+  morning: { top: 1.05, density: 1.1, cover: 0.12 },
+  day: { top: 0.75, density: 0.75, cover: 0.048 },
+  dusk: { top: 0.95, density: 0.95, cover: 0.084 },
+  night: { top: 1.0, density: 1.0, cover: 0.108 },
 };
 const BANK_SOFT = 0.35, BANK_WET = 0.025;   // 上の面のぼかしの厚み（m）・水の上でしきいを下げる量
 // 漂う速さ（m/秒）：大きい模様と小さい模様を、違う向き・速さで流す（形が変わりながら動く）。向きはゆっくり回る
-const DRIFT = { big: 0.38, small: 0.62, turn: 0.004, skew: 0.9 };
+//   2026-12-27（利用者の指示「もっと躍動感・動いてる感」）：前は大 0.38・小 0.62・ずれ 0.9（ほぼ同じ向き）。
+//   小さい模様をほぼ逆向きに速く流し（ずれ 2.4 ラジアン）、塊の中がかき混ぜられるように見せる
+const DRIFT = { big: 0.85, small: 1.5, turn: 0.004, skew: 2.4 };
+// うねり（2026-12-27）：小さい模様を進む波で揺らす幅（m。塊の縁と上の面が転がるように動く）・塊ごとに膨らむ・縮む強さ（高さ ±22%・広さも少し）
+const WOBBLE = { warp: 1.8, breath: 1 };
 // 霧溜まりの色：霧の色に掛ける（少し暗く、青みの灰色に。霧の色のままだと、上から見て雪の野原のように見えた）
 const BANK_TINT = [0.8, 0.85, 0.92];
 // 山の雲：時刻ごとの量（0〜1）と、日の当たる所の明るさ（霧の色に掛ける）
@@ -179,7 +184,7 @@ export function createFogBanks(app, { terrain, timeOfDay, floors = null, seed = 
   const lit = [0, 0, 0], shade = [0, 0, 0], fogc = [0, 0, 0], bankc = [0, 0, 0], skyc = [0, 0, 0];
   const st = { top: BANK.day.top, density: 0, cover: BANK.day.cover, th: 1, mean: 0, amount: 0, cloud: 0, time: 0, inside: 0 };
   const flow = [0, 0, 0.37, 0.61];
-  const bankArg = { top: 0, density: 0, soft: BANK_SOFT, th: 1, flow, camGround: 0, camOpen: 1, mean: 0, wet: BANK_WET, color: bankc, cloud: 0 };
+  const bankArg = { top: 0, density: 0, soft: BANK_SOFT, th: 1, flow, camGround: 0, camOpen: 1, mean: 0, wet: BANK_WET, color: bankc, cloud: 0, time: 0, warp: WOBBLE.warp, breath: WOBBLE.breath };
   let flowX = 0, flowZ = 0, coverAt = -1;
 
   return {
@@ -235,6 +240,7 @@ export function createFogBanks(app, { terrain, timeOfDay, floors = null, seed = 
       st.cloud = st.inside;
       // ---- 霧溜まりと雲の中を、霧の計算と空へ ----
       bankArg.top = st.top; bankArg.density = st.density; bankArg.cloud = st.cloud; bankArg.th = st.th; bankArg.mean = st.mean;
+      bankArg.time = st.time % 6283.1853;   // うねりの秒（2π × 1000 で一回り。波の速さ 0.9・0.7・0.45 は、ここで切れ目なくつながる）
       bankArg.camGround = ground.heightAt(cp.x, cp.z); bankArg.camOpen = ground.openAt(cp.x, cp.z);
       setFogBank(bankArg);
       const si = Math.max(app.scene.skyboxIntensity || 1, 1e-3);
