@@ -406,12 +406,14 @@ export function createCape(body, cape, scale) {
   const torso = caps.filter((c) => c.torso);
   function probe(P) {
     P.frames = (P.frames || 0) + 1;
-    if (P.wantDump) P.dump = { scale, caps: caps.map((c) => [c.a.name, c.b.name, +c.r.toFixed(3), c.a.getPosition().toArray().map((v) => +v.toFixed(3)), c.b.getPosition().toArray().map((v) => +v.toFixed(3))]),
-      chains: chains.map((c, ci) => ({ th: meta.thetas[ci], p: c.p.map((v) => v.toArray().map((x) => +x.toFixed(3))), r: c.rest.map((v) => v.toArray().map((x) => +x.toFixed(3))) })) };
     for (const c of chains) for (let j = 1; j < c.p.length; j++) {
       const p = c.p[j];
       P.pts = (P.pts || 0) + 1;
-      for (const cp of caps) if (axisDist(p, cp.a.getPosition(), cp.b.getPosition()) < cp.r * 0.9) { P.in = (P.in || 0) + 1; break; }
+      for (const cp of caps) {
+        const A = cp.a.getPosition(), B = cp.b.getPosition();
+        const lim = cp.torso ? Math.min(cp.r, axisDist(c.rest[j], A, B)) : cp.r;   // 胴の筒は休みの形の点の所まで（押し出しと同じ）
+        if (axisDist(p, A, B) < lim * 0.9) { P.in = (P.in || 0) + 1; break; }
+      }
       for (const cp of torso) {
         const A = cp.a.getPosition(), B = cp.b.getPosition();
         axisDist(p, A, B); _s1.sub2(p, _v3);
@@ -421,7 +423,7 @@ export function createCape(body, cape, scale) {
       _s1.sub2(p, c.p[0]).normalize(); _s2.sub2(c.rest[j], c.rest[0]).normalize();
       const dev = Math.acos(Math.max(-1, Math.min(1, _s1.dot(_s2)))) * 180 / Math.PI;
       P.devMax = Math.max(P.devMax || 0, dev);
-      if (dev > 75) { P.dev = (P.dev || 0) + 1; const key = `${meta.thetas[chains.indexOf(c)]}:${j}`; (P.devAt ||= {})[key] = (P.devAt[key] || 0) + 1; }
+      if (dev > 75) P.dev = (P.dev || 0) + 1;
       if (j + 1 < c.p.length) {
         _s1.sub2(p, c.p[j - 1]).normalize(); _s2.sub2(c.p[j + 1], p).normalize();
         if (_s1.dot(_s2) < Math.cos(100 * Math.PI / 180)) P.fold = (P.fold || 0) + 1;
