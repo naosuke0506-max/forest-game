@@ -159,6 +159,9 @@ export function createCape(body, cape, scale) {
     const up = caps.find((c) => c.a.name === `${side}_Upperarm`), fore = body.findByName(`${side}_Forearm`), hand = body.findByName(`${side}_Hand`);
     if (up && fore && hand) caps.push({ a: fore, b: hand, r: up.r * 0.8 });
   }
+  for (const cp of caps) cp.torso = /^(Hip|Spine|Neck)/.test(cp.a.name);   // 胴の筒（マントの付け根と一緒に動く）
+  const NC = caps.length;
+  for (const c of chains) c.rd = new Float32Array(c.pts.length * NC);   // 休みの点の、胴の筒の軸からの離れ
 
   const anchorW = new pc.Mat4(), anchorQ = new pc.Quat();
   let ready = false, acc = 0, lastYaw = null, clock = 0, speed = 0;   // clock：はためきの秒・speed：体の進む速さ（m/秒。なめらかにした物）
@@ -314,6 +317,13 @@ export function createCape(body, cape, scale) {
   /** 1 歩。back：首の根もとの、このフレームでまだ進んでいない分 */
   function step(h, floorY, back) {
     restWorld(back);
+    // 休みの形の点が、胴の筒の軸からどれだけ離れているか（押し出しの下限に使う）
+    for (let ci = 0; ci < caps.length; ci++) {
+      const cp = caps[ci];
+      if (!cp.torso) continue;
+      _a.copy(cp.a.getPosition()).sub(back); _b.copy(cp.b.getPosition()).sub(back);
+      for (const c of chains) for (let j = 0; j < c.p.length; j++) c.rd[j * NC + ci] = axisDist(c.rest[j], _a, _b);
+    }
     clock = (clock + h) % 6283.1853;
     const g = S.gravity * h * h, k = 1 - S.damping, ka = 1 - S.air, F = S.flutter;
     // はためきの強さ（m/秒²）：止まっていても少し、走るほど強く
@@ -371,14 +381,17 @@ export function createCape(body, cape, scale) {
       sheetSmooth();
       limitSwing();
       // 体の筒の外へ・地面より上へ
-      for (const cp of caps) {
+      for (let ci = 0; ci < caps.length; ci++) {
+        const cp = caps[ci];
         _a.copy(cp.a.getPosition()).sub(back); _b.copy(cp.b.getPosition()).sub(back);   // 筒も、まだ進んでいない分だけ戻す
         const r = cp.r + S.margin;
-        for (const c of chains) for (let j = 1; j < c.p.length; j++) pushOut(c.p[j], _a, _b, r);
-        for (const c of chains) for (let j = 1; j < c.p.length; j++) pushSeg(c.p[j - 1], c.p[j], _a, _b, r, j === 1);
+        // 胴の筒は、休みの形の点より内へは押さない（2026-12-27：マントの付け根が胸の筒の中にあり、1 つ目の点が上・後ろへはね上がった）
+        const R = (c, j) => (cp.torso ? Math.min(r, c.rd[j * NC + ci]) : r);
+        for (const c of chains) for (let j = 1; j < c.p.length; j++) pushOut(c.p[j], _a, _b, R(c, j));
+        for (const c of chains) for (let j = 1; j < c.p.length; j++) pushSeg(c.p[j - 1], c.p[j], _a, _b, Math.min(R(c, j - 1), R(c, j)), j === 1);
         for (const { A, B, j } of pairs) {   // となりの鎖の間の布（横の線と、四角の真ん中）
-          pushSeg(A.p[j], B.p[j], _a, _b, r, false);
-          pushQuad(A.p[j - 1], B.p[j - 1], A.p[j], B.p[j], _a, _b, r, j === 1);
+          pushSeg(A.p[j], B.p[j], _a, _b, Math.min(R(A, j), R(B, j)), false);
+          pushQuad(A.p[j - 1], B.p[j - 1], A.p[j], B.p[j], _a, _b, Math.min(R(A, j - 1), R(B, j - 1), R(A, j), R(B, j)), j === 1);
         }
       }
       const fy = floorY + 0.03 - back.y;
@@ -390,9 +403,11 @@ export function createCape(body, cape, scale) {
    *   in＝鎖の点が体の筒に入った数・through＝胴の向こう側（休みの形と逆の側）へ抜けた点の数・dev＝休みの形からの振れが 75° を越えた点の数・
    *   fold＝鎖が 100° より大きく折れた所の数・devMax＝振れの最大（度）・pts＝数えた点の数
    */
-  const torso = caps.filter((c) => /^(Hip|Spine|Neck)/.test(c.a.name));
+  const torso = caps.filter((c) => c.torso);
   function probe(P) {
     P.frames = (P.frames || 0) + 1;
+    if (P.wantDump) P.dump = { scale, caps: caps.map((c) => [c.a.name, c.b.name, +c.r.toFixed(3), c.a.getPosition().toArray().map((v) => +v.toFixed(3)), c.b.getPosition().toArray().map((v) => +v.toFixed(3))]),
+      chains: chains.map((c, ci) => ({ th: meta.thetas[ci], p: c.p.map((v) => v.toArray().map((x) => +x.toFixed(3))), r: c.rest.map((v) => v.toArray().map((x) => +x.toFixed(3))) })) };
     for (const c of chains) for (let j = 1; j < c.p.length; j++) {
       const p = c.p[j];
       P.pts = (P.pts || 0) + 1;
@@ -406,7 +421,7 @@ export function createCape(body, cape, scale) {
       _s1.sub2(p, c.p[0]).normalize(); _s2.sub2(c.rest[j], c.rest[0]).normalize();
       const dev = Math.acos(Math.max(-1, Math.min(1, _s1.dot(_s2)))) * 180 / Math.PI;
       P.devMax = Math.max(P.devMax || 0, dev);
-      if (dev > 75) P.dev = (P.dev || 0) + 1;
+      if (dev > 75) { P.dev = (P.dev || 0) + 1; const key = `${meta.thetas[chains.indexOf(c)]}:${j}`; (P.devAt ||= {})[key] = (P.devAt[key] || 0) + 1; }
       if (j + 1 < c.p.length) {
         _s1.sub2(p, c.p[j - 1]).normalize(); _s2.sub2(c.p[j + 1], p).normalize();
         if (_s1.dot(_s2) < Math.cos(100 * Math.PI / 180)) P.fold = (P.fold || 0) + 1;
