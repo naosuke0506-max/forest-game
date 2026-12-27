@@ -39,13 +39,16 @@ const SIM = {
   follow: 0.8,      // 体が回った分のうち、マントも一緒に回す割合（2026-12-22。0 だと向きを変えるたびに横へ大きく振れた）
   swing: 55,        // 休みの形の向きから、これより開かない（度）
   side: 32,         // 横へは、これより振れない（度。走りながら向きを変えると、翼のように横へ突き出た）
-  bend: 0.85,       // 鎖の 1 つおきの点の間が、休みのこの割合より縮まない（鋭く折れない）
+  bend: 0.9,        // 鎖の 1 つおきの点の間が、休みのこの割合より縮まない（鋭く折れない。2026-12-27：0.85 → 0.9）
   // はためき（2026-12-27。利用者の指示「ひらりと躍動感が欲しい。ザ・マントって感じ」）：上から裾へ進む波で、布を体の外向きに押す（m/秒²）。
   //   走る速さ（4.5 m/秒で run を全部）で強くなり、裾ほど大きい。freq は波の速さ（ラジアン/秒）、wave は 1 つ下の点への遅れ（ラジアン）
-  flutter: { idle: 1.4, run: 7, freq: 7.5, wave: 1.5 },
+  flutter: { idle: 1.2, run: 5.5, freq: 7.5, wave: 1.5 },
+  // 布をひとまとまりに（2026-12-27）：1 回ごとに、休みの形からのずれを、となりの鎖のずれの平均へこの割合だけ寄せる
+  //   （となり同士がばらばらに動くと、間の布が伸び縮みしてよじれ、紙くずのように見えた）
+  sheet: 0.4,
   // 横・前へ回り込む鎖（首のまわりの向き sideFrom〜sideTo 度で 0 → 1）は、肩の布なので体に沿わせる：休みの形へ強く戻し、開く角を小さく、はためきを弱く
   //   （2026-12-27：巖嶽槍王の ±110° の鎖が腕と胸の前で暴れて、腕が布を突き抜け、紙くずのように見えた）
-  sideFrom: 60, sideTo: 100, sideStiff: 0.32, sideSwing: 22, sideSide: 10,
+  sideFrom: 60, sideTo: 100, sideStiff: 0.22, sideSwing: 22, sideSide: 10,
   far: 40,          // これより遠いマントは揺らさない（m）
   step: 1 / 60,     // 1 歩の長さ（秒）
 };
@@ -103,7 +106,7 @@ export function createCape(body, cape, scale) {
     const dirs = pts.slice(0, -1).map((p, j) => new pc.Vec3().sub2(pts[j + 1], p).normalize());
     const lens = pts.slice(0, -1).map((p, j) => p.distance(pts[j + 1]) * scale);
     const bends = pts.map((p, j) => (j > 0 && j + 1 < pts.length ? pts[j - 1].distance(pts[j + 1]) * scale : 0));
-    return { bones, pts, rots, dirs, lens, bends, p: pts.map(() => new pc.Vec3()), prev: pts.map(() => new pc.Vec3()), rest: pts.map(() => new pc.Vec3()) };
+    return { bones, pts, rots, dirs, lens, bends, p: pts.map(() => new pc.Vec3()), prev: pts.map(() => new pc.Vec3()), rest: pts.map(() => new pc.Vec3()), sh: pts.map(() => new pc.Vec3()) };
   });
   // 鎖ごとの硬さ・開く角（横・前へ回り込む鎖ほど体に沿わせる）
   const deg = Math.PI / 180;
@@ -231,6 +234,25 @@ export function createCape(body, cape, scale) {
       for (let j = 1; j < c.p.length; j++) { _v.sub2(c.p[j], p0); _q.transformVector(_v, _v); c.p[j].copy(p0).add(_v); }
     }
   }
+  /** 休みの形からのずれを、となりの鎖（同じ段）のずれの平均へ S.sheet だけ寄せる（みな一度に計算してから動かす） */
+  function sheetSmooth() {
+    const k = S.sheet;
+    if (!(k > 0)) return;
+    for (const c of chains) {
+      if (!c.nL) continue;
+      const L = c.nL, R = c.nR;
+      for (let j = 1; j < c.p.length; j++) {
+        const jl = Math.min(j, L.p.length - 1), jr = Math.min(j, R.p.length - 1);
+        _a.sub2(L.p[jl], L.rest[jl]); _b.sub2(R.p[jr], R.rest[jr]); _a.add(_b).mulScalar(0.5);
+        _v.sub2(c.p[j], c.rest[j]);
+        c.sh[j].copy(_v).add(_a.sub(_v).mulScalar(k));
+      }
+    }
+    for (const c of chains) {
+      if (!c.nL) continue;
+      for (let j = 1; j < c.p.length; j++) c.p[j].copy(c.rest[j]).add(c.sh[j]);
+    }
+  }
   /** 点 p を、筒（a → b、太さ r）の外へ押し出す */
   function pushOut(p, a, b, r) {
     _v.sub2(b, a);
@@ -344,6 +366,7 @@ export function createCape(body, cape, scale) {
         _v.mulScalar((d - want) / d * 0.5);
         A.p[j].add(_v); B.p[j].sub(_v);
       }
+      sheetSmooth();
       limitSwing();
       // 体の筒の外へ・地面より上へ
       for (const cp of caps) {
