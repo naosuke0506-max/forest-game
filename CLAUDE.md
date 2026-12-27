@@ -114,9 +114,14 @@
       時刻ごとの空の調子は `time-of-day.js` の `mood`（雲の色 `dark`・`lit` は地平線の空の色に掛ける倍率。朝の写真は地平線がとても明るいので小さい値）、霧の色は `fogTint`・`fogMax`、森の色の調子は `grade`（`height-fog.js` の `setSceneGrade`）、
       霧のむらは `fogH` の `amp`・`vary`（`height-fog.js`。雲と同じ模様 `skyNoise`）。雲が太陽・月を隠すと、円盤とまぶしさも弱める（`cloudAt`）。
       確かめは作業用の場所の `m9/live.js`（本物のページを 1 回開き、`live_cmd.json` の番号を変えるたびに JS を動かして撮る。`set` で時刻を替えて撮る）
-      **霧溜まりと山の雲**（2026-12-26。利用者の指示「雲は山など高い場所、霧は低い場所に。立体的で、濃く、中が全く見えない」）：`js/render/fog-banks.js`（時刻ごとの霧溜まりの高さ・濃さ `BANK`・雲の量 `CLOUDS`・置き方 `CLOUD`）。
-      霧溜まりの計算は `height-fog.js` の `fog_bank`（見る線が層の中を通る長さで隠す）・`bankVisibility`（bot の目＝`senses.js` の `fog`）、空は `dark-sky.js` の `setSkyFog`。
-      撮る時は、作業用の場所の `m17/hook.js`（カメラを置き直し、`fogBanks.update(30, …)` で時刻の値へすぐ合わせる。`window.__fbOff = true` で前の見た目）
+      **霧溜まりと山の雲**（2026-12-26。利用者の指示「雲は山など高い場所、霧は低い場所に。立体的で、濃く、中が全く見えない」）：`js/render/fog-banks.js`（時刻ごとの霧溜まりの高さ・濃さ・量 `BANK`・漂う速さ `DRIFT`・雲の量 `CLOUDS`・置き方 `CLOUD`）。
+      同じ日の 2 回目（利用者の指示「雲は良い感じ」「霧は多すぎる」「霧の高さは下半身に浸かるぐらい」「立体的で、ちょこちょこあり、漂うように動く」）：霧溜まりは**地面から腰の高さまでの塊が所々にある**形
+      （地面の高さの絵は `js/world/fog-ground.js`＝水の上は水面・家の床の上は霧なし。雲もこの絵を使う）。霧溜まりの計算は `height-fog.js` の `fogPatchTop`・`fogEnd`（見る線の両端のそばで、層を出る所までを 3 つに区切る）・
+      `bankVisibility`（bot の目＝`senses.js` の `fog`。shader と同じ計算なので、shader を変えたら一緒に直す）、空は `dark-sky.js` の `setSkyFog`。
+      撮る時は、作業用の場所の `m18/hook.js`（カメラを置き直し、カメラが替わった最初のフレームだけ `fogBanks.update(30, …)` で時刻の値へ合わせる。煙は `coldSmoke.warm`）
+    - **冷気の煙**（2026-12-26。利用者の指示「新たに霧ではなく、煙を追加」「煙は濃く白に近い灰色」「冷気のような漂い方」）：`js/render/cold-smoke.js`（湧く所・粒の数 `SMOKE`・流れ方 `FLOW`・時刻の明るさ `LIGHT`・量 `AMOUNT`）。
+      湧く所は洞窟の口（`cave-plan.js` の `mouthFaces`）・垂冰窟の縁・地下壕の鐵扉の下・古蹟・天祠・くぼみ（Claude の案）。坂と高さは `fog-ground.js` の絵を JS で引く。
+      撮る時は、作業用の場所の `m18/c209.json`（煙だけを読み込み直して、湧く所のそばから撮る）
     - **⑦ 中嶽の山道の城「嶽道」**（2026-12-21 に作った）：配置は `js/world/peak-plan.js`（`plan.peak`。道のり s m で書く。`main.js` が天祠の後に作り、庇の下の崖を `land.setCarve` で削る）、形・床・当たり判定・視線は `js/world/peak-works.js`
       （門・胸壁・角樓・石垣は村の入れ物。庇の板・氷柱の棘・胸壁の下の岩の帯は `createPeakRock` の 1 つの形）。崖の大岩は `rocks`（props.js の `fixed`）。木・草は `peak.clear`、電柱は `peak.blockAt` で避ける。
       **嶽道を変えたら**、作業用の場所の `m10/peaktest.mjs`（計算だけ。`node --import ./stub.mjs`）と m6／m7／m8 の試験を回し、`m9/live.js` で空から撮る（空にカメラを置くには、`update` でカメラを置き直す差し込みを `code` に書く＝`spawn` の y では浮かない）

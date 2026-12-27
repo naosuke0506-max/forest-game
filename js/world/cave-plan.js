@@ -1094,6 +1094,8 @@ export function createCavePlan(seed) {
     },
     /** 口の一覧（bot が入る口を選ぶ）：[{ id, x, z（切り通しの外の端）}] */
     get entrances() { return mouths.map((m) => ({ id: m.id, x: m.from[0] - m.in[0] * 2, z: m.from[1] - m.in[1] * 2 })); },
+    /** 口の外の端と、外へ向く向き（煙が口から流れ出る。render/cold-smoke.js。2026-12-26）：[{ id, x, z, out: [x, z], hw, cliff }] */
+    get mouthFaces() { return mouths.map((m) => ({ id: m.id, x: m.from[0], z: m.from[1], out: [-m.in[0], -m.in[1]], hw: m.hw, cliff: m.cliff })); },
     /** 一番近い口の名前 */
     nearestMouth(x, z) { let b = null, bd = Infinity; for (const m of mouths) { const d = Math.hypot(m.x - x, m.z - z); if (d < bd) { bd = d; b = m.id; } } return b; },
     /** 地下の地図に書く名前（広間）：[{ name, x, z }] */
