@@ -15,6 +15,9 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const THIRD_DIST = 3.4, THIRD_SIDE = 0.55, THIRD_PIVOT = 1.7;
 // 攻撃の後、体が見ている向きへ追いつく速さ（その場で回る速さ BODY_TURN.turn の何倍か。2026-12-06。Claude の案）
 const CATCH_UP = 2;
+// 寄せ（2026-12-28。game/combat.js の assistStep）で攻撃の間に体が回った分は、見る向きも付いていく：一人称はそのまま（目は体の正面）、
+// 三人称はこの速さ（度/秒）まで（カメラが急に回らないように）。カメラの操作で体が回らないのは前と同じ
+const ASSIST_FOLLOW_THIRD = 360;
 // 小さい体（鎖童 0.66 倍）を操作する時は、高さ・距離・横へのずれを体の大きさに合わせて縮める（thirdScale。2026-12-05）
 
 export function createPlayer(app, config, terrain, obstacles, fogColor) {
@@ -44,6 +47,7 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
   let twist = 0;                        // 致命攻撃などの動きの間、体（肩の線）が回った分（度）。目もそれに付いて回る（体と一緒に回る）
   // 攻撃の後：攻撃の間に見回した分（首の向き headYaw）へ、体が追いつくように回っている（2026-12-06。api.holdYaw）
   let catching = false;
+  let assistOwe = 0;                    // 寄せで体が回った分のうち、見る向きがまだ付いていっていない分（度。三人称）
   let coverHead = 0;                    // 壁裏隠れの首の向きの元（覗く向きへ 62 度。覗く向きが変わるとなめらかに振り向く）
   const turn = { target: null, keyHeld: false };   // 体が向かっている向き（PC の Z・C で回すとき）。keyHeld：Z・C を押している
   const qHead = new pc.Quat(), qPitch = new pc.Quat(), qEye = new pc.Quat();
@@ -168,7 +172,12 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
     //   （首の向き headYaw。一人称は首の回る範囲まで、三人称はカメラが体のまわりをどこまでも回る）。捕捉している間は、カメラだけが相手を追う。
     //   攻撃が終わると、体が見ている向きへ回って追いつく（下の catching）
     if (api.holdYaw != null) {
-      const view0 = yaw + headYaw;
+      // 寄せで体が回った分（前のフレームの体の向きから）は、見る向きも付いていく（一人称はそのまま・三人称は速さに限り）
+      assistOwe += wrapDeg(api.holdYaw - yaw);
+      const rate = viewMode === 'first' ? Infinity : ASSIST_FOLLOW_THIRD;
+      const follow = Math.sign(assistOwe) * Math.min(Math.abs(assistOwe), rate * dt);
+      assistOwe -= follow;
+      const view0 = yaw + headYaw + follow;
       yaw = api.holdYaw;
       let view = view0 - input.lookX;
       if (L && Math.hypot(L.x - pos.x, L.z - pos.z) > 0.25) {
@@ -182,6 +191,7 @@ export function createPlayer(app, config, terrain, obstacles, fogColor) {
       look = yaw + headYaw;
       return;
     }
+    assistOwe = 0;   // 攻撃が終わった（残りは下の追いつきで体の方が回る）
     // 攻撃の後、体が見ている向きへ追いつく（鎧の重さの速さの CATCH_UP 倍。見ている向き＝カメラはそのまま）
     const catchUp = () => {
       if (!catching) { headYaw = 0; return; }

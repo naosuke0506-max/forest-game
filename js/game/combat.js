@@ -2520,10 +2520,11 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         // 行動を進める
         const a = f.action;
         const w = WEAPONS[f.weapon];
+        // 手応え（2026-12-28）：当てた一瞬は、攻撃の時計を止める（見た目の動きも止まるので、次の当たりの時刻がずれない）
+        const held = f._stop > 0 && a?.kind === 'attack';
+        if (f._stop > 0) f._stop -= dt;
         if (a) {
-          // 手応え（2026-12-28）：当てた一瞬は、攻撃の時計を止める（見た目の動きも止まるので、次の当たりの時刻がずれない）
-          if (f._stop > 0 && a.kind === 'attack') f._stop -= dt;
-          else a.t += dt;
+          if (!held) a.t += dt;
           if (a.kind === 'attack') assistStep(f, a, dt);   // 寄せ：近い敵へ向いて踏み込む（2026-12-28）
           if (a.kind === 'attack' && a.tech) {
             // 疾驅攻撃：振り始めに前へ滑る（始めに速く、だんだん遅く）
