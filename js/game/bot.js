@@ -16,6 +16,7 @@ import { canRun, setStance } from './stance.js';
 import { WEAPONS, COMBAT, SENSES, TECH, BODY_TURN, SHIELD_MOVES, BOT_RIVALRY, ULT_BURST, ULT_SPECS, HAWK_EYE, CONTROL, CREATURE_RULES } from './data.js';
 import { canUlt } from './ultimate.js';
 import { controlReady } from './controls.js';
+import { KITS } from './kits.js';
 import { canMiracle, miracleReady } from './miracles.js';
 import { techSetOf } from './techniques.js';
 import { breathLevel, HEAR_REACH } from './hiding.js';
@@ -555,6 +556,33 @@ export function createBot(fighter, rng, fighters) {
     }
   }
 
+  /**
+   * 英雄の 3 つのボタン（2026-12-28 の 2 回目。game/hero-moves.js）へ、前の考えの押し方を写す（bot の作り直しは 8 回目）：
+   * 防禦は全員が左手・楯押は副・強攻撃（長柄の左手）は強擊・弓兵の持ち替えは攻擊（短劍）か強擊（弓）・
+   * 弓は強擊を長押しで引く・操は特殊の真ん中（0）・奇跡はその奇跡がある特殊の向き
+   */
+  function kitInput({ attack, ult, miracle, control, leftTap, i }) {
+    const K = KITS[f.char], bow = WEAPONS[f.weapon]?.kind === 'bow';
+    const out = { attack: false, heavy: false, shield: false, left: !!i.guard, ult, control: false, specialSlot: 0,
+      dodge: i.dodge, moveX: i.dodgeX, moveY: i.dodgeY, search: i.search, assist: b.target || null };
+    if (f.char === 'archer') {
+      if (i.left) { if (bow) out.attack = true; else out.heavy = true; }   // 持ち替え：弓 → 短劍の 1 段目／短劍 → 弓を引いてすぐ放つ
+      else if (bow) out.heavy = !!attack;                                   // 弓：押している間引く
+      else out.attack = !!attack;
+    } else {
+      out.attack = !!attack;
+      if (f.left === 'heavy' && i.left) out.heavy = true;
+      if (leftTap) out.shield = true;
+    }
+    if (control) { out.control = true; out.specialSlot = 0; }
+    if (miracle) {
+      const at = (list) => list.findIndex((e) => e.kind === 'miracle' && e.id === miracle);
+      const slot = f.aura ? at(K.ex) : -1, s2 = slot >= 0 ? slot : at(K.sp);
+      if (s2 >= 0) { out.control = true; out.specialSlot = s2; }
+    }
+    return out;
+  }
+
   return {
     fighter,
     get target() { return b.target; },
@@ -638,6 +666,8 @@ export function createBot(fighter, rng, fighters) {
       const control = b.ctrlTap;
       b.ctrlTap = false;
       // assist：狙っている相手（寄せは、この相手を先に選ぶ。2026-12-28。弓の狙いは上の pitch で bot が決める）
+      const K = KITS[f.char];
+      if (K && !f.creature) return kitInput({ attack, ult, miracle, control, leftTap, i });
       return { attack, ult, miracle, control, left: f.left === 'guard' ? i.guard || leftTap : i.left, dodge: i.dodge, moveX: i.dodgeX, moveY: i.dodgeY, search: i.search, assist: b.target || null };
     },
   };

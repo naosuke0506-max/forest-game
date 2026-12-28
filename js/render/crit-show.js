@@ -1,6 +1,6 @@
 // 致命攻撃・背刺のカメラ演出（2026-12-05。利用者の指示「致命攻撃では共通でカメラ演出が入り、分かりやすい」。背刺にも付ける）。
 //   自分が入れる・自分が受ける時だけ（自分の画面だけ）。カメラが 2 人を横から映す所へ回り、画面の上下に黒い帯、
-//   真ん中の上に「致命」「背刺」の字。一撃が入る瞬間に閃光・揺れ・ヒットストップ（人の動きだけ一瞬止める。試合の時間は止めない）。
+//   （2026-12-28 の 2 回目から字は出さない）。一撃が入る瞬間に閃光・揺れ・ヒットストップ（人の動きだけ一瞬止める。試合の時間は止めない）。
 //   終わったら元のカメラへ戻る。一人称は、目が頭の中にあるので、滑らせずに一度に切り替える（ult-show.js と同じ）。
 //   どの英雄・魔物でも同じ（武器ごとの動きは game/critical.js）。この間は、入れる人も受ける人も無敵（game/combat.js の critGuard）
 import * as pc from 'playcanvas';
@@ -136,8 +136,9 @@ export function createCritShow({ camera, player, views, me, heightAt, device = n
     play({ attacker, target, type }) {
       if (attacker !== me && target !== me) return;
       show = { A: attacker, T: target, t: 0, out: null, k: 0, pose: null, posed: '' };
-      $('.cs-name').textContent = type === 'back' ? '背刺' : '致命';
-      $('.cs-sub').textContent = attacker === me ? (type === 'back' ? '背後を取った' : '無防備を突いた') : (type === 'back' ? '背後を取られた' : '無防備を突かれた');
+      // 「致命」「背刺」の字は出さない（2026-12-28 の 2 回目。利用者の指示。カメラ・黒い帯・閃光は前のまま）
+      $('.cs-name').textContent = '';
+      $('.cs-sub').textContent = '';
       root.hidden = false;
       root.classList.remove('on', 'out', 'hit');
       void root.offsetWidth;   // 動きを最初から

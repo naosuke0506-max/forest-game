@@ -2796,7 +2796,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     /** 隠れ場所から出る（出る動きをしてから、家具に背を向けて立つ）。始めたら true */
     hideOut: (f) => acts?.startExit(f) ?? false,
     /** f が今、攻擊ボタンで致命攻撃・背刺を入れられる相手 { target, type（fatal・back・down）} か null（攻擊ボタンの表示・bot が使う） */
-    criticalTarget: (f) => critical.find(f),
+    criticalTarget: (f) => critical.find(f, kitOf(f) ? { back: false } : undefined),   // 英雄の背刺は特殊攻撃だけ（2026-12-28 の 2 回目）
     /**
      * 訓練場（2026-12-12。利用者の指示「相手を崩れた状態に」。game/training.js）：t をすぐその状態にする。
      *   kind：break（崩し＝楯を弾かれて無防備。致命の一撃が入る）・属性の名前（fire 火炎・thunder 雷痺・water 濡・earth 重・wind 崩・holy 眩・bleed 出血・curse 呪）。

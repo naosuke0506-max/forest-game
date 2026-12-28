@@ -487,9 +487,11 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       rock: `岩の鎧を纏った（${T} 秒。傷が半分・ひるまない・吹き飛ばされない・槍を楯で受けた相手がよろめく）`,
       fire: `紅蓮の衣を纏った（${T} 秒。一撃ごとに炎が爆ぜる・楯の上からでも傷が通る）`,
       holy: `光輪を纏った（${T} 秒。少しずつ癒える・受けた傷の一部を光で返す）`,
+      wind: `風の衣を纏った（${T} 秒。鷹の目で建物越しに敵が見える）`,
     }[aura.kind] || `鷹の目が続く（${T} 秒。建物越しに敵が見える）`);
+    if (KITS[me.char]) hud.addFeed(`衣の間は、特殊が特式に替わる（${T} 秒）`);
   });
-  const AURA_GONE = { water: '水の衣が消えた', thunder: '雷の衣が消えた', rock: '岩の鎧が崩れた', fire: '紅蓮の衣が消えた', holy: '光輪が消えた' };
+  const AURA_GONE = { water: '水の衣が消えた', thunder: '雷の衣が消えた', rock: '岩の鎧が崩れた', fire: '紅蓮の衣が消えた', holy: '光輪が消えた', wind: '風の衣が消えた' };
   combat.on('auraEnd', ({ fighter, aura }) => { if (fighter === me && AURA_GONE[aura.kind]) hud.addFeed(AURA_GONE[aura.kind]); });
   combat.on('pinned', ({ fighter, by }) => {
     if (fighter === me) hud.addFeed('岩の槍に閉じ込められた');
@@ -719,12 +721,14 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   document.getElementById('settings-btn').innerHTML = ICONS.gear;
   const attackBtn = document.getElementById('btn-attack');
   const attackLabel = () => (WEAPONS[me.weapon].kind === 'bow' ? L.shoot : me.weapon === 'spear' ? L.thrust : L.attack);
+  const myKit = !me.creature ? KITS[me.char] : null;   // 英雄の技の表（game/kits.js）
   let attackMode = '';   // 攻撃ボタンの今の表示（ふつう / 致命 / 背刺。2026-12-05 から。前は暗殺・とどめ）
   const refreshAttack = (mode = attackMode) => {
     attackMode = mode;
     attackBtn.dataset.mode = mode;   // コントローラーの札（ui/pad-hud.js）が「致命」「背刺」を出すのに読む
     attackBtn.classList.toggle('crit', mode === 'fatal' || mode === 'back');   // 致命攻撃・背刺を入れられる：赤く脈打つ（css/style.css）
-    if (mode === 'fatal') setBtn(attackBtn, ICONS.skull, L.fatal);
+    if (mode === 'fatal' && myKit) setBtn(attackBtn, weaponIconOf(me.weapon), attackLabel());   // 英雄は字を替えず、赤く脈打つだけ（2026-12-28 の 2 回目。利用者の指示「致命の字は出さない」）
+    else if (mode === 'fatal') setBtn(attackBtn, ICONS.skull, L.fatal);
     else if (mode === 'back') setBtn(attackBtn, ICONS.dagger, L.backstab);
     else if (mode === 'ride') setBtn(attackBtn, ICONS[beast?.play?.icon] || ICONS.skull, L.ride);   // 鎖童：走っていて氣力がある（押すと騎頸）
     else if (mode === 'emerge') setBtn(attackBtn, ICONS.emerge || ICONS.skull, L.emerge);   // 叢鬼：地中にいる（押すと飛び出す）

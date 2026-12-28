@@ -1,6 +1,6 @@
 // 試合の流れ：フェーズ・残り時間・延長・歩ける範囲・ポイント・脱落・終了。
 // PlayCanvas に依存しない「計算だけ」の部分（後でオンライン化するとき、サーバーにそのまま移せるように）
-import { phaseAt, POINTS, PHASE_HEAL, REWARD_PICK_TIME, PHASE_FREEZE, PHASE_TICKS, CHARACTERS, COMBAT, LOADOUTS, WEAPONS, SHIELDS, ULTIMATE, ULTIMATES, ELEMENT_KINDS, ELEMENT_STEPS } from './data.js';
+import { phaseAt, POINTS, PHASE_HEAL, PHASE_FREEZE, PHASE_TICKS, CHARACTERS, COMBAT, LOADOUTS, WEAPONS, SHIELDS, ULTIMATE, ULTIMATES } from './data.js';
 import { initStance, resetStance } from './stance.js';
 import { learnMiracle, canMiracle, MIRACLE_IDS } from './miracles.js';
 
@@ -72,6 +72,10 @@ export function createFighter({ id, name, char, isPlayer, color, loadout = null 
   initStance(f);             // 立つ・しゃがむ・伏せる（game/stance.js）
   // 祓魔僧は、初めから全部の奇跡を使える（利用者の指示 2026-11-27。前は刻の褒美で 1 つずつ覚えた）
   if (canMiracle(f)) { for (const id of MIRACLE_IDS) learnMiracle(f, id); f.miracle.sel = 0; }
+  // 纏（武器に自分の属性）は初めから（2026-12-28 の 2 回目。利用者の指示「フェーズごとに強化出来る設定は排除し、最初から全て」）
+  f.enchant = ULTIMATES[char]?.element || null;
+  // 操も初めから（英雄の操の技は特殊攻撃の 1 つ。祓魔僧は聖化＝奇跡の待ち時間が短く、攻める奇跡で目がくらむ。game/controls.js）
+  if (ULTIMATES[char]) f.ctrl = { cool: 0 };
   return f;
 }
 
@@ -225,35 +229,10 @@ export function createMatch({ fighters, rng, phaseDuration = null }) {
       m.addPoints(f, pts, `${phaseAt(m.phase).name}を生き残った`);
       const heal = Math.min(f.stats.maxHp - f.stats.hp, f.stats.maxHp * PHASE_HEAL);
       if (heal > 0) { f.stats.hp += heal; emit('phaseHeal', { fighter: f, amount: heal }); }
-      if (f.pendingReward) m.chooseReward(f, 0); // 前の報酬を選び終えていなければ自動で
-      f.pendingReward = { phase: m.phase, options: pickRewards(m.phase, f), timeLeft: REWARD_PICK_TIME };
     }
+    // 刻ごとの報酬の札（属性強化・變異強化・兵器強化）は 2026-12-28 の 2 回目に無くした（利用者の指示「フェーズごとに強化出来る設定は排除」）。
+    // 纏・操の技は初めから使える（纏は createFighter、操の技は特殊攻撃。game/kits.js）
     emit('phaseEnd', { phase: m.phase, info: phaseAt(m.phase) });
-  }
-
-  /**
-   * 報酬の札を 3 枚（利用者の指示 2026-11-27）：属性強化（その人の属性の次の段＝纏 → 操 → 従）・變異強化・兵器強化。
-   * 變異強化・兵器強化は、中身（クリーチャーになる・兵器に乗る・撃つ）ができるまで「未完」で選べない。従も、できるまで「未完」（操は 2026-11-28 にできた）。
-   * 前の能力値の札（data.js の REWARDS）と奇跡の札は出さない（祓魔僧は初めから全部の奇跡を使える）
-   */
-  function pickRewards(phase, f = null) {
-    const el = f ? ULTIMATES[f.char]?.element : null;
-    const step = f ? ELEMENT_STEPS[f.elemStep || 0] : null;
-    const E = el ? ELEMENT_KINDS[el] : null;
-    const elementCard = step && E ? {
-      reward: { id: `element:${step.id}`, kind: 'element', step: step.id, el, name: `${step.name}・${E.name}`, short: step.short, planned: !!step.planned,
-        apply: (who) => {
-          if (step.id === 'enchant') who.enchant = el;
-          if (step.id === 'control') who.ctrl = { cool: 0 };   // 操：操ボタンで属性を操る技（祓魔僧は奇跡が強くなる。game/controls.js）
-          who.elemStep = (who.elemStep || 0) + 1;
-        } },
-      value: '',
-    } : { reward: { id: 'element:done', kind: 'element', name: '屬性強化', short: 'これ以上は無い', planned: true, apply: () => {} }, value: '' };
-    return [
-      elementCard,
-      { reward: { id: 'mutation', kind: 'mutation', name: '變異強化', short: 'クリーチャーに変わる藥を強める', planned: true, apply: () => {} }, value: '' },
-      { reward: { id: 'arms', kind: 'arms', name: '兵器強化', short: '兵器を強める', planned: true, apply: () => {} }, value: '' },
-    ];
   }
 
   function finish() {

@@ -659,12 +659,12 @@ export const ULT_BURST = { time: 2.2, at: 1.25, radius: 8, damage: 40, minK: 0.4
  */
 export const ULT_SPECS = {
   shield: { time: 2.2, at: 1.25, radius: 8.5, damage: 46, minK: 0.4, push: 9, pushMin: 3, stun: 1.5, buildup: 100,
-            aura: { kind: 'water', time: 10, cut: 0.5 } },
+            aura: { kind: 'water', time: 30, cut: 0.5 } },
   sword:  { time: 3.0, flash: { at: 0.06, range: 18, blind: 1.3 },
             bolt: { from: 0.38, to: 1.5, turns: 12, range: 16, width: 1.4, damage: 9, maxHits: 3, para: 2.0 },
             stance: 1.5, dash: { at: 1.92, time: 0.12, dist: 11, width: 1.8, damage: 32 },
             strike: { at: 2.3, radius: 3.6, damage: 26, buildup: 60 },
-            aura: { kind: 'thunder', time: 10, dodge: 1.7, every: 1.1, radius: 2.6, damage: 12 } },
+            aura: { kind: 'thunder', time: 30, dodge: 1.7, every: 1.1, radius: 2.6, damage: 12 } },
   archer: { time: 2.4, release: 1.45, bow: 1.8, hawk: 12,
             arrow: { speed: 85, range: 160, width: 1.1, damage: 72, push: 3.5, buildup: 100 },
             hole: { w: 1.7, h: 2.15 } },
@@ -672,15 +672,15 @@ export const ULT_SPECS = {
              rings: [{ at: 0.72, r0: 0.6, r1: 3.3 }, { at: 0.98, r0: 3.3, r1: 5.1 }, { at: 1.24, r0: 5.1, r1: 6.9 }],
              damage: 16, launch: 1.2, pin: 1.8, buildup: 40,
              big: { at: 1.85, range: 8, ahead: 3.5, radius: 1.6, damage: 34, launch: 2.6, buildup: 60 },
-             aura: { kind: 'rock', time: 10, cut: 0.5 } },
+             aura: { kind: 'rock', time: 30, cut: 0.5 } },
   blunt:   { time: 2.4, at: 1.3, reach: 9,
              jump: { from: 0.42, apex: 0.95, height: 3.6, dist: 5.5 },
              radius: 7, damage: 44, minK: 0.4, push: 6, pushMin: 2, stun: 1.2, blaze: 3.5, buildup: 60, fissures: 7,
-             aura: { kind: 'fire', time: 10, radius: 2.2, damage: 8, buildup: 25 } },
+             aura: { kind: 'fire', time: 30, radius: 2.2, damage: 8, buildup: 25 } },
   cleric:  { time: 3.0, at: 0.75, reach: 8, lift: 1.3, rise: [0.1, 0.7], down: [2.55, 2.95], gate: 9,
              rain: { from: 0.95, to: 2.2, count: 22, radius: 9, aim: 0.5, fall: 0.18, hit: 1.1, damage: 11, blind: 1.6, maxHits: 3 },
              pillar: { at: 2.35, radius: 4.2, damage: 30, push: 5 },
-             aura: { kind: 'holy', time: 10, heal: 0.025, reflect: 0.3 } },
+             aura: { kind: 'holy', time: 30, heal: 0.025, reflect: 0.3 } },
 };
 
 /**
