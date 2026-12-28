@@ -593,7 +593,11 @@ export function createTutorState(lesson, { me, combat, cover, match, bots = null
     if (kind === 'n' && step === 2 && prevMove?.kind === 'h') S.skipped = true;   // 攻 → 強（2 段目扱い）→ 攻の 3 段目
     prevMove = { kind, step };
   });
-  combat.on('hit', ({ attacker, target }) => { if (attacker === me && target !== me && me.action?.kit && me.action.kind === 'attack') S.kitHits[me.action.kit]++; });
+  combat.on('hit', ({ attacker, target, kind }) => {
+    if (attacker !== me || target === me) return;
+    if (kind === 'arrow' && me.char === 'archer') S.kitHits.h++;   // 天翔弓聖の強擊は弓（矢は放った後に当たる）
+    else if (me.action?.kit && me.action.kind === 'attack') S.kitHits[me.action.kit]++;
+  });
   combat.on('comboFinish', ({ fighter, combo }) => {
     if (fighter !== me) return;
     const c = KITS[me.char]?.combos.find((e) => e.name === combo);
