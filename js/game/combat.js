@@ -10,6 +10,8 @@ import { createControls, hasControl, controlReady, holyMark } from './controls.j
 import { keepInside, BODY_RADIUS, radiusOf, hitRadius } from './movement.js';
 import { setStance, updateStance, stanceShape, resetStance } from './stance.js';
 import { techSetOf, controlTech, updateTech, interruptTech } from './techniques.js';
+import { createHeroMoves, moveGuard } from './hero-moves.js';
+import { kitOf, specialSlot, JUST } from './kits.js';
 import { reactKind, startReact, updateReact } from './reactions.js';
 import { createCritical, meleeWeapon } from './critical.js';
 import { createHideActs } from './hide-acts.js';
@@ -100,7 +102,16 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     if (a?.kind === 'dodge') {
       const d = DODGE[target.weight];
       // 雷の衣（雷霆一閃の後）：稲妻の姿で回避している間は、ずっと当たらない
-      if ((a.t >= d.invuln[0] && a.t <= d.invuln[1]) || target.aura?.kind === 'thunder') { emit('dodged', { attacker, target }); return; }
+      if ((a.t >= d.invuln[0] && a.t <= d.invuln[1]) || target.aura?.kind === 'thunder') {
+        // ジャスト回避（2026-12-28 の 2 回目。利用者の指示）：回避を始めてすぐ（JUST.dodge 秒まで）に攻撃が来た英雄は、攻めた相手を JUST.slowTime 秒スローにする（1 回の回避で 1 度）
+        if (!target.creature && attacker && attacker !== target && attacker.alive && a.t <= JUST.dodge && !a.just) {
+          a.just = true;
+          attacker.slowed = JUST.slowTime;
+          emit('justDodge', { fighter: target, by: attacker });
+        }
+        emit('dodged', { attacker, target });
+        return;
+      }
     }
     if (target.invuln > 0) return;   // 蘇ったばかり（蘇生の奇跡）・必殺技の間：傷を受けない
     let amount = (raw * (attacker ? attacker.stats.attack : 1) * target.armor) / target.stats.defense;
@@ -129,19 +140,32 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     // 通るのは、楯の上から通ると決めた物だけ（貫く矢）
     const dx = fromX - target.x, dz = fromZ - target.z;
     const impact = amount;   // 受けた一撃の強さ（防禦の受けの動きを、強さで使い分ける）
-    if (!physical && kind !== 'burn' && target.guarding && !!target.shield && target.stamina > 0 && angleTo(target.yaw, dx, dz) <= COMBAT.guardArc / 2) {
+    // 構えている：防禦の構えと、技の中の防禦（潮楯・光壁の間。game/hero-moves.js の moveGuard）
+    const guardUp = (target.guarding || moveGuard(target)) && target.stamina > 0 && angleTo(target.yaw, dx, dz) <= COMBAT.guardArc / 2;
+    // ジャストガード（2026-12-28 の 2 回目。利用者の指示）：防禦を構えてすぐ（JUST.guard 秒まで）に受けた一撃は、傷もスタミナも無し。
+    // 近くで斬ってきた相手はよろめき、JUST.window 秒の間に出す次の技は強化版（game/hero-moves.js）
+    if (guardUp && target.guarding && !grab && kind !== 'burn' && attacker && attacker !== target && clock - (target._guardAt ?? -9) <= JUST.guard && (physical || target.shield)) {
+      target._justUntil = clock + JUST.window;
+      if (kind === 'melee' && attacker.alive && Math.hypot(attacker.x - target.x, attacker.z - target.z) < 4 && armorOf(attacker) !== 'super') knock(attacker, target.x, target.z, 0.5, 0.5, 0.4);
+      emit('justGuard', { fighter: target, by: attacker });
+      emit('hit', { attacker, target, amount: 0, guarded: true, kind, power, just: true });
+      lastHit = { amount: 0, guarded: true, just: true };
+      return;
+    }
+    if (!physical && kind !== 'burn' && guardUp && !!target.shield) {
       // 物理でない攻撃（炎・雷・聖）：楯で前から受けても半分（ELEMENTS.guardPass）は通る（鳶形楯・大楯でも。利用者の指示 2026-11-18）
       const blocked = amount * (1 - ELEMENTS.guardPass);
       spendStamina(target, blocked * COMBAT.guardStaminaPerDamage);
       amount -= blocked;
       guarded = true;
-    } else if (physical && !grab && target.guarding && target.stamina > 0 && angleTo(target.yaw, dx, dz) <= COMBAT.guardArc / 2) {
+    } else if (physical && !grab && guardUp) {
       // grab：楯では受けられない（耕屍の拘束攻撃。回避はできる）
-      const cut = target.shield ? (SHIELDS[target.shield]?.cut ?? COMBAT.guardReduceShield) : COMBAT.guardReduce;
+      // 楯の無い英雄は武器で受ける（2026-12-28 の 2 回目。利用者が選んだ「全員が武器で防禦」）：3 割は通り、スタミナを多く使う（JUST.weaponCut・weaponStamina）
+      const cut = target.shield ? (SHIELDS[target.shield]?.cut ?? COMBAT.guardReduceShield) : target.creature ? COMBAT.guardReduce : JUST.weaponCut;
       const full = !!target.shield && cut >= 1;
       const reduce = cut * (1 - (full ? skillPierce : pierce));
       const blocked = amount * reduce;
-      const need = blocked * COMBAT.guardStaminaPerDamage;
+      const need = blocked * COMBAT.guardStaminaPerDamage * (target.shield || target.creature ? 1 : JUST.weaponStamina);
       guarded = true;
       // 木の楯（SHIELDS の wood。2026-12-12。今は木の楯が無いので仕組みだけ）：木の物を壊す技（breaks。叩斬など）を受けると、楯が割れて崩れる
       const splits = breaks > 0 && !!target.shield && !!SHIELDS[target.shield]?.wood;
@@ -167,7 +191,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       const ta = target.action;
       if (ta?.kind === 'drag' && !ta.hit) { if (ta.victim.action?.kind === 'dragged') ta.victim.action = null; target.action = null; }
       if (ta && ['hideIn', 'hideOut', 'search'].includes(ta.kind)) target.action = null;   // 隠れる・出る・探すのを取りやめる
-      if (ta && ((ta.kind === 'attack' && !ta.hit) || (ta.kind === 'shield' && !ta.hit) || ta.kind === 'charge' || ta.kind === 'charge2')) target.action = null;
+      if (ta && ((ta.kind === 'attack' && !ta.hit) || (ta.kind === 'shield' && !ta.hit) || ta.kind === 'charge' || ta.kind === 'charge2' || ta.kind === 'leap' || (ta.kind === 'draw' && ta.kit))) target.action = null;
       // クリーチャーの攻撃（振りかぶりの間）と讀經（誦屍）：斬られると途切れる
       if (ta && ((ta.kind === 'claw' && !ta.hit) || ta.kind === 'chant')) { target.action = null; if (ta.kind === 'chant') emit('chantBroken', { fighter: target }); }
       if (ta?.kind === 'control' && !ta.fired) { target.action = null; emit('controlBroken', { fighter: target }); }   // 操が効く前に斬られた：途切れる（待ち時間は始まらない）
@@ -221,6 +245,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     const k = t.action?.kind;
     if (k === 'ult' || k === 'critical' || k === 'critted' || k === 'ride' || firm(t) || t.zeal > 0 || t.toughness === 'super') return 'super';   // ride：鎖童が肩に乗っている間
     if (k === 'claw' && t.action.move?.armor === 'super') return 'super';
+    if (k === 'charge' && t.action.kit) return 'heavy';   // 英雄の強の溜め（2026-12-28 の 2 回目）：溜めている間は、弱い一撃ではひるまない
     if (t.toughness === 'heavy' || t.heavyArmor > 0) return 'heavy';
     return null;
   }
@@ -1051,7 +1076,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
    * 始めたら true（その押下で通常攻撃は出さない）
    */
   function tryCritical(f) {
-    const c = critical.find(f);
+    const c = critical.find(f, { back: false });   // 背刺は特殊攻撃だけ（2026-12-28 の 2 回目。利用者の指示）
     if (!c) return false;
     interruptTech(f);
     f._press = { at: clock, follow: false, used: true };
@@ -1148,6 +1173,12 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     fighters, yOf, floorAt, obstacles, sight, shove, walls, breakWall,
     elementHit, afflict, knock, fan, guardsFront, emit,
     kindle: (spot, y, owner) => kindle(spot, y, owner),
+  });
+  // 英雄の技（2026-12-28 の 2 回目。game/hero-moves.js・kits.js・chains.js）：3 つのボタンの連擊・飛びかかり・特殊・特式・ジャストの強化版
+  const heroMoves = createHeroMoves({
+    now: () => clock, emit, spend: spendStamina, scale: SA, strike: (f, w) => meleeHit(f, w), shove, fighters, hitRadius,
+    pick: (f, reach) => assistPick(f, { reach }), critical, critGuard, ctrl, afflict, guardBreak, slamDown, launch,
+    fire: (f, w, power, opts) => fire(f, w, power, opts), cast: (f, id) => castMiracle(f, id), stopTech: interruptTech,
   });
 
   // ---- 耕屍の技（2026-12-05。利用者の指示「共通」の 2 回目。数は data.js の CREATURES.farmer.moves） ----
@@ -1866,8 +1897,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (res && (res.amount > 0 || res.guarded)) (landed ||= []).push(t);   // 当たった・受けられた（避けられたのは入れない）
       if (f.creature && w.windup !== undefined && (w.bleed || w.chain || w.blow || w.slam || w.grab || w.sit || w.burn)) clawEffects(f, t, w, res);   // 耕屍の技の効き目（sit：處刑人の蹴擊・burn：紅炬の松明）
       // 誦屍の本・黑叉の押出（2026-12-14）：push m 押し返す（よろめく。pushStun 秒動けない・pushTime 秒で押されきる。楯の上からも押す）
-      if (w.push && t.alive) knock(t, f.x, f.z, w.push, w.pushStun ?? 0.35, w.pushTime ?? 0.5);
-      enchantHit(t, f, w.damage, f.x, f.z);   // 纏（属性強化）：武器に纏った属性の傷と溜まり
+      if (w.push && t.alive && res && !res.just && !res.steady) knock(t, f.x, f.z, w.push, w.pushStun ?? 0.35, w.pushTime ?? 0.5);
+      if (!res?.just) enchantHit(t, f, w.damage, f.x, f.z);   // 纏（属性強化）：武器に纏った属性の傷と溜まり（ジャストガードされたら無し）
+      if (w.onHit && t.alive) w.onHit(t, res);   // 英雄の技の効き目（game/hero-moves.js：溜まり・浮かせる・引き寄せる・崩す・コンボの締め）
       hits++;
     }
     // 木の物（扉・タンス・ベッド・木。game/wood.js）：前にあれば削る・壊す
@@ -2066,7 +2098,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   }
 
   /** 矢を放つ。power：引いた割合（0〜1） */
-  function fire(f, w, power) {
+  function fire(f, w, power, opts = null) {
     const yaw = f.yaw * DEG, pitch = (f.pitch || 0) * DEG;
     // 貫く矢（f.pierceArrow が付いているときの 1 本）：人も木も壁も貫く（傷 2 倍・防禦できない。速く飛ぶ）。
     // 前は鷹目で使った。2 回目で弓兵の必殺技「颶風一矢」の大きな矢に使う
@@ -2085,11 +2117,16 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       const ax = q.x - sx, az = q.z - sz, ay = q.y - sy + (piercing ? 0 : 0.5 * COMBAT.gravity * T * T), al = Math.hypot(ax, ay, az) || 1;
       dir = [ax / al, ay / al, az / al];
     }
+    // 広げて放つ（天翔弓聖の天翔射。opts.yaw 度だけ横へ回す）
+    if (opts?.yaw) {
+      const r = opts.yaw * DEG, cs = Math.cos(r), sn = Math.sin(r);
+      dir = [dir[0] * cs + dir[2] * sn, dir[1], -dir[0] * sn + dir[2] * cs];
+    }
     const p = {
       owner: f,
       x: f.x + dir[0] * 0.5, y: yOf(f) + 1.5, z: f.z + dir[2] * 0.5,
       vx: dir[0] * speed, vy: dir[1] * speed, vz: dir[2] * speed,
-      damage: w.damage * (0.35 + 0.65 * power) * (piercing ? H.damage : 1),
+      damage: w.damage * (0.35 + 0.65 * power) * (piercing ? H.damage : 1) * (opts?.mul ?? 1),
       power: piercing || power >= 0.9 ? 'h' : 'l',   // 引き切った矢は重い一撃
       life: piercing ? H.life : 5,
       pierce: piercing, struck: piercing ? new Set() : null,   // 貫く矢：当たった人（同じ人には 1 度だけ）
@@ -2220,8 +2257,10 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       let w = WEAPONS[f.weapon];
       // コントローラー（2026-12-03。input/gamepad.js）：左手の役目ごとに別のボタン（L1＝防禦・L2＝奇跡・十字キー左右＝持ち替え・R2＝強攻擊）。
       // R2 の強攻擊は、長柄（左手が薙拂）ならその技、技のある武器なら長押しを待たずにすぐ溜める（離すと放つ）。弓では何もしない
-      const padLeft = (f.left === 'guard' && input.padGuard) || (f.left === 'miracle' && input.padCast) || (f.left === 'switch' && input.padSwitch) || (f.left === 'heavy' && input.heavy);
-      const heavyCharge = !!input.heavy && f.left !== 'heavy' && !!techSetOf(f.weapon);
+      // 英雄（2026-12-28 の 2 回目。game/kits.js）：攻擊＝通常・強擊（R2）＝強・副（楯擊ボタン・L2）・特殊（操ボタン・△）・防禦（左手ボタン・L1）は全員
+      const K = kitOf(f);
+      const padLeft = K ? input.padGuard : (f.left === 'guard' && input.padGuard) || (f.left === 'miracle' && input.padCast) || (f.left === 'switch' && input.padSwitch) || (f.left === 'heavy' && input.heavy);
+      const heavyCharge = !K && !!input.heavy && f.left !== 'heavy' && !!techSetOf(f.weapon);
       const attackIn = !!input.attack || heavyCharge;
       const pressed = attackIn && !f._attackHeld;
       const released = !attackIn && f._attackHeld;
@@ -2241,15 +2280,22 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       f._shieldHeld = !!input.shield;
       const ultPressed = input.ult && !f._ultHeld;            // 必殺ボタン（game/ultimate.js。PC は G）
       f._ultHeld = !!input.ult;
-      const ctrlPressed = input.control && !f._ctrlHeld;      // 操ボタン（game/controls.js。PC は B）
+      const ctrlPressed = input.control && !f._ctrlHeld;      // 操ボタン（game/controls.js。PC は B）。英雄は特殊ボタン
       f._ctrlHeld = !!input.control;
+      // 英雄の強擊・副（2026-12-28 の 2 回目）
+      const heavyHeld = !!K && !!input.heavy;
+      const heavyPressed = heavyHeld && !f._heavyHeld;
+      f._heavyHeld = heavyHeld;
+      const subIn = !!K && (!!input.shield || !!input.padCast);
+      const subPressed = subIn && !f._subHeld;
+      f._subHeld = subIn;
       // 奇跡（祓魔僧。左手ボタンで唱える）：替ボタンで次の奇跡へ（いつでも替えられる）。bot は唱える奇跡の名前（input.miracle）を渡す
       const swapPressed = input.swap && !f._swapHeld;
       f._swapHeld = !!input.swap;
       const swapBackPressed = input.swapBack && !f._swapBackHeld;   // 前の奇跡へ（コントローラーの十字キー上）
       f._swapBackHeld = !!input.swapBack;
-      if (f.left === 'miracle' && (swapPressed || swapBackPressed) && cycleMiracle(f, swapPressed ? 1 : -1)) emit('miracleSelect', { fighter: f, id: selectedMiracle(f) });
-      const castWant = f.left === 'miracle' && (leftPressed || !!input.miracle);
+      if (!K && f.left === 'miracle' && (swapPressed || swapBackPressed) && cycleMiracle(f, swapPressed ? 1 : -1)) emit('miracleSelect', { fighter: f, id: selectedMiracle(f) });
+      const castWant = !K && f.left === 'miracle' && (leftPressed || !!input.miracle);
       if (input.viewYaw != null) f._viewYaw = input.viewYaw;   // 見ている向き（雷霆一閃は、体に戻った時のカメラの向きへ踏み込む）
       // 寄せ（2026-12-28）：捕捉している相手（自分は match-session.js・子は送られた番号）と、選ぶ時に先に見る向き
       // （スティックを倒していればその向き、倒していなければ見ている向き。bot は体の向き）。
@@ -2281,27 +2327,30 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       }
 
       // 隠れている：ほかのことはできない（出るのは「出る」ボタン。game/hiding.js）。ただし背中を見せた相手がすぐ前にいれば、攻擊で飛び出して背刺
+      // 英雄は、背刺を特殊ボタンで（2026-12-28 の 2 回目。利用者の指示「背刺は特殊攻撃だけ」）。攻擊ボタンは無防備な相手への致命攻撃だけ
       if (f.hidden) {
         f.guarding = false;
-        if (pressed) { const c = critical.find(f); if (c) { critical.start(f, c.target, c.type); critGuard(f); critGuard(c.target); } }
+        if (K && ctrlPressed) { heroMoves.hiddenStab(f); return; }
+        if (pressed) { const c = critical.find(f, K ? { back: false } : null); if (c) { critical.start(f, c.target, c.type); critGuard(f); critGuard(c.target); } }
         return;
       }
       // 壁裏隠れ：壁から離れるのは、「離壁」で離れたとき（攻撃を受けたとき・倒れたときも）と、背刺を取れる相手がいて攻擊を押したとき。
       // ほかの攻撃・左手・回避は、壁に隠れている間は何もしない
       if (f.cover) {
         f.guarding = false;
-        if (pressed) { const c = critical.find(f); if (c) { critical.start(f, c.target, c.type); critGuard(f); critGuard(c.target); return; } }
+        if (K && ctrlPressed) { heroMoves.hiddenStab(f); return; }
+        if (pressed) { const c = critical.find(f, K ? { back: false } : null); if (c) { critical.start(f, c.target, c.type); critGuard(f); critGuard(c.target); return; } }
         return;
       }
       // 姿勢：伏せる・起き上がる途中は何もできない。伏せているときは、攻撃・左手・回避を押すと起き上がる（その押下では何もしない）。
       // しゃがんでいれば、すぐ立って、そのまま攻撃・防御・回避する（game/stance.js）
       if (f.stanceT > 0) { f.guarding = false; return; }
       if (f.stance === 'prone') {
-        if (pressed || leftPressed || dodgePressed || shieldPressed || ctrlPressed) setStance(f, 'stand');
+        if (pressed || leftPressed || dodgePressed || shieldPressed || ctrlPressed || heavyPressed || subPressed) setStance(f, 'stand');
         f.guarding = false;
         return;
       }
-      if (f.stance === 'crouch' && (pressed || leftPressed || dodgePressed || shieldPressed || ctrlPressed || (leftHeld && f.left === 'guard'))) setStance(f, 'stand');
+      if (f.stance === 'crouch' && (pressed || leftPressed || dodgePressed || shieldPressed || ctrlPressed || heavyPressed || subPressed || (leftHeld && (K || f.left === 'guard')))) setStance(f, 'stand');
       // 探す：近くのベッドやタンスを開ける
       if (searchPressed && !f.action && acts) {
         const spot = hiding.nearest(f);
@@ -2328,7 +2377,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       // 回避：移動スティックの向きへ（倒していなければ後ろへ）。行動中（弓を引いている途中は除く）はできない
       if (f.action?.kind === 'dodge') { f.guarding = false; return; }
       // 操（属性強化の 2 段目）：何もしていない時か、弓を引いている途中から。待ち時間の間は 'controlDenied'
-      if (ctrlPressed && hasControl(f)) {
+      if (!K && ctrlPressed && hasControl(f)) {
         if (controlReady(f) && (!f.action || f.action.kind === 'draw')) {
           if (f.cover) cover?.exit(f);
           f.guarding = false;
@@ -2340,7 +2389,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         emit('controlDenied', { fighter: f });
       }
       // 持ち替え（弓兵）：弓を引いている途中でも、すぐに持ち替える
-      if (f.left === 'switch' && leftPressed && f.sidearm && (!f.action || f.action.kind === 'draw')) {
+      if (!K && f.left === 'switch' && leftPressed && f.sidearm && (!f.action || f.action.kind === 'draw')) {
         f.action = null;
         f.weapon = f.weapon === f.primary ? f.sidearm : f.primary;
         w = WEAPONS[f.weapon];
@@ -2350,7 +2399,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       const dodgeCost = d.stamina * STAMINA_USE.dodge;   // 回避のスタミナ（2026-12-05 から軽く。data.js の STAMINA_USE）
       // つなぎ（2026-12-28）：当てた攻撃の戻りは、回避で切れる
       if (dodgePressed && f.stamina >= dodgeCost * 0.5 && cancelable(f)) { interruptTech(f); f.action = null; f._stop = 0; }
+      if (dodgePressed && K && (f.action?.kind === 'charge' || f.action?.kind === 'release') && f.stamina >= dodgeCost * 0.5) f.action = null;
       if (dodgePressed && (!f.action || f.action.kind === 'draw') && f.stamina >= dodgeCost * 0.5) {
+        if (K) interruptTech(f);   // 回避で連擊の段は 1 段目へ戻る
         let mx = input.moveX || 0, my = input.moveY || 0;
         if (Math.hypot(mx, my) < 0.2) { mx = 0; my = -1; }
         const len = Math.hypot(mx, my);
@@ -2375,7 +2426,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
 
       // 楯の技（楯持ち。data.js の SHIELD_SKILLS・SHIELD_MOVES）：防禦の構えの間に攻擊ボタン＝楯擊、
       // 左手ボタンを短く（TECH.hold 秒より短く）押して離す＝楯押。押している間はいつもどおり防禦する（受けが遅れないように）
-      const moves = f.left === 'guard' && f.shield ? SHIELD_MOVES[f.shield] : null;
+      const moves = !K && f.left === 'guard' && f.shield ? SHIELD_MOVES[f.shield] : null;
       if (moves && !f.action) {
         const tapped = leftReleased && clock - (f._leftDownAt ?? -9) < TECH.hold;
         const want = shieldPressed || (pressed && leftHeld) ? moves.guardAttack : tapped ? moves.tap : null;
@@ -2392,7 +2443,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
 
       // 疾驅攻撃：全速力で走っている間の攻擊ボタン（data.js の DASH_ATTACKS・DASH）。威力が大きい反面、隙も大きい。
       // 振り始めに前へ滑り、動きの後は DASH.recover 秒動けない。全速力はここで終わる
-      const dashTech = w.kind === 'melee' && f.sprinting && DASH_ATTACKS[f.weapon];
+      const dashTech = !K && w.kind === 'melee' && f.sprinting && DASH_ATTACKS[f.weapon];
       if (pressed && dashTech && !f.action && f.stamina >= DASH.stamina * SA * 0.5) {
         const T = { ...dashTech, dash: true, single: true, power: DASH.power, recover: DASH.recover, chain: dashTech.time, stamina: DASH.stamina };
         spendStamina(f, DASH.stamina * SA);
@@ -2402,6 +2453,21 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         f.sprinting = false;
         emit('swing', { fighter: f, heavy: true, tech: T });
         emit('dashAttack', { fighter: f });
+        return;
+      }
+      if (K) {
+        // 英雄の技（game/hero-moves.js）：特殊（押した時のスティックの向きで 4 つ）・通常・強・副
+        const slot = input.specialSlot ?? specialSlot(input.moveX || 0, input.moveY || 0);
+        heroMoves.control(f, { n: pressed, h: heavyPressed, hHeld: heavyHeld, s: subPressed, sp: ctrlPressed, slot });
+        // つなぎ：当てた攻撃の戻りは、防禦（押した時）で切れる
+        if (leftPressed && cancelable(f)) { interruptTech(f); f.action = null; f._stop = 0; }
+        const was = f.guarding;
+        f.guarding = leftHeld && !f.action && f.stamina > 0 && !(f.broken > 0);   // 全員が防禦できる（楯が無ければ武器で受ける）
+        if (f.guarding && !was) {
+          f._guardAt = clock;   // ジャストガードの時計
+          interruptTech(f);     // 防禦で連擊の段は 1 段目へ
+          if (f.char === 'archer' && f.sidearm && f.weapon !== f.sidearm) { f.weapon = f.sidearm; emit('switch', { fighter: f, weapon: f.weapon }); }
+        }
         return;
       }
       if (w.kind === 'melee') {
@@ -2525,10 +2591,16 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         // 手応え（2026-12-28）：当てた一瞬は、攻撃の時計を止める（見た目の動きも止まるので、次の当たりの時刻がずれない）
         const held = f._stop > 0 && a?.kind === 'attack';
         if (f._stop > 0) f._stop -= dt;
+        // ジャスト回避された人（2026-12-28 の 2 回目）：JUST.slowTime 秒の間、動きも歩きも遅い（JUST.slow 倍）
+        const slowK = f.slowed > 0 ? JUST.slow : 1;
+        if (f.slowed > 0) f.slowed = Math.max(0, f.slowed - dt);
+        heroMoves.tick(f, dt);   // 特殊の待ち時間・飛びかかりの高さ
         if (a) {
-          if (!held) a.t += dt;
+          if (!held) a.t += dt * (a.rate || 1) * slowK;   // a.rate：ジャストガードの後の強化版は少し速い
           if (a.kind === 'attack') assistStep(f, a, dt);   // 寄せ：近い敵へ向いて踏み込む（2026-12-28）
-          if (a.kind === 'attack' && a.tech) {
+          if (a.kit) {
+            heroMoves.update(f, a, dt);   // 英雄の技（game/hero-moves.js）：飛びかかる・当たる・矢・次の段
+          } else if (a.kind === 'attack' && a.tech) {
             // 疾驅攻撃：振り始めに前へ滑る（始めに速く、だんだん遅く）
             if (a.tech.dash && a.t <= DASH.lungeTime + dt) {
               const u = Math.min(1, a.t / DASH.lungeTime);
@@ -2674,7 +2746,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         // 防禦の構えの間と、弓を引いている間（利用者の指示 2026-11-16）だけは、ゆっくり歩ける
         const drawing = f.action?.kind === 'draw' && !f.hidden && !(f.helpless > 0) && !(f.stun > 0);
         const busy = f.hidden || f.helpless > 0 || f.stun > 0 || !!f.action;
-        f.moveScale = (drawing ? COMBAT.drawMoveScale : busy ? COMBAT.attackMoveScale : f.guarding ? COMBAT.guardMoveScale : 1) * (f.wet > 0 ? EW.slow : 1);   // 濡れている間は遅い
+        f.moveScale = (drawing ? COMBAT.drawMoveScale : busy ? COMBAT.attackMoveScale : f.guarding ? COMBAT.guardMoveScale : 1) * (f.wet > 0 ? EW.slow : 1) * slowK;   // 濡れている間は遅い
       }
       for (const f of fighters) if (!f.human) bodyBlock(f);   // 大きい体（籠屍）の中へ入り込まない（人が動かす体は、その iPad が押す）
       for (let i = projectiles.length - 1; i >= 0; i--) {

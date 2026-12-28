@@ -90,11 +90,12 @@ export function createCritical({ fighters, yOf, move, wound, ready = null, sight
   }
 
   /** f の近くで致命攻撃・背刺を入れられる、一番よい相手 { target, type } か null（致命攻撃を背刺より先に。同じなら近い方） */
-  function find(f) {
+  function find(f, opts = null) {
     let best = null, bd = Infinity;
     for (const t of fighters) {
       const type = check(f, t);
       if (!type) continue;
+      if (type === 'back' && opts?.back === false) continue;   // 攻擊ボタンでは背刺を入れない（英雄。2026-12-28 の 2 回目。背刺は特殊攻撃だけ）
       const d = Math.hypot(t.x - f.x, t.z - f.z) + (type === 'back' ? 10 : 0);
       if (d < bd) { bd = d; best = { target: t, type }; }
     }
