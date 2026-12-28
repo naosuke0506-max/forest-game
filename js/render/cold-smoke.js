@@ -25,8 +25,9 @@ const SMOKE = { max: 1100, life: [15, 24], rate: 6, size0: [0.8, 1.3], size1: [2
 // 湧く所の種類ごと（2026-12-27 の 2 回目）：生まれてから消えるまでに上へ伸びる高さ（m）・平たさ（縦 / 横。SMOKE.flat の代わり）・
 //   大きさの倍率・風に乗る割合（0〜1）・坂を下る割合（0〜1）・濃さの倍率
 //   冷気（洞窟の口など）は地面を這って低い方へ流れながら少し伸びる。村・森は高く伸びて風に乗る（雲のように流れる）。どちらも根もとは地面（2026-12-28）
-const COLD = { rise: 2.2, flat: 0.62, big: 1.1, wind: 0.25, slope: 1, alpha: 1 };
-const DRIFTER = { rise: 4.0, flat: 0.72, big: 1.5, wind: 1, slope: 0.2, alpha: 1.35 };   // 風で広がって薄く見えるので、濃く
+//   rise は 2026-12-28 に 2.2 → 4.0・4.0 → 7.2（根もとを地面に付けると上の端が 1.3 m ほど下がったので、前の高さ＝利用者の指示「煙の高さを上げて」に戻した）
+const COLD = { rise: 4.0, flat: 0.62, big: 1.1, wind: 0.25, slope: 1, alpha: 1 };
+const DRIFTER = { rise: 7.2, flat: 0.72, big: 1.5, wind: 1, slope: 0.2, alpha: 1.35 };   // 風で広がって薄く見えるので、濃く
 // 粒の縦の置き方（2026-12-28）：粒の下の端は地面より（縦の半分の長さ × SINK）下＝丸い縁は地面に隠れ、地面の所から煙が立つ
 const SINK = 0.45;
 const KINDS = { cave: COLD, spire: COLD, gate: COLD, ruin: COLD, temple: COLD, hollow: COLD, village: DRIFTER, forest: DRIFTER };
