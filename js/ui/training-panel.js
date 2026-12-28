@@ -12,7 +12,7 @@ const opt = (attrs, name, sub = '') => `<button type="button" class="tr-opt" ${a
 /**
  * @param {object} o
  * @param {object} o.me 自分（魔物を操作している時は me.creature）
- * @param {(act: string, value?: string) => void} o.onAction 押した：me（自分の人物。'hero:shield'・'beast:farmer'）・foe（同じ形）・role・state・self（fill・full・enchant・control）・reset・leave
+ * @param {(act: string, value?: string) => void} o.onAction 押した：me（自分の人物。'hero:shield'・'beast:farmer'）・foe（同じ形）・role・state・self（fill・full・enchant・control）・crowd（群の数）・reset・leave
  */
 export function createTrainingPanel({ me, onAction }) {
   const btn = document.getElementById('train-btn');
@@ -37,6 +37,8 @@ export function createTrainingPanel({ me, onAction }) {
         <div class="tr-grid g4">${TRAIN_BEASTS.map((c) => opt(`data-foe="beast:${c}"`, CREATURES[c].name)).join('')}</div></section>
       <section class="tr-sec"><h4>${ruby('動作')}<small class="sub">相手のふるまい</small></h4>
         <div class="tr-grid g4">${TRAIN_ROLES.map((r) => opt(`data-role="${r.id}"`, r.name, r.sub)).join('')}</div></section>
+      <section class="tr-sec"><h4>${ruby('群')}<small class="sub">まわりに耕屍を置く（囲まれた時を試す）</small></h4>
+        <div class="tr-grid g3">${opt('data-crowd="0" aria-pressed="true"', '單', '相手だけ')}${opt('data-crowd="2" aria-pressed="false"', '二', '左右に 2 體')}${opt('data-crowd="4" aria-pressed="false"', '四', '囲む 4 體')}</div></section>
       <section class="tr-sec"><h4>${ruby('狀態')}<small class="sub">相手を崩す（押すとすぐ）</small></h4>
         <div class="tr-grid g5">${TRAIN_STATES.map((s) => opt(`data-state="${s.id}"`, s.name, s.sub)).join('')}</div></section>
       <section class="tr-sec"><h4>${ruby('自身')}<small class="sub">自分の溜まり</small></h4>
@@ -78,11 +80,13 @@ export function createTrainingPanel({ me, onAction }) {
     else if (b.dataset.role) onAction('role', b.dataset.role);
     else if (b.dataset.state) onAction('state', b.dataset.state);
     else if (b.dataset.self) onAction('self', b.dataset.self);
+    else if (b.dataset.crowd) onAction('crowd', b.dataset.crowd);
     else if (b.dataset.act) onAction(b.dataset.act);
   });
 
   /** 今の相手・動き・自分の切り替えを、押されている見た目にする */
-  function setFoe({ foe, role, beast, full, enchant, control }) {
+  function setFoe({ foe, role, beast, full, enchant, control, crowd = 0 }) {
+    for (const b of panel.querySelectorAll('[data-crowd]')) b.setAttribute('aria-pressed', String(Number(b.dataset.crowd) === crowd));
     for (const b of panel.querySelectorAll('[data-foe]')) b.setAttribute('aria-pressed', String(b.dataset.foe === foe));
     for (const b of panel.querySelectorAll('[data-role]')) {
       const R = TRAIN_ROLES.find((r) => r.id === b.dataset.role);

@@ -499,7 +499,9 @@ export const LOCK = { range: 20, keep: 26, fov: 120, visible: 0.3, lost: 1.2, pi
  *   chain：前に当ててからこの秒の内に当てれば連鎖が続く（受けられた・自分が当てられたら途切れる）・chainShow：途切れた後も出しておく秒・
  *   heal：相手の体力は、当てられずにこの秒たつと満タンに戻る
  */
-export const TRAINING = { radius: 19, wall: 20, rings: [3, 6, 10, 15], foeDist: 3.5, chain: 1.6, chainShow: 2.6, heal: 3 };
+export const TRAINING = { radius: 19, wall: 20, rings: [3, 6, 10, 15], foeDist: 3.5, chain: 1.6, chainShow: 2.6, heal: 3,
+  // 群（2026-12-28。英雄の動きの完成の①。囲まれた時の寄せを試す）：まわりに置く耕屍の数の上限・自分からの遠さ（m）・置く向き（自分の向きから左右の度。数ごと）
+  crowd: 4, crowdDist: 3.2, crowdAt: { 2: [-100, 100], 4: [-70, 70, -150, 150] } };
 
 /**
  * 疾驅攻撃（全速力の間の通常攻撃）：威力が大きい反面、隙も大きい（利用者の指示）。動きは、その武器の強い技の動きを使う
@@ -537,6 +539,9 @@ export const ASSIST = {
   archer:  { reach: 4.0, step: 1.5, track: 220 },   // 天翔弓聖（短劍）
   cleric:  { reach: 4.0, step: 1.5, track: 220 },   // 天啓聖者
   back: 2.5, side: 100, bias: 3, gap: 0.7, snap: 0.14, stick: 0.3, lock: 1.5,
+  bowRange: 60,   // 矢が捕捉した相手を狙う遠さ（m）
+  stop: 0.06,     // 手応え：英雄の近接が当たった一瞬、当てた人の動き（と当てた人・受けた人の見た目）を止める秒
+  cancel: 0.05,   // つなぎ：当てた後、最後の当たりからこの秒たてば、戻りを回避・防禦で切れる
 };
 
 /** bot 同士で戦う確率（利用者の指示 2026-11-10：bot 同士の戦いを減らす）。別の bot を見つけたとき、この確率で戦う（決めたら fightFor 秒は変えない）。

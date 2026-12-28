@@ -557,6 +557,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   // 目の位置をカメラへ渡す。脚や胴は動きのまま（下を向けば見える）
   let firstPerson = false, eyeReady = false, eyeHold = false, headHidden = false, fpLeftHidden = false;
   let paused = false, pausedSpeed = 1;   // 時間が止まっている（刻が変わった直後）
+  let stopLeft = 0, stopHeld = false, stopSpeed = 1;   // 手応え（2026-12-28）：当てた・当てられた一瞬、動きを止める残りの秒（hitStop）
   const headBone = body.findByName('Head');
   // 鷹の目の体温の形に使う骨（render/heat-vision.js）
   const heatBones = ['Head', 'Spine02', 'Pelvis', 'L_Upperarm', 'L_Forearm', 'L_Hand', 'R_Upperarm', 'R_Forearm', 'R_Hand',
@@ -850,6 +851,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     /** ヒットストップ（必殺技が放たれた瞬間。自分の画面だけの見た目。render/ult-show.js）：sec 秒、動きを止める（試合の時間は止めない） */
     hitstop(sec) { stopLeft = Math.max(stopLeft, sec); },
     update(dt) {
+      if (stopHeld) { stopHeld = false; body.anim.speed = stopSpeed; }   // 手応えで止めていた動きの速さを戻してから、いつもの決め方をする
       for (const h of thrownTools) h.enabled = !fighter.axeOut;   // 斧屍：投げた手斧を拾うまで、手は空
       placeTalisman(paused || directed ? 0 : dt);   // 祓魔僧の護符（時間が止まっている間・圖鑑では揺らさない）
       // 稲妻の姿（雷霆一閃の稲妻・雷の衣の回避と疾驅）：体と武器を隠す（動きは進める。見た目は render/ult-fx.js の稲妻）
@@ -894,7 +896,11 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       if (nocked) placeArrow();
       updateCape(dt);   // マントは、体の動き（腰のひねり・頭の向きも）を決めた後で揺らす
       chainView?.update(dt);   // 鎖童の鎖と鉄球も
+      // 手応え：止める間は、決めた速さを覚えて 0 にする（次のフレームの初めに戻す）
+      if (stopLeft > 0 && !paused) { stopLeft -= dt; stopSpeed = body.anim.speed; body.anim.speed = 0; stopHeld = true; }
     },
+    /** 手応え（2026-12-28。match-session.js が出来事 hitStop で呼ぶ）：sec 秒だけ動きを止める */
+    hitStop(sec) { stopLeft = Math.max(stopLeft, sec); },
     /** 一人称で自分の体を映すか（頭を隠し、上体を視線に合わせる）。外すと頭を戻す */
     setFirstPerson(v) {
       if (v === firstPerson) return;
