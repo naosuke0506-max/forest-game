@@ -721,6 +721,37 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
       for (const [k, t] of [[1, 0.02], [1.5, 0.05], [2, 0.08]]) toneHit(d, { t, f0: 1320 * k, f1: 1320 * k * 1.02, dur: 0.6, gain: 0.05, attack: 0.004 });
       toneHit(d, { f0: 70, f1: 45, dur: 0.35, gain: 0.25 });
     },
+    /** ジャスト回避（2026-12-28 の 2 回目）：時が伸びるような低いうなりと、逆さに吸い込む音 */
+    justDodge(f) {
+      const d = at(f, 1);
+      if (!d) return;
+      toneHit(d, { f0: 140, f1: 55, dur: 1.4, gain: 0.32, attack: 0.02 });
+      noiseHit(d, { dur: 0.7, type: 'bandpass', freq: 400, freqEnd: 2400, q: 1.4, attack: 0.5, gain: 0.22 });
+      for (const [k, t] of [[1, 0.0], [1.5, 0.04]]) toneHit(d, { t, f0: 880 * k, f1: 660 * k, dur: 1.1, gain: 0.04, attack: 0.01 });
+    },
+    /** ジャストガード：澄んだ金属の響き（弾いた） */
+    justGuard(f) {
+      const d = at(f, 1);
+      if (!d) return;
+      playSample(d, 'hit_metal', { rate: 1.25, gain: 1 });
+      for (const [k, t] of [[1, 0.01], [2.01, 0.015], [3.02, 0.02]]) toneHit(d, { t, f0: 1180 * k, f1: 1170 * k, dur: 0.9, gain: 0.07 / k, attack: 0.003 });
+      toneHit(d, { f0: 90, f1: 60, dur: 0.25, gain: 0.25 });
+    },
+    /** コンボの締め：重く響く一撃 */
+    comboFinish(f) {
+      const d = at(f, 1);
+      if (!d) return;
+      toneHit(d, { f0: 70, f1: 36, dur: 0.6, gain: 0.45 });
+      noiseHit(d, { dur: 0.5, type: 'lowpass', freq: 1600, freqEnd: 200, q: 1.2, attack: 0.005, gain: 0.35 });
+      toneHit(d, { t: 0.02, f0: 660, f1: 990, dur: 0.5, gain: 0.05, attack: 0.01 });
+    },
+    /** 飛びかかる：地を蹴る音と、空気を裂く音 */
+    leap(f) {
+      const d = at(f, 0.9);
+      if (!d) return;
+      playSample(d, 'step_sand', { rate: 0.7, gain: 0.8 });
+      playSample(d, 'swing_heavy', { t: 0.05, rate: 0.7 * jitter(0.06), gain: 0.55 });
+    },
     death(f) {
       const d = at(f, 1);
       if (!d) return;
@@ -1421,6 +1452,11 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
   combat.on('noAxe', ({ fighter }) => { if (fighter === me) sfx.energyShort(fighter); });
   combat.on('dodge', ({ fighter }) => sfx.dodge(fighter));
   combat.on('dodged', ({ target }) => sfx.perfectDodge(target));
+  // 英雄の技（2026-12-28 の 2 回目。game/hero-moves.js）
+  combat.on('justDodge', ({ fighter }) => sfx.justDodge(fighter));
+  combat.on('justGuard', ({ fighter }) => sfx.justGuard(fighter));
+  combat.on('comboFinish', ({ fighter }) => sfx.comboFinish(fighter));
+  combat.on('leap', ({ fighter }) => sfx.leap(fighter));
   combat.on('switch', ({ fighter }) => sfx.switchWeapon(fighter));
   combat.on('searchStart', ({ fighter, spot }) => sfx.search(fighter, spot.kind));
   combat.on('lethal', ({ target }) => sfx.lethal(target));

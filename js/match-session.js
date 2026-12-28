@@ -31,6 +31,8 @@ import { createSenses } from './game/senses.js';
 import { stanceButton, stanceSpeed, canRun, stanceShape, resetStance } from './game/stance.js';
 import { swimSpeed, toggleDive } from './game/swim.js';
 import { holdsFacing } from './game/movement.js';
+import { KITS, JUST, specialOf, specialSlot, SPECIAL } from './game/kits.js';
+import { chainShow } from './game/chains.js';
 import { STANCES, BODY_TURN } from './game/data.js';
 import { ultOf, elementOf, ultLeft } from './game/ultimate.js';
 import { hasControl, controlCool, controlCd } from './game/controls.js';
@@ -839,6 +841,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   /** 寄せの踏み込み（2026-12-28。game/combat.js の assistStep）：近い敵の手前まで、試合の計算が体を前へ動かす */
   function assistLunge(f) {
     const a = f.action, S = a?.kind === 'attack' && a.assist;
+    if (a?.kind === 'leap' || (a?.kit && a.moving)) return true;   // 英雄の飛びかかり・跳び退き（2026-12-28 の 2 回目。game/hero-moves.js）
     return !!S && S.L > 0 && a.t <= S.moveEnd + 0.05;
   }
   /** 魔物の踏み込み（耕屍の拘束攻撃は lungeAt の間・連擊は steps の間。combat.js の claw）：試合の計算が体を前へ動かす */
@@ -918,10 +921,26 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   });
   // ぴったり回避（無敵の間に攻撃をかわした）：画面が一瞬白く光る（音は audio/sfx.js）
   const perfectEl = document.getElementById('perfect');
-  combat.on('dodged', ({ target }) => {
-    if (target !== me) return;
-    perfectEl.classList.remove('on'); void perfectEl.offsetWidth; perfectEl.classList.add('on');
+  const flash = (kind, el = null) => {
+    perfectEl.classList.remove('on', 'slow', 'jg', 'fin'); void perfectEl.offsetWidth;
+    if (kind) perfectEl.classList.add(kind);
+    perfectEl.style.setProperty('--el', el || '');
+    perfectEl.classList.add('on');
+  };
+  combat.on('dodged', ({ target }) => { if (target === me) flash(null); });
+  // ジャスト回避・ジャストガード・コンボの締め（2026-12-28 の 2 回目。game/hero-moves.js）：光だけ（字は出さない。音は audio/sfx.js）
+  let slowTimer = 0;
+  combat.on('justDodge', ({ fighter }) => {
+    if (fighter !== me) return;
+    flash('slow');
+    document.body.classList.add('just-slow');
+    clearTimeout(slowTimer);
+    slowTimer = setTimeout(() => document.body.classList.remove('just-slow'), JUST.slowTime * 1000);
   });
+  combat.on('justGuard', ({ fighter }) => { if (fighter === me) flash('jg'); });
+  const FIN_COLOR = { water: 'rgba(90, 170, 255, .55)', thunder: 'rgba(190, 130, 255, .55)', earth: 'rgba(210, 160, 90, .55)', fire: 'rgba(255, 110, 50, .55)',
+    wind: 'rgba(150, 240, 200, .5)', holy: 'rgba(255, 236, 160, .6)' };
+  combat.on('comboFinish', ({ fighter }) => { if (fighter === me) flash('fin', FIN_COLOR[me.enchant || elementOfChar(me.char)]); });
   // 教練で自分が「やられた」（倒れない）：動きが終わったら、置き直してやり直す（その教練に retry があるとき）
   let retryWait = false;
   combat.on('spared', ({ target }) => {

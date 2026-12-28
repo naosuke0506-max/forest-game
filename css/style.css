@@ -1056,6 +1056,14 @@ canvas.heat { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 12;
   background: radial-gradient(ellipse at 50% 50%, rgba(255, 255, 255, .55), rgba(235, 245, 255, .25) 55%, rgba(255, 255, 255, 0) 80%); }
 .perfect.on { animation: perfectFlash .45s ease-out; }
 @keyframes perfectFlash { 0% { opacity: 0; } 12% { opacity: 1; } 100% { opacity: 0; } }
+/* ジャスト回避（2026-12-28 の 2 回目）：攻めた相手がスローの間、世界の色が抜けて少し暗くなる（#app は 3D の画面。画面の部品はそのまま） */
+#app { transition: filter .2s ease-out; }
+body.just-slow #app { filter: saturate(.22) contrast(1.1) brightness(.9); }
+.perfect.slow { background: radial-gradient(ellipse at 50% 50%, rgba(255, 255, 255, 0) 45%, rgba(60, 110, 170, .35) 80%, rgba(10, 20, 40, .7)); }
+/* ジャストガード：金の閃き */
+.perfect.jg { background: radial-gradient(ellipse at 50% 55%, rgba(255, 236, 170, .6), rgba(240, 190, 90, .25) 45%, rgba(255, 255, 255, 0) 75%); }
+/* コンボの締め：縁が属性の色で光る（--el） */
+.perfect.fin { background: radial-gradient(ellipse at 50% 50%, rgba(255, 255, 255, 0) 50%, var(--el, rgba(255, 220, 150, .5)) 100%); }
 .hurt { position: absolute; inset: 0; pointer-events: none; opacity: 0; box-shadow: inset 0 0 120px 30px rgba(200, 20, 10, .75); transition: opacity .25s; }
 .spectate {
   position: absolute; left: 50%; transform: translateX(-50%); top: calc(70px + var(--safe-t));
