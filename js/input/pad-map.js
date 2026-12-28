@@ -22,25 +22,24 @@ const parts = (k) => (typeof k === 'string' ? k.split('+').map(Number) : [k]);
 export const ACTIONS = [
   { id: 'attack', name: '攻擊', sub: '攻撃・致命・背刺', kind: 'held' },
   { id: 'guard', name: '防禦', sub: '押している間、楯で守る', kind: 'held' },
-  { id: 'heavy', name: '薙拂', sub: '巖嶽槍王の強い攻撃・耕屍の強擊', kind: 'held' },
-  { id: 'cast', name: '奇跡', sub: '天啓聖者の奇跡を唱える', kind: 'held' },
+  // 英雄の 3 つのボタン（2026-12-28 の 2 回目。中の名前 heavy・cast は前のまま＝保存した割り当てがそのまま使える）
+  { id: 'heavy', name: '強擊', sub: '英雄の強い連擊（長押しで溜める・天翔弓聖は弓）・耕屍の強擊', kind: 'held' },
+  { id: 'cast', name: '副', sub: '英雄の 3 つ目の連擊（楯擊・蹴擊など）', kind: 'held' },
   { id: 'dodge', name: '迴避・疾驅', sub: '短く押す＝避ける・長く押す＝全速力', kind: 'taphold' },
   { id: 'context', name: '動作・搜索', sub: '短く押す＝隠れる・扉・梯子など・長く押す＝探す', kind: 'taphold' },
   { id: 'stance', name: '屈身', sub: '押す＝しゃがむ・長く押す＝伏せる', kind: 'stance' },
-  { id: 'control', name: '操', sub: '属性を操る技・誦屍の召喚', kind: 'held' },
+  { id: 'control', name: '特殊', sub: 'スティックの向きで 4 つの技（真ん中・前・後ろ・横）・誦屍の召喚', kind: 'held' },
   { id: 'ult', name: '必殺', sub: '必殺技を出す・耕屍の拘束・誦屍の呪詛・鎖童の縛鎖（同時押しにもできる）', kind: 'press', chord: true },
   { id: 'lock', name: '捕捉', sub: '近くの敵に狙いを合わせる', kind: 'press' },
   { id: 'lantern', name: '點燈', sub: '腰の角灯を灯す・消す', kind: 'press' },
-  { id: 'switchW', name: '持替', sub: '天翔弓聖の弓と短劍を持ち替える', kind: 'press' },
-  { id: 'swap', name: '替', sub: '奇跡を次へ替える', kind: 'press' },
-  { id: 'swapBack', name: '前替', sub: '奇跡を前へ戻す', kind: 'press' },
+  // 持替・替・前替（十字キー）は 2026-12-28 の 2 回目に無くした（天翔弓聖は攻擊で短劍・強擊で弓に自然に持ち替え、天啓聖者の奇跡は特殊の向きで選ぶ）
 ];
 export const ACTION = Object.fromEntries(ACTIONS.map((a) => [a.id, a]));
 
 /** 初めの割り当て（2026-12-03 に利用者が決めた分と、Claude の案を 2026-12-04 に利用者が了承した分。gamepad.js の頭の注釈） */
 export const DEFAULT_MAP = {
   attack: [5], guard: [4], heavy: [7], cast: [6], dodge: [0], context: [1], stance: [2], control: [3],
-  ult: [CHORD], lock: [11], lantern: [10], switchW: [14, 15], swap: [13], swapBack: [12],
+  ult: [CHORD], lock: [11], lantern: [10],
 };
 
 const KEY = 'forest-game.padmap';

@@ -32,7 +32,7 @@ import { stanceButton, stanceSpeed, canRun, stanceShape, resetStance } from './g
 import { swimSpeed, toggleDive } from './game/swim.js';
 import { holdsFacing } from './game/movement.js';
 import { KITS, JUST, specialOf, specialSlot, SPECIAL } from './game/kits.js';
-import { chainShow } from './game/chains.js';
+import { CHAIN_LEN } from './game/chains.js';
 import { STANCES, BODY_TURN } from './game/data.js';
 import { ultOf, elementOf, ultLeft } from './game/ultimate.js';
 import { hasControl, controlCool, controlCd } from './game/controls.js';
@@ -315,11 +315,23 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const setBtn = (el, icon, label, num = '') => { el.innerHTML = `<span class="ab-icon">${icon}</span><span class="ab-label">${label}</span>${num !== '' ? `<span class="ab-num">${num}</span>` : ''}`; };
   // 待ち時間の影（時計回りに減る。--cd：残りの割合 0〜1）。1/50 刻みで、変わったときだけ書く
   const setCd = (el, k) => { const v = Math.round(Math.max(0, Math.min(1, k)) * 50) / 50; if (el._cd !== v) { el._cd = v; el.style.setProperty('--cd', v); } };
+  const myKit = !me.creature ? KITS[me.char] : null;   // 英雄の技の表（game/kits.js。2026-12-28 の 2 回目）
   const leftBtn = document.getElementById('btn-left');
-  // 左手ボタンの無いキャラ（劍騎士）は、ボタンを出さない
-  leftBtn.hidden = !me.left;
-  if (me.left) setBtn(leftBtn, me.left === 'guard' ? ICONS.shield : me.left === 'switch' ? ICONS.switch : ICONS.heavy, CHARACTERS[me.char].leftLabel);
-  leftBtn.classList.toggle('guard', me.left === 'guard');
+  if (myKit) {
+    // 英雄は全員が防禦（楯の無い英雄は武器で受ける。3 割通る）
+    leftBtn.hidden = false;
+    setBtn(leftBtn, ICONS.shield, L.guard);
+    leftBtn.classList.add('guard');
+  } else {
+    // 左手ボタンの無いキャラ（劍騎士）は、ボタンを出さない
+    leftBtn.hidden = !me.left;
+    if (me.left) setBtn(leftBtn, me.left === 'guard' ? ICONS.shield : me.left === 'switch' ? ICONS.switch : ICONS.heavy, CHARACTERS[me.char].leftLabel);
+    leftBtn.classList.toggle('guard', me.left === 'guard');
+  }
+  // 強擊（英雄だけ）：押す＝強の連擊・長押し＝溜め（天翔弓聖は弓を引く＝射）
+  const heavyBtn = document.getElementById('btn-heavy') || document.createElement('button');
+  heavyBtn.hidden = !myKit;
+  if (myKit) setBtn(heavyBtn, me.char === 'archer' ? ICONS.bow : ICONS.heavy, me.char === 'archer' ? L.shoot : L.heavy);
   setBtn(document.getElementById('btn-dodge'), ICONS.dodge, L.dodge);
   // 全速力（疾驅ボタン。data.js の SPRINT）：ready（使える）→ 押す → armed（動き出すのを待つ）→ 動き出す → on（time 秒の間、
   // スティックを倒すと全速力）→ cool（待ち時間）→ ready。もう一度押すか、疾驅攻撃をすると早く終わる。しゃがむ・伏せると使えない
@@ -443,8 +455,45 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   }
   let ctrlShown = '';
   if (beastCtrl) paintBeast(ctrlBtn, beastCtrl);
+  // 特殊（英雄。2026-12-28 の 2 回目）：スティックの向き（真ん中・前・後ろ・横）の技の名前と待ち時間。衣の間は特式
+  const myStick = { x: 0, y: 0 };
+  const DIR = ['中', '前', '後', '横'];
+  const showSpecial = (canShow) => {
+    ctrlBtn.hidden = !canShow;
+    if (!canShow) return;
+    if (me.hidden || me.cover) {   // 隠れている・壁に背を付けている：飛び出して背刺（game/hero-moves.js の hiddenStab）
+      if (ctrlShown === 'hide') return;
+      ctrlShown = 'hide';
+      setCd(ctrlBtn, 0);
+      setBtn(ctrlBtn, ICONS.dagger, L.backstab);
+      ctrlBtn.classList.remove('planned', 'ex', 'cool', 'on');
+      ctrlBtn.classList.add('ready');
+      return;
+    }
+    const slot = specialSlot(myStick.x, myStick.y), sp = specialOf(me, slot);
+    if (!sp) return;
+    const cool = me.sp?.[slot] || 0, cd = me.spFree ? SPECIAL.free : (sp.cd ?? 15), sec = cool > 0 ? Math.ceil(cool) : 0;
+    const on = me.action?.kind === 'control' || me.action?.kind === 'miracle' || (me.action?.kind === 'leap' && me.action.mode !== 'kit');
+    setCd(ctrlBtn, cool > 0 ? cool / cd : 0);
+    const key = `${slot}|${sp.name}|${sec}|${on}`;
+    if (key === ctrlShown) return;
+    ctrlShown = key;
+    const icon = sp.kind === 'ctrl' ? ICONS[`c_${me.char}`] : sp.kind === 'fatal' ? ICONS.dagger : sp.kind === 'miracle' ? ICONS[`m_${sp.id}`] : sp.kind === 'hawk' ? ICONS.eye : ICONS.skill;
+    setBtn(ctrlBtn, icon || ICONS.skill, sp.name, sec || '');
+    ctrlBtn.insertAdjacentHTML('beforeend', `<span class="ab-dir">${DIR[slot]}</span>`);
+    ctrlBtn.classList.toggle('planned', sp.kind === 'planned');
+    ctrlBtn.classList.toggle('ex', !!sp.ex);
+    ctrlBtn.classList.toggle('cool', cool > 0);
+    ctrlBtn.classList.toggle('ready', !(cool > 0) && !on && sp.kind !== 'planned');
+    ctrlBtn.classList.toggle('on', on);
+  };
+  combat.on('specialDenied', ({ fighter, name, planned, cool, none }) => {
+    if (fighter !== me) return;
+    hud.addFeed(planned ? `${name}は、まだ無い（英雄ごとの回で作る）` : cool > 0 ? `${name}は、あと ${Math.ceil(cool)} 秒で使える` : none ? `${name}：届く所に相手がいない` : `今は${name}を出せない`);
+  });
   const showCtrl = (canShow) => {
     if (beast) { ctrlBtn.hidden = !canShow || !beastCtrl; if (!ctrlBtn.hidden) showBeastBtn(ctrlBtn, beastCtrl); return; }   // 誦屍の召喚
+    if (myKit) { showSpecial(canShow); return; }
     ctrlBtn.hidden = !canShow || !hasControl(me);
     if (ctrlBtn.hidden || !myCtrl) return;
     const cool = controlCool(me), on = me.action?.kind === 'control';
@@ -507,7 +556,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   });
   // 奇跡（祓魔僧。game/miracles.js）：左手の奇跡ボタンで、選んでいる奇跡を唱える。替ボタン（楯擊の所。PC は H）で次の奇跡へ。
   // 1 つも覚えていない間は出さない。待ち時間の間は暗い影と残りの秒、唱えている間と蘇生の加護の間は金に脈打つ。替ボタンの上に次の奇跡の名前
-  const isCleric = me.left === 'miracle';
+  const isCleric = me.left === 'miracle' && !myKit;   // 英雄の天啓聖者の奇跡は特殊ボタン（2026-12-28 の 2 回目）
   const swapBtn = document.getElementById('btn-swap') || document.createElement('button');
   leftBtn.classList.toggle('miracle', isCleric);
   let miracleShown = '';
@@ -715,13 +764,17 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   // 楯攻撃ボタン：楯の技があるキャラ（楯劍騎士）だけ。名前は楯の技（鳶形楯は楯擊）
   // （ボタンが画面に無いときは、楯擊ボタンを出さないだけにする。無いまま進めると試合が始まらない：2026-11-10 に一度起きた）
   const shieldBtn = document.getElementById('btn-shield') || document.createElement('button');
-  const shieldMoves = me.left === 'guard' && me.shield ? SHIELD_MOVES[me.shield] : null;
-  shieldBtn.hidden = !shieldMoves;
-  if (shieldMoves) setBtn(shieldBtn, ICONS.shield, SHIELD_SKILLS[shieldMoves.guardAttack].name);
+  const shieldMoves = !myKit && me.left === 'guard' && me.shield ? SHIELD_MOVES[me.shield] : null;
+  shieldBtn.hidden = !shieldMoves && !myKit;
+  if (myKit) {
+    // 副（英雄の 3 つ目の連擊。2026-12-28 の 2 回目）：名前は英雄ごと（楯擊・蹴擊・柄擊・體擊・光擊）
+    const SUB_ICON = { shield: 'shield', sword: 'fist', polearm: 'push', blunt: 'push', archer: 'fist', cleric: 'm_wall' };
+    setBtn(shieldBtn, ICONS[SUB_ICON[me.char]] || ICONS.fist, myKit.sub);
+    shieldBtn.classList.toggle('steel', me.char !== 'shield');
+  } else if (shieldMoves) setBtn(shieldBtn, ICONS.shield, SHIELD_SKILLS[shieldMoves.guardAttack].name);
   document.getElementById('settings-btn').innerHTML = ICONS.gear;
   const attackBtn = document.getElementById('btn-attack');
   const attackLabel = () => (WEAPONS[me.weapon].kind === 'bow' ? L.shoot : me.weapon === 'spear' ? L.thrust : L.attack);
-  const myKit = !me.creature ? KITS[me.char] : null;   // 英雄の技の表（game/kits.js）
   let attackMode = '';   // 攻撃ボタンの今の表示（ふつう / 致命 / 背刺。2026-12-05 から。前は暗殺・とどめ）
   const refreshAttack = (mode = attackMode) => {
     attackMode = mode;
@@ -942,6 +995,26 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     slowTimer = setTimeout(() => document.body.classList.remove('just-slow'), JUST.slowTime * 1000);
   });
   combat.on('justGuard', ({ fighter }) => { if (fighter === me) flash('jg'); });
+  // 連擊の段の点（攻擊ボタンの上。2026-12-28 の 2 回目）：英雄の技（kitMove）が出るたびに、その種類の段の数だけ点を並べ、済んだ段を塗る。
+  //   次の段は輪が光る。技が終わって 1.2 秒で消える（マルチの子も、送られてきた出来事で同じに出る）
+  const chainEl = document.getElementById('steps');
+  let chainLast = null, chainShown = '';
+  combat.on('kitMove', ({ fighter, kind, step }) => { if (fighter === me && CHAIN_LEN[kind]) chainLast = { kind, step, at: performance.now() }; });
+  combat.on('special', ({ fighter }) => { if (fighter === me) chainLast = null; });
+  const showChain = () => {
+    if (!chainEl) return;
+    const busy = !!me.action?.kit;
+    if (chainLast && busy) chainLast.at = performance.now();
+    const on = !!chainLast && me.alive && performance.now() - chainLast.at < 1200;
+    const key = on ? `${chainLast.kind}${chainLast.step}` : '';
+    if (key === chainShown) return;
+    chainShown = key;
+    if (!on) { chainEl.classList.add('fade'); return; }
+    const { kind, step } = chainLast, len = CHAIN_LEN[kind];
+    chainEl.hidden = false;
+    chainEl.className = `steps ${kind}`;
+    chainEl.innerHTML = Array.from({ length: len }, (_, i) => `<i class="${i <= step ? 'done' : ''}${i === step + 1 ? ' next' : ''}"></i>`).join('');
+  };
   const FIN_COLOR = { water: 'rgba(90, 170, 255, .55)', thunder: 'rgba(190, 130, 255, .55)', earth: 'rgba(210, 160, 90, .55)', fire: 'rgba(255, 110, 50, .55)',
     wind: 'rgba(150, 240, 200, .5)', holy: 'rgba(255, 236, 160, .6)' };
   combat.on('comboFinish', ({ fighter }) => { if (fighter === me) flash('fin', FIN_COLOR[me.enchant || elementOfChar(me.char)]); });
@@ -1164,8 +1237,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   });
 
   // 教練：手順の札を出し、出来事を数えて手順を進める（game/tutorial.js・ui/tutor-panel.js）
-  const tutor = lesson ? createTutorState(lesson, { me, combat, cover, match }) : null;
-  const tutorPanel = lesson ? createTutorPanel(lesson) : null;
+  const tutor = lesson ? createTutorState(lesson, { me, combat, cover, match, bots: fighters.filter((f) => f !== me) }) : null;
+  const tutorPanel = lesson ? createTutorPanel(lesson, me.char) : null;
   // 始まりの知らせ。棺桶から出てから始まる試合（staged）では、出た時（begin）に出す
   let begun = !staged;
   const NET_HOLD = 25;   // マルチの親が、子が棺桶から出るのを待つ長さ（秒）
@@ -1207,7 +1280,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const trainer = training && !isGuest ? (() => {
     const heroFoe = fighters[1];
     const slot = match.creatures.find((c) => c.slot === 'train');
-    const S = { foe: `hero:${heroFoe.char}`, role: 'still', beast: false, full: false, enchant: false, control: false, quiet: 0, busy: false, crowd: 0 };
+    // 纏は英雄なら初めから付いている（2026-12-28 の 2 回目。刻の報酬を無くした）。control は「特殊の待ち時間を短く」（前は操を覚える）
+    const S = { foe: `hero:${heroFoe.char}`, role: 'still', beast: false, full: false, enchant: !!me.enchant, control: false, quiet: 0, busy: false, crowd: 0 };
     const crowdSlots = match.creatures.filter((c) => c.slot === 'crowd');   // 群（2026-12-28）：まわりに置く耕屍
     const chain = createChain(me, combat);
     const foeNow = () => (S.beast ? slot : heroFoe);
@@ -1369,7 +1443,10 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       if (id === 'fill') { trainRefill(me); hud.addFeed('満タンにした'); return; }
       if (id === 'full') { S.full = !S.full; me.ultFree = S.full; if (S.full) trainRefill(me); }
       else if (id === 'enchant' && !me.creature) { S.enchant = !S.enchant; me.enchant = S.enchant ? elementOfChar(me.char) : null; }
-      else if (id === 'control' && !me.creature) { S.control = !S.control; me.ctrl = S.control ? { cool: 0 } : null; me.ctrlFree = S.control; }
+      else if (id === 'control' && !me.creature) {   // 特殊の待ち時間を短く（game/kits.js の SPECIAL.free 秒。天啓聖者の操の聖化も）
+        S.control = !S.control; me.spFree = S.control; me.ctrlFree = S.control; me.ctrl ||= { cool: 0 };
+        if (S.control && me.sp) me.sp = me.sp.map((v) => Math.min(v, SPECIAL.free));
+      }
       panel.setFoe(S);
     }
     const panel = createTrainingPanel({
@@ -1390,7 +1467,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     const keep = training?.keep;
     if (keep) {
       if (keep.full) setSelf('full');
-      if (keep.enchant && !me.creature) setSelf('enchant');
+      if (!me.creature && 'enchant' in keep && !!keep.enchant !== S.enchant) setSelf('enchant');
       if (keep.control && !me.creature) setSelf('control');
       chain.state.best = keep.best || 0;
       const role = () => { if (keep.role && keep.role !== S.role) setRole(keep.role); if (keep.crowd) setCrowd(keep.crowd).catch((err) => console.warn(err)); };
@@ -1576,7 +1653,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       ultBtn.hidden = !(myUlt || beastUlt) || !running || !me.alive || !!me.hidden;
       showUlt();
       showEnergy(running && me.alive && !spectating);
-      showCtrl(running && me.alive && !me.hidden && !spectating);
+      showCtrl(running && me.alive && (!me.hidden || !!myKit) && !spectating);   // 英雄は隠れている間も（特殊＝飛び出して背刺）
       showMiracle(running && me.alive && !me.hidden && !spectating);
       showBuffs();
       showBlind();
@@ -1630,12 +1707,17 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       if (me.hidden) { me.yaw = player.yaw; me.pitch = player.pitch; }
       // 回避の向きは、見ている向きから（スティックの向き）。マルチの子は、ボタンを親へ送る（扉は、押した瞬間を 1 フレームだけ送る）
       if (isGuest) netGuest.pushFrame({ ...input, door: doorPressed, context: false }, player.viewYaw, lock?.target || null);
-      else if (running) combat.control(me, { ...input, viewYaw: player.viewYaw, lockOn: lock?.target || null });   // lockOn：寄せ・狙う遠距離は、捕捉した相手を先に（2026-12-28）
+      else if (running) combat.control(me, { ...input, viewYaw: player.viewYaw, lockOn: lock?.target || null });
+      myStick.x = input.moveX || 0; myStick.y = input.moveY || 0;   // 特殊ボタンの名前（スティックの向きの技）   // lockOn：寄せ・狙う遠距離は、捕捉した相手を先に（2026-12-28）
       // 攻撃ボタン：溜めている間は縁が光り、溜めるほど強く光る（溜攻撃 2 を待つ間は満タンの光）
       {
-        const a = me.action, k = a?.kind === 'charge' ? Math.min(1, a.t / a.tech.full) : a?.kind === 'charge2' ? 1 : -1;
-        attackBtn.classList.toggle('charging', k >= 0);
-        if (k >= 0) attackBtn.style.setProperty('--charge', k.toFixed(2));
+        const a = me.action, k = a?.kind === 'charge' ? Math.min(1, a.t / (a.kit ? a.move.charge.full : a.tech.full)) : a?.kind === 'charge2' ? 1 : -1;
+        const btn = a?.kit ? heavyBtn : attackBtn;   // 英雄の溜めは強擊ボタン（2026-12-28 の 2 回目）
+        attackBtn.classList.toggle('charging', k >= 0 && btn === attackBtn);
+        heavyBtn.classList.toggle('charging', k >= 0 && btn === heavyBtn);
+        if (k >= 0) btn.style.setProperty('--charge', k.toFixed(2));
+        heavyBtn.classList.toggle('on', a?.kind === 'draw' && !!a.kit);
+        showChain();
       }
       // 右のボタン：隠れている間は「出る」。近くにベッドやタンスがあれば「隠れる」と「探す」、家の壁があれば「壁に背を付ける」
       if ((useTimer -= dt) <= 0) {
@@ -1675,7 +1757,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         const want = crit ? (crit.type === 'back' ? 'back' : 'fatal') : rideOk ? 'ride' : me.under ? 'emerge' : me.axeOut ? 'fist' : '';   // fist：斧屍が手斧を投げた後（拾うまで素手）
         if (want !== attackMode) refreshAttack(want);
         // 魔物を操作している間は、英雄のボタン（左手・替・迴避・疾驅・操・楯の技・姿勢・角燈）を出さない（誦屍の召喚は操ボタンの所に出す）
-        if (beast) for (const b of [leftBtn, swapBtn, document.getElementById('btn-dodge'), sprintBtn, beastCtrl ? null : ctrlBtn, shieldBtn, stanceBtn, lanternBtn]) if (b) b.hidden = true;
+        if (beast) for (const b of [leftBtn, swapBtn, document.getElementById('btn-dodge'), sprintBtn, beastCtrl ? null : ctrlBtn, shieldBtn, stanceBtn, lanternBtn, heavyBtn]) if (b) b.hidden = true;
       }
       if (usePressed && running && me.alive && !isGuest) {
         if (me.hidden) combat.hideOut(me);                // 出る動きをしてから出る（game/hide-acts.js）

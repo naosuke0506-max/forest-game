@@ -11,7 +11,7 @@ const padKeys = () => {
   const k = (a) => actionLabel(a, true);
   return {
     'W A S D': '左スティック', 'マウスで引いて': '右スティックで', Q: `${k('dodge')} 長押し`, J: k('attack'), 'スペース': k('dodge'), F: `${k('context')} 長押し`, E: k('context'), R: k('attack'),
-    G: k('ult'), B: k('control'), U: `${k('guard')} を押したまま ${k('attack')}`, H: k('swap'),
+    G: k('ult'), B: k('control'), U: k('cast'), I: k('heavy'),   // U：副・I：強擊（2026-12-28 の 2 回目）
     'J を長押し': `${k('attack')} 長押し（${k('heavy')} でもよい）`,   // 耕屍の強擊（2026-12-05）
     'Shift と W': '左スティックを端まで倒す',   // 鎖童の騎頸の走り（2026-12-06）
   };
@@ -20,13 +20,13 @@ function stepText(text, pad) {
   if (!pad) return text;
   const keys = padKeys();
   return text.replace(/（(防禦。)?PC は\s*([^）]*)）/g, (all, guard, key) => {
-    const k = key === 'K' ? actionLabel(guard ? 'guard' : 'cast', true) : keys[key];   // K は、楯の防禦なら防禦のボタン、奇跡なら奇跡のボタン
+    const k = key === 'K' ? actionLabel('guard', true) : keys[key];   // K は防禦（2026-12-28 の 2 回目から英雄は全員）
     return k ? `（${guard || ''}コントローラーは ${k}）` : all;
   });
 }
 
 /** @param {object} lesson game/tutorial.js の LESSONS の 1 つ */
-export function createTutorPanel(lesson) {
+export function createTutorPanel(lesson, char = null) {
   const el = document.getElementById('tutor');
   el.hidden = false;
   el.querySelector('.tu-name').innerHTML = ruby(`教練・${lesson.name}`);
@@ -34,7 +34,7 @@ export function createTutorPanel(lesson) {
   let step = 0;
   const render = () => {
     const pad = document.body.classList.contains('pad');
-    list.innerHTML = lesson.steps.map((s) => `<li>${esc(stepText(s.text, pad))}</li>`).join('');
+    list.innerHTML = lesson.steps.map((s) => `<li>${esc(stepText(typeof s.text === 'function' ? s.text(char) : s.text, pad))}</li>`).join('');   // 文は人物で替わる物もある（2026-12-28 の 2 回目）
     show(step);
   };
   const done = el.querySelector('.tu-done');
