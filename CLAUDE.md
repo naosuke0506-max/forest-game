@@ -171,6 +171,10 @@
     捕捉した相手は `combat.control` の入力 `lockOn`（自分・子）、bot は `assist`（寄せだけ。bot の弓・奇跡の狙いは前と同じ＝`f.human` で分ける）。狙う遠距離は `lockShot`・`shotPoint`、つなぎは `cancelable`、手応えは `f._stop` と出来事 `hitStop`（`character-view.js` の `hitStop`）。
     寄せで体が回った分は見る向きも付いていく（`controller.js` の `assistOwe`。三人称は 1 秒に 360° まで）。踏み込みは `match-session.js` の `assistLunge` で操作側へ写す。訓練場の「群」は `TRAINING.crowd`・`setCrowd`（入れ物 slot 'crowd'）。
     確かめは作業用の場所の `m21/assisttest.mjs`（計算だけ 29 項目）と `m21/assistlive.js`（本物のページの訓練場。CHAR・VIEW）。**英雄の近接の攻撃を足す・変える時は、assisttest を回す**
+  - **② 速い 3 人の動き**（2026-12-28。作って、動作監督の画面で見てもらっている所。まだゲームに入れていない）：`tools/characters/shiden_moves.py`（紫電劍聖 dw2_）・`hayate_moves.py`（天翔弓聖 dg2_・bw_bash）・
+    `seisai_moves.py`（天啓聖者 mc2_・cl_back・cl_ring）。腰 → 胸 → 腕 → 武器の遅れは `ik_rig.py` の `sample_whip`、足を上げて運ぶのは `step_foot`、左右に映すのは `mirror_keys`。
+    新しい動きは新しい名前で作り、前の動きは消さない。形を素早く見るのは作業用の場所の `m22/quick.py`（ゲームの GLB にその場で動きを作って Blender で撮る。`SAVE=` で新しい動きだけ書き出し、`MEASURE=` で刃の通る時刻を測る）、
+    動作監督の画面へ入れるのは `m22/merge/merge.mjs`（ゲームの GLB に新しい動きだけを骨の名前で足す）。見てもらって直した後に、build_character.py から呼んでゲームに入れる
 - **英雄の名前と専用の武器**（2026-12-01。利用者が選んだ）：蒼溟聖騎（前の楯劍騎士）・紫電劍聖（劍騎士）・巖嶽槍王（長柄騎士）・紅焔鎚王（打擊騎士）・天翔弓聖（弓兵）・天啓聖者（祓魔僧）。
   中の名前（shield・sword…）と、注釈・文書の古い所の名前は前のまま（読み替える）。武器は選ばず英雄ごとに 1 つ（`LOADOUTS`・名前は `HERO_ARMS`）：
   片手劍「蒼牙」と中楯「溟淵」・雙劍「霹靂」・斧槍「穿嶽」（新しい模型まで槍の形。中は spear）・戰鎚「灼天」・長弓「天穹」と短劍「疾風」・鎚矛「聖裁」と護符「聖印」。
