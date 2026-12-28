@@ -2,7 +2,7 @@
 // 人間も bot も、同じ形の入力 { attack: 押している, guard: 押している } で動かす。
 // PlayCanvas に依存しない（後でオンライン化するとき、サーバーにそのまま移せるように）
 import { updateDive } from './swim.js';
-import { WEAPONS, COMBAT, DODGE, HEAVY, TECH, SHIELD_SKILLS, SHIELD_MOVES, SHIELDS, DASH_ATTACKS, DASH, SWIM, MIRACLES, REVIVE_TIME, ELEMENTS, CRITICAL, HIDE_ACTS, GUARD_BREAK, ARMOR, STAMINA_USE, ULT_BURST, ULTIMATE, PIERCE_ARROW, ULT_SPECS, ENCHANT, CREATURES, CREATURE_RULES, REACT, WOOD, FALL } from './data.js';
+import { WEAPONS, COMBAT, DODGE, HEAVY, TECH, SHIELD_SKILLS, SHIELD_MOVES, SHIELDS, DASH_ATTACKS, DASH, SWIM, MIRACLES, REVIVE_TIME, ELEMENTS, CRITICAL, HIDE_ACTS, GUARD_BREAK, ARMOR, STAMINA_USE, ULT_BURST, ULTIMATE, PIERCE_ARROW, ULT_SPECS, ENCHANT, CREATURES, CREATURE_RULES, REACT, WOOD, FALL, ASSIST } from './data.js';
 import { selectedMiracle, selectMiracle, cycleMiracle, miracleReady, startCool, updateMiracles } from './miracles.js';
 import { canUlt, spendUlt, ultOf } from './ultimate.js';
 import { createUltMoves } from './ult-moves.js';
@@ -781,6 +781,67 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   }
 
   /** f が狙う相手：range m 以内・前から half 度の中の、一番近い人（隠れている人は狙わない）。いなければ null */
+  // ---- 寄せ（2026-12-28。利用者の指示「ロックオンしていなくても、攻撃ボタンを押すだけで自動で近い敵に攻撃をするように」。数は data.js の ASSIST）----
+  /**
+   * 寄せる相手を選ぶ：捕捉している相手（f._lock）が届く所にいればその相手。いなければ、選ぶ遠さの中の見えている敵のうち、
+   * スティックの向き（倒していなければ見ている向き）に近く、近い敵。後ろの敵は ASSIST.back m より近い時だけ
+   */
+  function assistPick(f, A) {
+    const fy = yOf(f), L = f._lock;
+    if (L && L !== f && L.alive && !L.hidden && Math.abs(yOf(L) - fy) < 1.6 && Math.hypot(L.x - f.x, L.z - f.z) - hitRadius(L) <= A.reach * ASSIST.lock) return L;
+    const pref = f._aimYaw ?? f.yaw;
+    let best = null, bs = Infinity;
+    for (const t of fighters) {
+      if (t === f || !t.alive || t.hidden || kin(f, t)) continue;
+      if (Math.abs(yOf(t) - fy) > 1.6) continue;
+      const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz), edge = d - hitRadius(t);
+      if (edge > A.reach || (t.under && d > 3)) continue;   // 地中の叢鬼は近くだけ
+      const ang = d > 0.3 ? angleTo(pref, dx, dz) : 0;
+      if (ang > ASSIST.side && edge > ASSIST.back) continue;
+      if (sight && sight.blocked([f.x, fy + 1.4, f.z], [t.x, yOf(t) + 1.1, t.z], { solidsOnly: true })) continue;   // 壁・家具・木の幹・岩の向こうは選ばない
+      const sc = d + ASSIST.bias * (1 - Math.cos(ang * DEG));
+      if (sc < bs) { bs = sc; best = t; }
+    }
+    return best;
+  }
+  /** 寄せを始める（英雄の近接の攻撃の始め。連擊の段ごと）：相手・踏み込む長さ・向きを合わせる速さ・追う間を決める。相手がいなければ null */
+  function assistBegin(f, a) {
+    const A = !f.creature && ASSIST[f.char], w = WEAPONS[f.weapon];
+    if (!A || w?.kind !== 'melee') return null;
+    const T = a.tech, st = T ? null : attackStats(f.weapon, a.heavy);
+    const hits = T ? T.hits : [st.windup], reach = T ? (Array.isArray(T.reach) ? T.reach[0] : T.reach) : st.reach;
+    const t = assistPick(f, A);
+    if (!t) return null;
+    const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
+    const stop = hitRadius(t) + Math.max(0.8, reach * ASSIST.gap);   // ここまで寄れば当たる（武器の間合いの 7 割）
+    const first = hits[0], snap = Math.min(ASSIST.snap, first * 0.6);
+    const turn = d > 0.25 ? Math.abs(wrap(Math.atan2(-dx, -dz) / DEG - f.yaw)) : 0;
+    return {
+      t, stop, moved: 0,
+      L: T?.dash ? 0 : Math.max(0, Math.min(A.step, d - stop)),   // 疾驅攻撃は前へ滑るので、踏み込まない（向きだけ合わせる）
+      moveEnd: first * 0.9, snap, rate: Math.max(360, turn / Math.max(0.05, snap)), track: A.track, until: hits[hits.length - 1],
+    };
+  }
+  /** 寄せを進める（毎フレーム）：最初の snap 秒で相手へ向き、当たる瞬間までは track 度/秒で追う。踏み込みは最初の当たりの少し前まで（始めに速く） */
+  function assistStep(f, a, dt) {
+    if (a.assist === undefined) a.assist = assistBegin(f, a);
+    const S = a.assist;
+    if (!S || a.t > S.until + dt) return;
+    const t = S.t;
+    if (!t.alive || t.hidden) { S.L = S.moved; return; }
+    const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
+    if (d > 0.25) {
+      const rem = wrap(Math.atan2(-dx, -dz) / DEG - f.yaw), rate = a.t <= S.snap + dt ? S.rate : S.track;
+      f.yaw += Math.sign(rem) * Math.min(Math.abs(rem), rate * dt);
+    }
+    if (S.L > S.moved && a.t <= S.moveEnd + dt) {
+      const u = Math.min(1, a.t / S.moveEnd), goal = S.L * (1 - (1 - u) * (1 - u));
+      const k = Math.min(goal - S.moved, Math.max(0, d - S.stop));   // 相手の手前で止まる（行き過ぎない）
+      S.moved = goal;
+      if (k > 0 && d > 0.01) shove(f, (dx / d) * k, (dz / d) * k);
+    }
+  }
+
   function aimTarget(f, range, half) {
     let best = null, bd = range;
     const fy = yOf(f);
@@ -2138,6 +2199,13 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (f.left === 'miracle' && (swapPressed || swapBackPressed) && cycleMiracle(f, swapPressed ? 1 : -1)) emit('miracleSelect', { fighter: f, id: selectedMiracle(f) });
       const castWant = f.left === 'miracle' && (leftPressed || !!input.miracle);
       if (input.viewYaw != null) f._viewYaw = input.viewYaw;   // 見ている向き（雷霆一閃は、体に戻った時のカメラの向きへ踏み込む）
+      // 寄せ（2026-12-28）：捕捉している相手（自分は match-session.js・子は送られた番号・bot は狙っている相手）と、選ぶ時に先に見る向き
+      // （スティックを倒していればその向き、倒していなければ見ている向き。bot は体の向き）
+      f._lock = input.lockOn || null;
+      if (input.viewYaw != null) {
+        const mx = input.moveX || 0, my = input.moveY || 0;
+        f._aimYaw = Math.hypot(mx, my) >= ASSIST.stick ? input.viewYaw - Math.atan2(mx, my) / DEG : input.viewYaw;
+      } else f._aimYaw = null;
       // 致命攻撃をしている・されている・隠れる・出る・探す・引きずり出す間は、ほかのことはできない
       if (LOCKED.has(f.action?.kind)) { f.guarding = false; return; }
       // 無防備（崩し・雷痺など）：何もできない
@@ -2391,6 +2459,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         const w = WEAPONS[f.weapon];
         if (a) {
           a.t += dt;
+          if (a.kind === 'attack') assistStep(f, a, dt);   // 寄せ：近い敵へ向いて踏み込む（2026-12-28）
           if (a.kind === 'attack' && a.tech) {
             // 疾驅攻撃：振り始めに前へ滑る（始めに速く、だんだん遅く）
             if (a.tech.dash && a.t <= DASH.lungeTime + dt) {

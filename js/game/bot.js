@@ -637,7 +637,8 @@ export function createBot(fighter, rng, fighters) {
       b.miracleTap = null;
       const control = b.ctrlTap;
       b.ctrlTap = false;
-      return { attack, ult, miracle, control, left: f.left === 'guard' ? i.guard || leftTap : i.left, dodge: i.dodge, moveX: i.dodgeX, moveY: i.dodgeY, search: i.search };
+      // lockOn：狙っている相手（寄せ・狙う遠距離は、この相手を先に。2026-12-28）
+      return { attack, ult, miracle, control, left: f.left === 'guard' ? i.guard || leftTap : i.left, dodge: i.dodge, moveX: i.dodgeX, moveY: i.dodgeY, search: i.search, lockOn: b.target || null };
     },
   };
 }

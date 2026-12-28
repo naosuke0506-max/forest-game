@@ -120,11 +120,12 @@ export function createNetGuest({ transport, fighters, me, match, combat, hiding 
     /** 親の計算の位置と向き（自分の体を親の計算が動かしている間に使う） */
     target(f) { const T = targets.get(f); return T?.got ? T : null; },
     /** このフレームのボタン（input/input.js の read() の形）を覚える（まとめて親へ送る） */
-    pushFrame(input, viewYaw) {
+    pushFrame(input, viewYaw, lockOn = null) {
       let mask = 0;
       for (let i = 0; i < BTN.length; i++) if (input[BTN[i]]) mask |= 1 << i;
       const st = input.stance === 'hold' ? 2 : input.stance === 'tap' ? 1 : 0;
-      frames.push([mask, Math.round((input.moveX || 0) * 100) / 100, Math.round((input.moveY || 0) * 100) / 100, Math.round(viewYaw * 10) / 10, st]);
+      // 6 つ目は捕捉している相手の番号 + 1（寄せ・狙う遠距離。2026-12-28。0＝捕捉していない。自分＝親の番号は 0 なので 1 を足す）
+      frames.push([mask, Math.round((input.moveX || 0) * 100) / 100, Math.round((input.moveY || 0) * 100) / 100, Math.round(viewYaw * 10) / 10, st, lockOn ? lockOn.id + 1 : 0]);
     },
     /**
      * 1 秒に 30 回、位置とボタンを親へ送る

@@ -59,7 +59,8 @@ export function createNetHost({ transport, fighters, match, combat, hiding = nul
 
   /** 1 つの押した記録 → game/combat.js の control に渡す形 */
   function inputOf(fr) {
-    const mask = fr[0] | 0, inp = { moveX: fr[1] || 0, moveY: fr[2] || 0, viewYaw: fr[3] ?? null, stance: fr[4] === 2 ? 'hold' : fr[4] === 1 ? 'tap' : null, miracle: null };
+    const mask = fr[0] | 0, inp = { moveX: fr[1] || 0, moveY: fr[2] || 0, viewYaw: fr[3] ?? null, stance: fr[4] === 2 ? 'hold' : fr[4] === 1 ? 'tap' : null, miracle: null,
+      lockOn: fr[5] ? (match.bodies || fighters).find((t) => t.id === fr[5] - 1) || null : null };   // 子が捕捉している相手（2026-12-28）
     for (let i = 0; i < BTN.length; i++) inp[BTN[i]] = !!(mask & (1 << i));
     return inp;
   }

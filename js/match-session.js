@@ -834,8 +834,13 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     const a = f.action, k = a?.kind;
     if (SCRIPTED.has(k) || k === 'dodge' || k === 'ult' || k === 'control' || f.huggedBy) return true;   // huggedBy：叢鬼に抱えられている（2026-12-06）
     if (f.react && f.react.push > 0 && f.react.t <= f.react.time) return true;
-    return (k === 'attack' && ((a.tech?.dash && a.t <= DASH.lungeTime + 0.05) || !!a.tech?.slide)) || clawLunge(f);
+    return (k === 'attack' && ((a.tech?.dash && a.t <= DASH.lungeTime + 0.05) || !!a.tech?.slide)) || clawLunge(f) || assistLunge(f);
   };
+  /** 寄せの踏み込み（2026-12-28。game/combat.js の assistStep）：近い敵の手前まで、試合の計算が体を前へ動かす */
+  function assistLunge(f) {
+    const a = f.action, S = a?.kind === 'attack' && a.assist;
+    return !!S && S.L > 0 && a.t <= S.moveEnd + 0.05;
+  }
   /** 魔物の踏み込み（耕屍の拘束攻撃は lungeAt の間・連擊は steps の間。combat.js の claw）：試合の計算が体を前へ動かす */
   function clawLunge(f) {
     const a = f.action;
@@ -1567,8 +1572,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       }
       if (me.hidden) { me.yaw = player.yaw; me.pitch = player.pitch; }
       // 回避の向きは、見ている向きから（スティックの向き）。マルチの子は、ボタンを親へ送る（扉は、押した瞬間を 1 フレームだけ送る）
-      if (isGuest) netGuest.pushFrame({ ...input, door: doorPressed, context: false }, player.viewYaw);
-      else if (running) combat.control(me, { ...input, viewYaw: player.viewYaw });
+      if (isGuest) netGuest.pushFrame({ ...input, door: doorPressed, context: false }, player.viewYaw, lock?.target || null);
+      else if (running) combat.control(me, { ...input, viewYaw: player.viewYaw, lockOn: lock?.target || null });   // lockOn：寄せ・狙う遠距離は、捕捉した相手を先に（2026-12-28）
       // 攻撃ボタン：溜めている間は縁が光り、溜めるほど強く光る（溜攻撃 2 を待つ間は満タンの光）
       {
         const a = me.action, k = a?.kind === 'charge' ? Math.min(1, a.t / a.tech.full) : a?.kind === 'charge2' ? 1 : -1;
@@ -1683,7 +1688,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       // 必殺技（雷霆一閃の稲妻・踏み込み）も、試合の計算が体を動かす。前は写さなかったので、毎フレーム操作の位置へ戻され、踏み込んでも進まなかった（2026-11-25）
       // 操（雷步の稲妻）も同じ
       // 魔物（耕屍）の拘束攻撃の踏み込みも同じ（2026-12-05。写さないと、本物のページでは踏み込まずに空振りした）
-      if (me.alive && (me.action?.kind === 'dodge' || me.action?.kind === 'ult' || me.action?.kind === 'control' || pushed || lunging || clawLunge(me))) { player.position.x = me.x; player.position.z = me.z; player.position.y = me.y; }
+      // 寄せの踏み込みも同じ（2026-12-28）
+      if (me.alive && (me.action?.kind === 'dodge' || me.action?.kind === 'ult' || me.action?.kind === 'control' || pushed || lunging || clawLunge(me) || assistLunge(me))) { player.position.x = me.x; player.position.z = me.z; player.position.y = me.y; }
       // 致命攻撃の動きなど：体の位置と向きを、プレイヤーの操作へ合わせる（動きが終わった時の、体の移った所と向きも）
       const scriptedNow = SCRIPTED.has(me.action?.kind);
       const viewBefore = player.viewYaw;
