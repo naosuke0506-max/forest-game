@@ -1030,7 +1030,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const tagTimers = new Map(), tagShown = new Map(), TAG_PLAIN = { locked: false }, TAG_LOCKED = { locked: true };
   combat.on('hit', ({ attacker, target, amount }) => { if (attacker === me && target !== me && amount > 0) tagTimers.set(target, 6); });
   // 手応え（2026-12-28。game/combat.js の meleeHit）：英雄の近接が当たった一瞬、当てた人と受けた人の動きを止める
-  combat.on('hitStop', ({ fighter, targets, time }) => { views.get(fighter)?.hitStop?.(time); for (const t of targets || []) views.get(t)?.hitStop?.(time); });
+  //   止めるのは前からあるヒットストップ（character-view.js・cage-view.js の hitstop。致命攻撃・必殺技の見せ場と同じ）
+  combat.on('hitStop', ({ fighter, targets, time }) => { views.get(fighter)?.hitstop?.(time); for (const t of targets || []) views.get(t)?.hitstop?.(time); });
   combat.on('shieldPushed', ({ attacker, target }) => {
     if (target === me) { hud.hurt(0.25); hud.addFeed('楯で押し返された'); }
     else if (attacker === me) hud.addFeed(`${target.name}を楯で押し返した`);
