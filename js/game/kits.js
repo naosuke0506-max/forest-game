@@ -1,0 +1,309 @@
+// 英雄の戰い方（2026-12-28 の 2 回目。利用者の指示「飛びかかるように、一体ずつ確実に仕留めていく」「刻ごとの強化は無くし、最初から全部の技」。
+//   docs/DESIGN.md の「英雄の戰い方の作り直し（案）」）。計算だけ（PlayCanvas に依存しない）。
+//   1 回目（この版）は共通の仕組みだけ：技の動きは、今の模型に入っている動きを仮に使う（2 回目から 1 人ずつ、新しい動きに替える。蒼溟聖騎から）
+//
+//   英雄ごとに：
+//     n（通常 5 段）・h（強 3 段）・s（副 3 段）：連擊の段。段の数え方は game/chains.js（ちがう種類を 1 回挟むと 1 段飛ばす）
+//     sp（特殊 4 つ）・ex（特式 4 つ。必殺技の後の衣の間だけ、特殊が替わる）：特殊ボタン＋押した時の移動スティックの向き
+//       （倒さない・前・後ろ・横の順。利用者が選んだ）
+//     combos（4 つ）：決まった順で最後まで出すと、最後の一撃に締めの効き目が付く
+//   段の書き方：
+//     name 技の名前、clip 動き（今は仮）、time 長さ（秒）、hits 当たる時刻（秒。動きの始めから）、dmg 武器の傷に掛ける倍率（当たりごとの並びでもよい）、
+//     reach 間合い（m）、arc 当たる角度（度。360 はまわり全部）、power 威力（l 軽い / h 重い＝大きくひるむ）、stamina、chain 次の段へ移れる時刻（秒）、
+//     leap 相手へ跳ぶ遠さ（m。負は後ろへ跳ぶ）、
+//     charge 長く押すと溜める（in 溜めに入る動き・hold 溜めている動き・full 満ちるまでの秒・dmg [最小, 最大]）。溜めている間はひるまない、
+//     fx 効き目：el と buildup（属性の状態異常を溜める）・push（押し出す m）・pull（引き寄せる m）・launch（浮かせる m）・drain（防禦の上から削るスタミナ）・
+//       topple（よろめいている相手を崩して無防備に）・guard（[始め, 終わり] 秒の間は前からの攻撃を防禦の判定で受ける）・cast（奇跡を出す）・
+//       shots（矢を放つ時刻の並び）・spread（矢を広げる角度）・hop（当たった後に後ろへ跳ぶ m）
+//   数は Claude の案（遊んで調整する）。名前は docs/DESIGN.md の表のまま
+
+/** 段の数え方とつなぐ時間（game/chains.js）：window 次の段へつながる時刻（chain）から、続けて押せる秒。after 動きの終わりからも、最低この秒は続けられる */
+export const CHAIN = { window: 0.6, after: 0.2 };
+/**
+ * 飛びかかる（寄せの作り直し）：speed 跳ぶ速さ（m/秒。遠い相手ほど跳ぶ前の間が長い）、lead 跳ぶ前の間の上限（秒）、far この m より遠くへ跳ぶ時は宙に浮く、
+ *   rise 浮く高さ（跳ぶ遠さの割合。最大 maxRise m）、pick 相手を選ぶ時に足す遠さ（m）、keep 同じ相手を狙い続ける遠さ（m。跳ぶ遠さに足す）、
+ *   switch スティックをこの角度より別の向きへ倒したら、狙う相手を替える（度）
+ */
+export const LEAP = { speed: 15, lead: 0.42, far: 2.5, rise: 0.13, maxRise: 1.3, pick: 1.0, keep: 3.0, switch: 70, track: 260 };
+/**
+ * 防禦とジャスト（全員）：weaponCut 武器で受けた時に減らす割合（3 割は通る）、weaponStamina 武器で受けた時のスタミナの倍率、
+ *   guard ジャストガードの秒（防禦を押してから）、window ジャストガードの後に強化版が出る秒、
+ *   boost 強化版（dmg 傷の倍率・buildup 溜まりの倍率・rate 速さの倍率）、recoil 弾かれた相手がよろめく動き、
+ *   dodge ジャスト回避の秒（回避を始めてから、この秒までに攻撃が来た）、slow 攻めた相手の速さの倍率、slowTime その秒
+ */
+export const JUST = { weaponCut: 0.7, weaponStamina: 1.5, guard: 0.2, window: 1.2, boost: { dmg: 1.5, buildup: 2, rate: 1.15 }, recoil: 'hit_h', dodge: 0.2, slow: 0.3, slowTime: 2.0 };
+/** 特殊ボタンのスティックの向き：dead これより倒していなければ「倒さない」。教練の待ち時間（f.spFree）は free 秒 */
+export const SPECIAL = { dead: 0.45, free: 3 };
+/** 必殺技の後の衣の長さ（秒。前は 10 秒。この間、特殊攻撃が特式攻撃に替わる） */
+export const AURA_TIME = 30;
+/** 背刺の特殊（致命の特殊）：reach 跳ぶ遠さ（m）、behind 相手の背中から何 m 後ろへ回るか、time 回り込む秒、aware 相手がこちらを向いていればただの重い一撃（相手の向きからこの角度の中）、
+ *   dmg 重い一撃の倍率 */
+export const FATAL_SPECIAL = { reach: 8, behind: 1.1, time: 0.32, aware: 60, dmg: 2.2 };
+
+// 段を作る（足りない項目はふつうの値）
+const step = (o) => ({ dmg: 1, reach: 2.1, arc: 110, power: 'l', stamina: 12, leap: 0, ...o, chain: o.chain ?? Math.min(o.time - 0.1, (o.hits?.at(-1) ?? 0.3) + 0.2) });
+
+/**
+ * 6 人の技。動きは今の模型の動き（仮）。2 回目から 1 人ずつ新しい動きに替える。
+ * sub：副ボタンの名前、guardClip：防禦の構えの動き（模型に guard が無い天翔弓聖だけ）、lead：跳ぶ間の動き（構え）
+ */
+export const KITS = {
+  // ===================== 蒼溟聖騎（片手劍・中楯・水）：楯で崩し、水で濡らし、波で囲みを払う =====================
+  shield: {
+    sub: '楯擊', lead: 'oh_c1_in',
+    n: [
+      step({ name: '躍斬', clip: 'oh_c1_out', time: 0.8, hits: [0.16], dmg: 1.3, reach: 2.3, arc: 110, power: 'h', stamina: 14, leap: 7, fx: { el: 'water', buildup: 12 } }),
+      step({ name: '追斬', clip: 'oh_rise', time: 0.73, hits: [0.24], dmg: 1.05, reach: 2.1, arc: 120, stamina: 12, leap: 1.5, fx: { el: 'water', buildup: 10 } }),
+      step({ name: '潮楯', clip: 'sb_bash', time: 0.73, hits: [0.3], dmg: 0.8, reach: 4, arc: 60, stamina: 12, fx: { el: 'water', buildup: 25, guard: [0, 0.42] } }),
+      step({ name: '渦斬', clip: 'oh_c2', time: 1.0, hits: [0.54], dmg: 1.1, reach: 2.3, arc: 360, stamina: 16, leap: 1, chain: 0.78, fx: { el: 'water', buildup: 15 } }),
+      step({ name: '海裂', clip: 'mc_c2', time: 1.2, hits: [0.32], dmg: 1.6, reach: 3.2, arc: 70, power: 'h', stamina: 18, leap: 1, chain: 0.9 }),
+    ],
+    h: [
+      step({ name: '水玉', clip: 'mc_c2', time: 1.2, hits: [0.32], dmg: 1.2, reach: 3.2, arc: 360, power: 'h', stamina: 20, chain: 0.85,
+        charge: { in: 'mc_c1_in', hold: 'mc_c1_hold', full: 1.0, dmg: [1.0, 1.8] }, fx: { push: 2.4, el: 'water', buildup: 20 } }),
+      step({ name: '水柱', clip: 'mc_cut3', time: 1.17, hits: [0.56], dmg: 1.3, reach: 2.6, arc: 60, power: 'h', stamina: 18, leap: 3, chain: 0.85, fx: { launch: 1.2, el: 'water', buildup: 30 } }),
+      step({ name: '大渦', clip: 'oh_c2', time: 1.67, hits: [0.54, 1.2], dmg: [0.9, 1.2], reach: 3.5, arc: 360, power: ['l', 'h'], stamina: 22, chain: 1.4, fx: { pull: 1.2, el: 'water', buildup: 35 } }),
+    ],
+    s: [
+      step({ name: '楯擊', clip: 'sb_bash', time: 0.73, hits: [0.3], dmg: 0.5, reach: 1.6, arc: 100, power: 'h', stamina: 14, leap: 3, fx: { drain: 30 } }),
+      step({ name: '楯押', clip: 'sb_push', time: 0.73, hits: [0.3], dmg: 0, reach: 1.5, arc: 80, stamina: 14, leap: 1, fx: { push: 2, drain: 20 } }),
+      step({ name: '楯落', clip: 'sb_charge', time: 1.0, hits: [0.45], dmg: 0.9, reach: 1.7, arc: 100, power: 'h', stamina: 18, leap: 1.5, chain: 0.75, fx: { topple: true, drain: 25 } }),
+    ],
+    sp: [
+      { name: '水鞭', kind: 'ctrl', cd: 14 },
+      { name: '潜潮', kind: 'fatal', cd: 20 },
+      { name: '水鏡', kind: 'planned', cd: 18 },
+      { name: '奔流', kind: 'planned', cd: 16 },
+    ],
+    ex: [
+      { name: '水龍鞭', kind: 'planned' },
+      { name: '深淵潜', kind: 'fatal', cd: 12 },
+      { name: '天水鏡', kind: 'planned' },
+      { name: '大海流', kind: 'planned' },
+    ],
+    combos: [
+      { name: '崩陣', seq: 'nsnsn', fin: 'break', note: '海裂が防禦を砕き、相手は無防備に' },
+      { name: '渦潮', seq: 'nnnnn', fin: 'wide', note: '海裂がまわり全部へ届く' },
+      { name: '濡潮', seq: 'hnh', fin: 'fill', note: '大渦で濡が満ちる' },
+      { name: '斷潮', seq: 'shs', fin: 'down', note: '楯落で倒れた相手に致命' },
+    ],
+  },
+  // ===================== 紫電劍聖（雙劍・雷）：稲妻の一歩で敵から敵へ跳び、一体ずつ斬り伏せる =====================
+  sword: {
+    sub: '蹴擊', lead: 'dw_c1_in',
+    n: [
+      step({ name: '迅斬', clip: 'dw_c1_out', time: 0.7, hits: [0.1], dmg: 1.3, reach: 2.3, arc: 220, power: 'h', stamina: 12, leap: 9, fx: { el: 'thunder', buildup: 10 } }),
+      step({ name: '右袈裟', clip: 'dw_cut1', time: 0.7, hits: [0.22], dmg: 0.9, reach: 2.1, arc: 110, stamina: 9, leap: 1.5 }),
+      step({ name: '左薙', clip: 'dw_cut2', time: 0.73, hits: [0.27], dmg: 0.9, reach: 2.1, arc: 140, stamina: 9, leap: 1 }),
+      step({ name: '回斬', clip: 'dw_c2', time: 1.1, hits: [0.31, 0.58], dmg: [0.8, 0.9], reach: 2.3, arc: 360, stamina: 14, leap: 1, chain: 0.85 }),
+      step({ name: '十字斬', clip: 'dw_cut3', time: 0.93, hits: [0.32], dmg: 1.5, reach: 2.2, arc: 90, power: 'h', stamina: 14, leap: 2, fx: { el: 'thunder', buildup: 30 } }),
+    ],
+    h: [
+      step({ name: '雷溜', clip: 'dw_c1_out', time: 0.7, hits: [0.1], dmg: 1.3, reach: 2.4, arc: 220, power: 'h', stamina: 18, leap: 6,
+        charge: { in: 'dw_c1_in', hold: 'dw_c1_hold', full: 1.0, dmg: [1.2, 1.9] }, fx: { el: 'thunder', buildup: 20 } }),
+      step({ name: '雙旋', clip: 'dw_c2', time: 1.1, hits: [0.31, 0.58], dmg: [1.0, 1.2], reach: 2.4, arc: 360, power: ['l', 'h'], stamina: 20, chain: 0.9 }),
+      step({ name: '雷墜', clip: 'dw_ult', time: 1.47, hits: [0.9], dmg: 1.6, reach: 4, arc: 360, power: 'h', stamina: 22, leap: 3, chain: 1.2, fx: { el: 'thunder', buildup: 45 } }),
+    ],
+    s: [
+      step({ name: '雷脚', clip: 'dw_cut3', time: 0.93, hits: [0.32], dmg: 0.6, reach: 1.7, arc: 90, power: 'h', stamina: 12, leap: 3, fx: { drain: 30 } }),
+      step({ name: '旋脚', clip: 'dw_cut2', time: 0.73, hits: [0.27], dmg: 0.6, reach: 1.8, arc: 160, stamina: 10, leap: 1, fx: { push: 1.6 } }),
+      step({ name: '踵落', clip: 'dw_cut1', time: 0.7, hits: [0.22], dmg: 0.8, reach: 1.7, arc: 90, power: 'h', stamina: 12, leap: 1.5, fx: { topple: true } }),
+    ],
+    sp: [
+      { name: '雷步', kind: 'ctrl', cd: 12 },
+      { name: '迅雷背', kind: 'fatal', cd: 18 },
+      { name: '雷籠', kind: 'planned', cd: 16 },
+      { name: '投雷', kind: 'planned', cd: 14 },
+    ],
+    ex: [
+      { name: '千雷步', kind: 'planned' },
+      { name: '紫電背', kind: 'fatal', cd: 10 },
+      { name: '雷獄', kind: 'planned' },
+      { name: '霆投', kind: 'planned' },
+    ],
+    combos: [
+      { name: '雷連', seq: 'nnnnn', fin: 'double', note: '十字斬の傷が 2 倍' },
+      { name: '雷崩', seq: 'nsn', fin: 'break', note: '左薙が防禦を崩す' },
+      { name: '痺雷', seq: 'hhh', fin: 'fill', note: '雷痺が満ちる（無防備＝致命へ）' },
+      { name: '雷渦', seq: 'nnhnn', fin: 'wide', note: '十字斬の雷がまわりへ広がる' },
+    ],
+  },
+  // ===================== 巖嶽槍王（斧槍・地・重い）：長い柄で間合いを支配し、岩で足を止めて仕留める =====================
+  //   今の模型は槍の動き（a1〜a3・heavy）しか無いので、同じ動きを使い回す（2 回目で作る）
+  polearm: {
+    sub: '柄擊', lead: null,
+    n: [
+      step({ name: '跳穿', clip: 'heavy', time: 1.27, hits: [0.62], dmg: 1.4, reach: 3.1, arc: 50, power: 'h', stamina: 16, leap: 6, chain: 0.95, fx: { el: 'earth', buildup: 12 } }),
+      step({ name: '薙払', clip: 'a2', time: 0.53, hits: [0.22], dmg: 1.0, reach: 2.8, arc: 180, stamina: 12, leap: 1 }),
+      step({ name: '返突', clip: 'a3', time: 0.67, hits: [0.27], dmg: 1.1, reach: 4, arc: 34, stamina: 12, leap: 1.5 }),
+      step({ name: '車輪', clip: 'a1', time: 0.53, hits: [0.22], dmg: 1.0, reach: 3.0, arc: 360, stamina: 14 }),
+      step({ name: '地穿', clip: 'heavy', time: 1.27, hits: [0.62], dmg: 1.6, reach: 5, arc: 40, power: 'h', stamina: 18, chain: 1.0, fx: { launch: 1.0, el: 'earth', buildup: 25 } }),
+    ],
+    h: [
+      step({ name: '岩突', clip: 'heavy', time: 1.27, hits: [0.62], dmg: 1.6, reach: 3.2, arc: 40, power: 'h', stamina: 20, leap: 5, chain: 1.0, fx: { drain: 35, el: 'earth', buildup: 20 } }),
+      step({ name: '大薙', clip: 'a2', time: 0.8, hits: [0.33], dmg: 1.3, reach: 3.0, arc: 300, power: 'h', stamina: 20, leap: 1, fx: { el: 'earth', buildup: 30 } }),
+      step({ name: '千岩', clip: 'sp_wall', time: 0.9, hits: [0.5], dmg: 1.4, reach: 4, arc: 360, power: 'h', stamina: 22, chain: 0.8, fx: { el: 'earth', buildup: 45 } }),
+    ],
+    s: [
+      step({ name: '石突', clip: 'a1', time: 0.53, hits: [0.22], dmg: 0.7, reach: 2.4, arc: 360, stamina: 12, fx: { drain: 20 } }),
+      step({ name: '柄打', clip: 'a3', time: 0.67, hits: [0.27], dmg: 0.8, reach: 2.2, arc: 60, power: 'h', stamina: 12, leap: 1, fx: { launch: 1.0 } }),
+      step({ name: '棒跳', clip: 'heavy', time: 1.27, hits: [0.62], dmg: 1.0, reach: 2.2, arc: 80, power: 'h', stamina: 18, leap: 2, chain: 0.95, fx: { topple: true } }),
+    ],
+    sp: [
+      { name: '岩壁', kind: 'ctrl', cd: 20 },
+      { name: '越背', kind: 'fatal', cd: 20 },
+      { name: '投槍', kind: 'planned', cd: 16 },
+      { name: '地走', kind: 'planned', cd: 16 },
+    ],
+    ex: [
+      { name: '岩城', kind: 'planned' },
+      { name: '越嶽背', kind: 'fatal', cd: 12 },
+      { name: '岩槍雨', kind: 'planned' },
+      { name: '大地割', kind: 'planned' },
+    ],
+    combos: [
+      { name: '千槍', seq: 'nnnnn', fin: 'wide', note: '地穿の岩の槍が遠くまで伸びる' },
+      { name: '崩岩', seq: 'nsns', fin: 'break', note: '棒跳が防禦を崩す' },
+      { name: '重岩', seq: 'hsh', fin: 'fill', note: '重が満ちる' },
+      { name: '岩獄', seq: 'nhnhn', fin: 'wide', note: '地穿の岩の槍がまわり全部に立つ' },
+    ],
+  },
+  // ===================== 紅焔鎚王（戰鎚・炎・いちばん重い）：飛び込んで叩き潰し、炎で焼き尽くす =====================
+  blunt: {
+    sub: '體擊', lead: 'wh_c1_in',
+    n: [
+      step({ name: '跳碎', clip: 'wh_cut3', time: 1.77, hits: [0.92], dmg: 1.5, reach: 2.6, arc: 80, power: 'h', stamina: 22, leap: 5, chain: 1.25, fx: { el: 'fire', buildup: 12 } }),
+      step({ name: '薙擊', clip: 'wh_cut1', time: 1.03, hits: [0.42], dmg: 1.0, reach: 2.2, arc: 150, stamina: 20, leap: 1, chain: 0.66 }),
+      step({ name: '返擊', clip: 'wh_cut2', time: 0.93, hits: [0.31], dmg: 1.0, reach: 2.2, arc: 140, stamina: 20, leap: 1, chain: 0.56 }),
+      step({ name: '旋擊', clip: 'wh_c2', time: 1.4, hits: [0.72], dmg: 1.3, reach: 2.4, arc: 360, power: 'h', stamina: 24, leap: 0.5, chain: 1.0 }),
+      step({ name: '天墜', clip: 'wh_cut3', time: 1.77, hits: [0.92], dmg: 1.7, reach: 3, arc: 360, power: 'h', stamina: 26, leap: 0.5, chain: 1.3, fx: { el: 'fire', buildup: 25 } }),
+    ],
+    h: [
+      step({ name: '灼溜', clip: 'wh_c1_out', time: 1.27, hits: [0.2, 0.6], dmg: [1.2, 1.2], reach: 2.4, arc: [80, 80], power: 'h', stamina: 24, leap: 1, chain: 0.85,
+        charge: { in: 'wh_c1_in', hold: 'wh_c1_hold', full: 1.2, dmg: [1.1, 1.8] }, fx: { el: 'fire', buildup: 30 } }),
+      step({ name: '炎渦', clip: 'wh_c2', time: 1.4, hits: [0.72], dmg: 1.5, reach: 2.6, arc: 360, power: 'h', stamina: 26, chain: 1.0, fx: { el: 'fire', buildup: 25 } }),
+      step({ name: '噴火', clip: 'wh_cut3', time: 1.77, hits: [0.92], dmg: 1.5, reach: 6, arc: 40, power: 'h', stamina: 28, chain: 1.3, fx: { el: 'fire', buildup: 45 } }),
+    ],
+    s: [
+      step({ name: '肩當', clip: 'wh_cut2', time: 0.93, hits: [0.31], dmg: 0.6, reach: 1.6, arc: 90, power: 'h', stamina: 16, leap: 3, fx: { drain: 40 } }),
+      step({ name: '柄突', clip: 'wh_cut1', time: 1.03, hits: [0.42], dmg: 0.6, reach: 1.8, arc: 60, power: 'h', stamina: 14, leap: 1, chain: 0.66, fx: { drain: 25 } }),
+      step({ name: '掴投', clip: 'wh_cut3', time: 1.77, hits: [0.92], dmg: 1.0, reach: 1.8, arc: 80, power: 'h', stamina: 20, leap: 1, chain: 1.25, fx: { topple: true } }),
+    ],
+    sp: [
+      { name: '爆炎', kind: 'ctrl', cd: 14 },
+      { name: '焦背', kind: 'fatal', cd: 20 },
+      { name: '炎走', kind: 'planned', cd: 16 },
+      { name: '咆焔', kind: 'planned', cd: 18 },
+    ],
+    ex: [
+      { name: '大爆炎', kind: 'planned' },
+      { name: '灼背', kind: 'fatal', cd: 12 },
+      { name: '焔獄走', kind: 'planned' },
+      { name: '天焔', kind: 'planned' },
+    ],
+    combos: [
+      { name: '灼天', seq: 'nnnnn', fin: 'wide', note: '天墜が大きな爆発に' },
+      { name: '碎鎧', seq: 'nsn', fin: 'break', note: '返擊が防禦を砕く' },
+      { name: '業火', seq: 'hhh', fin: 'fill', note: '火炎が満ちる' },
+      { name: '爆碎', seq: 'shs', fin: 'down', note: '叩きつけた相手は無防備に' },
+    ],
+  },
+  // ===================== 天翔弓聖（長弓・短劍・風・いちばん身軽）：風で跳び込んで斬り、蹴り離して射抜く =====================
+  //   通常・副は短劍、強は弓（押したボタンに合わせて、ひとりでに持ち替える）。蹴りの動きはまだ無いので、短劍の動きを使い回す
+  archer: {
+    sub: '蹴擊', lead: 'dg_c1_in', guardClip: 'dg_c1_hold',
+    n: [
+      step({ name: '風穿', clip: 'dg_cut3', time: 0.67, hits: [0.22], dmg: 1.4, reach: 1.8, arc: 40, power: 'h', stamina: 10, leap: 8, fx: { el: 'wind', buildup: 12 } }),
+      step({ name: '斜斬', clip: 'dg_cut1', time: 0.57, hits: [0.18], dmg: 1.0, reach: 1.6, arc: 100, stamina: 8, leap: 1 }),
+      step({ name: '斬上', clip: 'dg_cut2', time: 0.57, hits: [0.17], dmg: 1.0, reach: 1.6, arc: 100, stamina: 8, leap: 1 }),
+      step({ name: '旋斬', clip: 'dg_c2', time: 0.87, hits: [0.14, 0.34], dmg: [0.9, 1.0], reach: 1.8, arc: 360, stamina: 10, leap: 1, chain: 0.6 }),
+      step({ name: '蹴射', clip: 'dg_c1_out', time: 1.0, hits: [0.13], dmg: 1.0, reach: 1.7, arc: 110, stamina: 10, chain: 0.75, fx: { hop: 3, shots: [0.6], push: 1.2 } }),
+    ],
+    h: [
+      { name: '引絞', bow: 'draw', stamina: 8, chain: 0 },
+      step({ name: '三連', clip: 'shoot', time: 0.8, hits: [], stamina: 12, chain: 0.7, fx: { shots: [0.12, 0.32, 0.52], el: 'wind', buildup: 12 } }),
+      step({ name: '天翔射', clip: 'shoot', time: 1.0, hits: [], stamina: 16, leap: -3, chain: 0.9, fx: { shots: [0.45], spread: 26, count: 5, el: 'wind', buildup: 20 } }),
+    ],
+    s: [
+      step({ name: '前蹴', clip: 'dg_cut3', time: 0.67, hits: [0.22], dmg: 0.6, reach: 1.6, arc: 60, power: 'h', stamina: 9, leap: 3, fx: { drain: 30 } }),
+      step({ name: '回蹴', clip: 'dg_c2', time: 0.87, hits: [0.14, 0.34], dmg: [0.5, 0.6], reach: 1.8, arc: 360, stamina: 10, chain: 0.6, fx: { push: 1.2 } }),
+      step({ name: '踏跳', clip: 'dg_cut2', time: 0.57, hits: [0.17], dmg: 0.7, reach: 1.6, arc: 90, power: 'h', stamina: 10, leap: 2, fx: { topple: true, hop: 2 } }),
+    ],
+    sp: [
+      { name: '旋風', kind: 'ctrl', cd: 16 },
+      { name: '影矢', kind: 'fatal', cd: 18, reach: 14 },
+      { name: '風翔', kind: 'planned', cd: 14 },
+      { name: '鷹眼', kind: 'hawk', cd: 30, time: 8 },
+    ],
+    ex: [
+      { name: '颶風', kind: 'planned' },
+      { name: '影連矢', kind: 'fatal', cd: 10, reach: 14 },
+      { name: '天翔', kind: 'planned' },
+      { name: '天眼', kind: 'hawk', cd: 25, time: 20 },
+    ],
+    combos: [
+      { name: '疾風', seq: 'nnnnn', fin: 'double', note: '蹴射の傷が 2 倍' },
+      { name: '天翔', seq: 'nhnhn', fin: 'wide', note: '蹴射がまわりへ散る' },
+      { name: '颶風', seq: 'hhh', fin: 'fill', note: '崩が満ちる' },
+      { name: '鷹落', seq: 'sns', fin: 'down', note: '踏まれた相手は無防備に' },
+    ],
+  },
+  // ===================== 天啓聖者（鎚矛・護符・聖）：光で守りながら打ち、奇跡で癒やし、裁く =====================
+  //   前の奇跡 7 つは、特殊（治癒・聖火彈・神罰雷）・特式（蘇生・淨炎・天光柱）・副（光壁）に入れた
+  cleric: {
+    sub: '光擊', lead: 'mc_c1_in',
+    n: [
+      step({ name: '光躍', clip: 'mc_c1_out', time: 0.97, hits: [0.16], dmg: 1.4, reach: 2.0, arc: 80, power: 'h', stamina: 18, leap: 6, chain: 0.55, fx: { el: 'holy', buildup: 10 } }),
+      step({ name: '橫打', clip: 'mc_cut1', time: 0.87, hits: [0.31], dmg: 1.0, reach: 1.9, arc: 130, stamina: 16, leap: 1, chain: 0.5 }),
+      step({ name: '返打', clip: 'mc_cut2', time: 0.83, hits: [0.27], dmg: 1.0, reach: 1.9, arc: 130, stamina: 16, leap: 1, chain: 0.46 }),
+      step({ name: '打上', clip: 'mc_cut3', time: 1.17, hits: [0.56], dmg: 1.2, reach: 1.9, arc: 60, power: 'h', stamina: 18, leap: 0.5, chain: 0.85, fx: { launch: 1.0 } }),
+      step({ name: '天槌', clip: 'mc_c2', time: 1.2, hits: [0.32], dmg: 1.6, reach: 3, arc: 360, power: 'h', stamina: 22, leap: 1, chain: 0.9, fx: { el: 'holy', buildup: 30 } }),
+    ],
+    h: [
+      step({ name: '聖溜', clip: 'mc_c2', time: 1.2, hits: [0.32], dmg: 1.4, reach: 2.2, arc: 100, power: 'h', stamina: 22, leap: 1, chain: 0.9,
+        charge: { in: 'mc_c1_in', hold: 'mc_c2_hold', full: 1.0, dmg: [1.2, 2.0] }, fx: { el: 'holy', buildup: 20 } }),
+      step({ name: '光輪', clip: 'cl_cast', time: 0.9, hits: [0.5], dmg: 0.9, reach: 4, arc: 360, stamina: 20, chain: 0.75, fx: { el: 'holy', buildup: 30, push: 1.0 } }),
+      step({ name: '聖柱', clip: 'cl_heaven', time: 1.4, hits: [1.0], dmg: 1.4, reach: 3.2, arc: 70, power: 'h', stamina: 22, chain: 1.2, fx: { el: 'holy', buildup: 45 } }),
+    ],
+    s: [
+      step({ name: '光掌', clip: 'cl_cast', time: 0.9, hits: [0.5], dmg: 0.6, reach: 1.8, arc: 70, power: 'h', stamina: 14, leap: 3, chain: 0.7, fx: { drain: 30, el: 'holy', buildup: 10 } }),
+      step({ name: '背光', clip: 'cl_throw', time: 1.0, hits: [0.62], dmg: 0.7, reach: 2.2, arc: 360, stamina: 14, chain: 0.8, fx: { el: 'holy', buildup: 15 } }),
+      step({ name: '光壁', clip: 'cl_wall', time: 0.9, hits: [0.55], dmg: 0, reach: 0, arc: 0, stamina: 16, chain: 0.75, fx: { cast: 'wall', guard: [0, 0.55], topple: true } }),
+    ],
+    sp: [
+      { name: '治癒', kind: 'miracle', id: 'heal' },
+      { name: '聖火彈', kind: 'miracle', id: 'fireball' },
+      { name: '神罰雷', kind: 'miracle', id: 'thunder' },
+      { name: '斷罪', kind: 'fatal', cd: 20 },
+    ],
+    ex: [
+      { name: '蘇生', kind: 'miracle', id: 'revive' },
+      { name: '淨炎', kind: 'miracle', id: 'flame' },
+      { name: '天光柱', kind: 'miracle', id: 'pillar' },
+      { name: '大斷罪', kind: 'fatal', cd: 12 },
+    ],
+    combos: [
+      { name: '聖裁', seq: 'nnnnn', fin: 'wide', note: '天槌が大きく広がる' },
+      { name: '破邪', seq: 'nsnsn', fin: 'break', note: '天槌が防禦を砕く' },
+      { name: '眩光', seq: 'hsh', fin: 'fill', note: '眩が満ちる' },
+      { name: '天罰', seq: 'nnhn', fin: 'down', note: '打ち上げた相手は落ちて無防備に' },
+    ],
+  },
+};
+
+/** その人の技（英雄でなければ null） */
+export const kitOf = (f) => (f && !f.creature ? KITS[f.char] || null : null);
+/** 特殊ボタンの向き → 何番目の技か（0 倒さない・1 前・2 後ろ・3 横）。moveX 右・moveY 前（移動スティック） */
+export function specialSlot(moveX = 0, moveY = 0) {
+  const ax = Math.abs(moveX), ay = Math.abs(moveY);
+  if (Math.hypot(moveX, moveY) < SPECIAL.dead) return 0;
+  if (ay >= ax) return moveY > 0 ? 1 : 2;
+  return 3;
+}
+/** 今出る特殊（特式の間は特式。特式がまだ無ければ、同じ向きの特殊） */
+export function specialOf(f, slot) {
+  const K = kitOf(f);
+  if (!K) return null;
+  const ex = f.aura ? K.ex[slot] : null;
+  return ex && ex.kind !== 'planned' ? { ...ex, ex: true, slot } : { ...K.sp[slot], ex: false, slot };
+}
