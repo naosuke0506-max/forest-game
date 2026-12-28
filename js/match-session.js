@@ -145,7 +145,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const summoners = fighters.filter((f) => f.creature && CREATURES[f.creature].summon).length;
   const waves = creaturesOn && !lesson && !training;
   // 訓練場：相手の魔物の入れ物を 1 つと、相手の誦屍が呼ぶ屍の入れ物
-  if (waves || summoners || training) addCreaturePool(match, { waves, summoners: summoners + (training ? 1 : 0), train: !!training });
+  if (waves || summoners || training) addCreaturePool(match, { waves, summoners: summoners + (training ? 1 : 0), train: !!training, crowd: training ? TRAINING.crowd : 0 });
 
   // 出現する場所：最初の範囲の中で、互いに 80m 以上離れ、木や岩から離れた所（子は、親が決めた場所）
   const spots = [];
@@ -834,8 +834,13 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     const a = f.action, k = a?.kind;
     if (SCRIPTED.has(k) || k === 'dodge' || k === 'ult' || k === 'control' || f.huggedBy) return true;   // huggedBy：叢鬼に抱えられている（2026-12-06）
     if (f.react && f.react.push > 0 && f.react.t <= f.react.time) return true;
-    return (k === 'attack' && ((a.tech?.dash && a.t <= DASH.lungeTime + 0.05) || !!a.tech?.slide)) || clawLunge(f);
+    return (k === 'attack' && ((a.tech?.dash && a.t <= DASH.lungeTime + 0.05) || !!a.tech?.slide)) || clawLunge(f) || assistLunge(f);
   };
+  /** 寄せの踏み込み（2026-12-28。game/combat.js の assistStep）：近い敵の手前まで、試合の計算が体を前へ動かす */
+  function assistLunge(f) {
+    const a = f.action, S = a?.kind === 'attack' && a.assist;
+    return !!S && S.L > 0 && a.t <= S.moveEnd + 0.05;
+  }
   /** 魔物の踏み込み（耕屍の拘束攻撃は lungeAt の間・連擊は steps の間。combat.js の claw）：試合の計算が体を前へ動かす */
   function clawLunge(f) {
     const a = f.action;
@@ -1024,6 +1029,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   // 頭上の体力の棒：自分が傷を与えた相手は 6 秒出す（楯で受けられて傷が 0 の時は出さない）
   const tagTimers = new Map(), tagShown = new Map(), TAG_PLAIN = { locked: false }, TAG_LOCKED = { locked: true };
   combat.on('hit', ({ attacker, target, amount }) => { if (attacker === me && target !== me && amount > 0) tagTimers.set(target, 6); });
+  // 手応え（2026-12-28。game/combat.js の meleeHit）：英雄の近接が当たった一瞬、当てた人と受けた人の動きを止める
+  //   止めるのは前からあるヒットストップ（character-view.js・cage-view.js の hitstop。致命攻撃・必殺技の見せ場と同じ）
+  combat.on('hitStop', ({ fighter, targets, time }) => { views.get(fighter)?.hitstop?.(time); for (const t of targets || []) views.get(t)?.hitstop?.(time); });
   combat.on('shieldPushed', ({ attacker, target }) => {
     if (target === me) { hud.hurt(0.25); hud.addFeed('楯で押し返された'); }
     else if (attacker === me) hud.addFeed(`${target.name}を楯で押し返した`);
@@ -1176,7 +1184,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   const trainer = training && !isGuest ? (() => {
     const heroFoe = fighters[1];
     const slot = match.creatures.find((c) => c.slot === 'train');
-    const S = { foe: `hero:${heroFoe.char}`, role: 'still', beast: false, full: false, enchant: false, control: false, quiet: 0, busy: false };
+    const S = { foe: `hero:${heroFoe.char}`, role: 'still', beast: false, full: false, enchant: false, control: false, quiet: 0, busy: false, crowd: 0 };
+    const crowdSlots = match.creatures.filter((c) => c.slot === 'crowd');   // 群（2026-12-28）：まわりに置く耕屍
     const chain = createChain(me, combat);
     const foeNow = () => (S.beast ? slot : heroFoe);
     const ROLE_OK = { still: [true, true], guard: [true, false], attack: [true, false], fight: [true, true] };   // [英雄, 魔物]
@@ -1189,8 +1198,36 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       return { x, z, yaw: Math.atan2(-(me.x - x), -(me.z - z)) * 180 / Math.PI };
     }
     const placeAt = (f, p) => { f.x = p.x; f.z = p.z; f.yaw = p.yaw; f.y = (groundAt || ((x, z) => terrain.heightAt(x, z)))(p.x, p.z, null); };
+    /**
+     * 群（2026-12-28。英雄の動きの完成の①。囲まれた時の寄せを試す）：自分のまわり（左右・後ろ）に耕屍を n 体置く。0 で消す。
+     * 動きは相手と同じ（實戰なら襲ってくる。ほかは立つだけ）
+     */
+    async function setCrowd(n) {
+      if (S.busy) return;
+      n = Math.max(0, Math.min(crowdSlots.length, n | 0));
+      S.busy = true;
+      try {
+        if (n > 0) await loadBeast('farmer');
+        const at = TRAINING.crowdAt[n] || [];
+        crowdSlots.forEach((c, i) => {
+          if (i >= n) { if (!c.dormant) { c.alive = false; c.dormant = true; c.action = null; c.still = false; } return; }
+          const a = (me.yaw + at[i]) * Math.PI / 180;
+          let x = me.x - Math.sin(a) * TRAINING.crowdDist, z = me.z - Math.cos(a) * TRAINING.crowdDist;
+          const r = Math.hypot(x, z), lim = TRAINING.radius - 1.5;
+          if (r > lim) { x *= lim / r; z *= lim / r; }
+          creatureDirector.spawnNow(c, { x, z, yaw: Math.atan2(-(me.x - x), -(me.z - z)) * 180 / Math.PI, type: 'farmer' });
+          c.deathless = true;
+        });
+        S.crowd = n;
+        applyCrowdRole();
+        hud.addFeed(n ? `まわりに耕屍を ${n} 體置いた` : '群を消した');
+        panel.setFoe(S);
+      } finally { S.busy = false; }
+    }
+    const applyCrowdRole = () => { for (const c of crowdSlots) if (c.alive) c.still = S.role !== 'fight'; };
     /** 英雄の相手の動き（bot を作り直す）・魔物の相手の動き（still の印） */
     function applyRole() {
+      applyCrowdRole();
       if (S.beast) {
         if (!slot.alive) return;
         slot.still = S.role === 'still';
@@ -1303,7 +1340,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       if ((me.creature || null) === creature && (creature || char === me.char)) return;   // 今と同じ
       hud.addFeed(`${creature ? CREATURES[creature].name : CHARACTERS[char].name}に替える…`);
       panel.setSwitching(key);
-      enterArena({ char, creature, keep: { foe: S.foe, role: S.role, full: S.full, enchant: S.enchant, control: S.control, best: chain.state.best } });
+      enterArena({ char, creature, keep: { foe: S.foe, role: S.role, full: S.full, enchant: S.enchant, control: S.control, best: chain.state.best, crowd: S.crowd } });
     }
     function setSelf(id) {
       if (id === 'fill') { trainRefill(me); hud.addFeed('満タンにした'); return; }
@@ -1320,6 +1357,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         else if (act === 'role') setRole(v);
         else if (act === 'state') setState(v);
         else if (act === 'self') setSelf(v);
+        else if (act === 'crowd') setCrowd(Number(v));
         else if (act === 'reset') { chain.reset(); hud.addFeed('連鎖の最高を 0 に戻した'); }
         else if (act === 'leave') returnToHall();
       },
@@ -1332,19 +1370,19 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       if (keep.enchant && !me.creature) setSelf('enchant');
       if (keep.control && !me.creature) setSelf('control');
       chain.state.best = keep.best || 0;
-      const role = () => { if (keep.role && keep.role !== S.role) setRole(keep.role); };
+      const role = () => { if (keep.role && keep.role !== S.role) setRole(keep.role); if (keep.crowd) setCrowd(keep.crowd).catch((err) => console.warn(err)); };
       if (/^beast:/.test(keep.foe || '') && TRAIN_BEASTS.includes(keep.foe.slice(6))) chooseFoe(keep.foe).then(role).catch((err) => console.warn(err));
       else role();
     }
     // 相手が打たれていない間が TRAINING.heal 秒続いたら、体力を戻す
-    combat.on('hit', ({ target }) => { if (target === foeNow()) S.quiet = 0; });
+    combat.on('hit', ({ target }) => { if (target === foeNow()) S.quiet = 0; if (target.slot === 'crowd') target._quiet = 0; });
     combat.on('spared', ({ target }) => { if (target === foeNow()) hud.addFeed(`${target.name}を倒した（體力を戻した）`); });
     return {
       get state() { return S; },
       chain,
       panel,
       get foe() { return foeNow(); },
-      chooseFoe, setRole, setState, setSelf, switchSelf,
+      chooseFoe, setRole, setState, setSelf, switchSelf, setCrowd,
       update(dt) {
         chain.update(dt);
         panel.setChain(chain.state);
@@ -1352,6 +1390,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         if (t.alive && t.stats.hp < t.stats.maxHp && (S.quiet += dt) >= TRAINING.heal) t.stats.hp = t.stats.maxHp;
         if (S.full) trainRefill(me);
         if (t.alive && me.alive) tagShown.set(t, lock?.target === t ? TAG_LOCKED : TAG_PLAIN);   // 相手の体力の棒はいつも出す
+        for (const c of crowdSlots) if (c.alive && c.stats.hp < c.stats.maxHp && (c._quiet = (c._quiet || 0) + dt) >= TRAINING.heal) { c.stats.hp = c.stats.maxHp; c._quiet = 0; }   // 群も、打たれない間が続いたら戻す
       },
     };
   })() : null;
@@ -1567,8 +1606,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       }
       if (me.hidden) { me.yaw = player.yaw; me.pitch = player.pitch; }
       // 回避の向きは、見ている向きから（スティックの向き）。マルチの子は、ボタンを親へ送る（扉は、押した瞬間を 1 フレームだけ送る）
-      if (isGuest) netGuest.pushFrame({ ...input, door: doorPressed, context: false }, player.viewYaw);
-      else if (running) combat.control(me, { ...input, viewYaw: player.viewYaw });
+      if (isGuest) netGuest.pushFrame({ ...input, door: doorPressed, context: false }, player.viewYaw, lock?.target || null);
+      else if (running) combat.control(me, { ...input, viewYaw: player.viewYaw, lockOn: lock?.target || null });   // lockOn：寄せ・狙う遠距離は、捕捉した相手を先に（2026-12-28）
       // 攻撃ボタン：溜めている間は縁が光り、溜めるほど強く光る（溜攻撃 2 を待つ間は満タンの光）
       {
         const a = me.action, k = a?.kind === 'charge' ? Math.min(1, a.t / a.tech.full) : a?.kind === 'charge2' ? 1 : -1;
@@ -1683,7 +1722,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       // 必殺技（雷霆一閃の稲妻・踏み込み）も、試合の計算が体を動かす。前は写さなかったので、毎フレーム操作の位置へ戻され、踏み込んでも進まなかった（2026-11-25）
       // 操（雷步の稲妻）も同じ
       // 魔物（耕屍）の拘束攻撃の踏み込みも同じ（2026-12-05。写さないと、本物のページでは踏み込まずに空振りした）
-      if (me.alive && (me.action?.kind === 'dodge' || me.action?.kind === 'ult' || me.action?.kind === 'control' || pushed || lunging || clawLunge(me))) { player.position.x = me.x; player.position.z = me.z; player.position.y = me.y; }
+      // 寄せの踏み込みも同じ（2026-12-28）
+      if (me.alive && (me.action?.kind === 'dodge' || me.action?.kind === 'ult' || me.action?.kind === 'control' || pushed || lunging || clawLunge(me) || assistLunge(me))) { player.position.x = me.x; player.position.z = me.z; player.position.y = me.y; }
       // 致命攻撃の動きなど：体の位置と向きを、プレイヤーの操作へ合わせる（動きが終わった時の、体の移った所と向きも）
       const scriptedNow = SCRIPTED.has(me.action?.kind);
       const viewBefore = player.viewYaw;

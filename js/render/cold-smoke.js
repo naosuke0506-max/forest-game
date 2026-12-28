@@ -11,7 +11,9 @@
 //   「村の中や、森の中でも煙は発生し、雲のように流れます」）：
 //   ・湧く所ごとに、じわじわ湧く → 止む を繰り返す（CYCLE。長さと始まりは湧く所ごとに違う）。止むと、残った煙が流れながら薄れて消える
 //   ・煙は流れながら昇り（KINDS の rise。冷気は 2 m ほど・村と森は 4 m ほど）、粒は前より厚い（flat）
-//   ・村（広場と道・家の間）と森（木の多い所）にも湧く所。こちらは高く浮いて（地面から 1.4〜5 m）、風（config の wind の向き）に乗って雲のように流れる
+//   ・村（広場と道・家の間）と森（木の多い所）にも湧く所。こちらは高く伸びて、風（config の wind の向き）に乗って雲のように流れる
+//   2026-12-28（利用者の指示「煙は地面から離さないでください」）：粒は浮かせず、根もとを地面に付けたまま上へ伸びる（rise の分だけ縦に長くなる）。
+//   前は粒ごと浮いて昇り、湧くのが止むと煙のかたまりが地面から離れて空に浮いた
 //   重さ：描画命令 1（粒が見える時だけ）。三角形は粒 1 つに 2（SMOKE.max 粒まで）
 import * as pc from 'playcanvas';
 import { quads } from './hall-fire.js';
@@ -20,11 +22,14 @@ import { skyNoise } from '../world/dark-sky.js';
 // 粒の数・命の秒・湧く速さ（1 秒に何粒。湧く所の強さ k を掛ける）・大きさ（m。生まれた時 → 消える時）・平たさ（縦 / 横）・濃さ
 //   2026-12-27（利用者の指示「もっと増やして」）：粒 400 → 800・1 秒に 3.6 → 6 粒・命 13〜20 → 15〜24 秒（長く流れる）。湧く所も増やした（下）
 const SMOKE = { max: 1100, life: [15, 24], rate: 6, size0: [0.8, 1.3], size1: [2.8, 4.2], flat: 0.38, alpha: 0.42 };
-// 湧く所の種類ごと（2026-12-27 の 2 回目）：浮く高さ（m）・生まれてから消えるまでに昇る高さ（m）・平たさ（縦 / 横。SMOKE.flat の代わり）・
+// 湧く所の種類ごと（2026-12-27 の 2 回目）：生まれてから消えるまでに上へ伸びる高さ（m）・平たさ（縦 / 横。SMOKE.flat の代わり）・
 //   大きさの倍率・風に乗る割合（0〜1）・坂を下る割合（0〜1）・濃さの倍率
-//   冷気（洞窟の口など）は地面を這って低い方へ流れながら少し昇る。村・森は高く浮いて風に乗る（雲のように流れる）
-const COLD = { lift: 0.5, rise: 2.2, flat: 0.62, big: 1.1, wind: 0.25, slope: 1, alpha: 1 };
-const DRIFTER = { lift: 1.4, rise: 4.0, flat: 0.72, big: 1.5, wind: 1, slope: 0.2, alpha: 1.35 };   // 風で広がって薄く見えるので、濃く
+//   冷気（洞窟の口など）は地面を這って低い方へ流れながら少し伸びる。村・森は高く伸びて風に乗る（雲のように流れる）。どちらも根もとは地面（2026-12-28）
+//   rise は 2026-12-28 に 2.2 → 4.0・4.0 → 7.2（根もとを地面に付けると上の端が 1.3 m ほど下がったので、前の高さ＝利用者の指示「煙の高さを上げて」に戻した）
+const COLD = { rise: 4.0, flat: 0.62, big: 1.1, wind: 0.25, slope: 1, alpha: 1 };
+const DRIFTER = { rise: 7.2, flat: 0.72, big: 1.5, wind: 1, slope: 0.2, alpha: 1.35 };   // 風で広がって薄く見えるので、濃く
+// 粒の縦の置き方（2026-12-28）：粒の下の端は地面より（縦の半分の長さ × SINK）下＝丸い縁は地面に隠れ、地面の所から煙が立つ
+const SINK = 0.45;
 const KINDS = { cave: COLD, spire: COLD, gate: COLD, ruin: COLD, temple: COLD, hollow: COLD, village: DRIFTER, forest: DRIFTER };
 // 湧く・止むの繰り返し：一回りの秒・湧いている割合・湧き始めと止む時のなだらかさ（秒）
 const CYCLE = { period: [55, 115], duty: [0.35, 0.6], ramp: 9 };
@@ -212,7 +217,7 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, plan = nu
     x: new Float32Array(N), y: new Float32Array(N), z: new Float32Array(N), vx: new Float32Array(N), vz: new Float32Array(N),
     age: new Float32Array(N), life: new Float32Array(N), s0: new Float32Array(N), s1: new Float32Array(N), seed: new Float32Array(N),
     rot: new Float32Array(N), rotV: new Float32Array(N), alive: new Uint8Array(N), d: new Float32Array(N), a: new Float32Array(N), fv: new Float32Array(N),
-    lift: new Float32Array(N), rise: new Float32Array(N), flat: new Float32Array(N), wind: new Float32Array(N), slope: new Float32Array(N), am: new Float32Array(N),
+    rise: new Float32Array(N), flat: new Float32Array(N), wind: new Float32Array(N), slope: new Float32Array(N), am: new Float32Array(N),
   };
   const wa0 = (windDeg * Math.PI) / 180;   // 風の吹いていく向き（config の wind.direction。草・木の揺れと同じ）
   let free = [];
@@ -230,9 +235,9 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, plan = nu
     P.s0[i] = (SMOKE.size0[0] + rnd() * (SMOKE.size0[1] - SMOKE.size0[0])) * K.big;
     P.s1[i] = (SMOKE.size1[0] + rnd() * (SMOKE.size1[1] - SMOKE.size1[0])) * K.big;
     P.seed[i] = rnd(); P.rot[i] = rnd(); P.rotV[i] = (rnd() - 0.5) * 0.03;
-    P.lift[i] = K.lift * (0.7 + rnd() * 0.6); P.rise[i] = K.rise * (0.6 + rnd() * 0.8); P.flat[i] = K.flat;
+    P.rise[i] = K.rise * (0.6 + rnd() * 0.8); P.flat[i] = K.flat;
     P.wind[i] = K.wind; P.slope[i] = K.slope; P.am[i] = K.alpha;
-    P.y[i] = G(P.x[i], P.z[i]) + P.lift[i] + P.s0[i] * P.flat[i] * 0.5;
+    P.y[i] = G(P.x[i], P.z[i]) + P.s0[i] * P.flat[i] * (1 - SINK);
     P.alive[i] = 1;
     // 前から湧いていたように、生まれてから age 秒だけ先に進める
     for (let t2 = 0; t2 < age; t2 += 0.3) step(i, Math.min(0.3, age - t2));
@@ -256,7 +261,9 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, plan = nu
     P.x[i] = x + vx * dt; P.z[i] = z + vz * dt;
     P.age[i] += dt;
     const u = Math.min(1, P.age[i] / P.life[i]), size = P.s0[i] + (P.s1[i] - P.s0[i]) * (1 - (1 - u) * (1 - u));
-    const target = G(P.x[i], P.z[i]) + P.lift[i] + P.rise[i] * (1 - (1 - u) * (1 - u)) + size * P.flat[i] * 0.5;   // 流れながら昇る
+    // 根もとは地面のまま、上へ伸びる：縦の半分の長さ hy＝size × flat ＋ rise の半分。真ん中は地面から hy × (1 − SINK)
+    const hy = size * P.flat[i] + P.rise[i] * 0.5 * (1 - (1 - u) * (1 - u));
+    const target = G(P.x[i], P.z[i]) + hy * (1 - SINK);
     P.y[i] = target < P.y[i] ? Math.max(target, P.y[i] - FLOW.fall * dt) : target;   // 崖を越えたら流れ落ちる
     P.rot[i] = (P.rot[i] + P.rotV[i] * dt + 1) % 1;
     // 家の中へは入らない（入りかけたら早く消す）・森の外へ出たら消す
@@ -317,13 +324,17 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, plan = nu
     get shown() { return shown; },
     /** 見えている粒の濃さ・霧を通して見える割合・遠さ・大きさの平均（確かめ用） */
     get stats() {
-      let a = 0, f = 0, d = 0, sz = 0, hy = 0;
+      let a = 0, f = 0, d = 0, sz = 0, hy = 0, top = 0, foot = -1e9, off = 0;
       for (let k = 0; k < shown; k++) {
-        const i = order[k], u = Math.min(1, P.age[i] / P.life[i]);
-        a += P.a[i]; f += P.fv[i]; d += P.d[i]; sz += P.s0[i] + (P.s1[i] - P.s0[i]) * (1 - (1 - u) * (1 - u)); hy += P.y[i] - G(P.x[i], P.z[i]);
+        const i = order[k], u = Math.min(1, P.age[i] / P.life[i]), e = 1 - (1 - u) * (1 - u);
+        const sx = P.s0[i] + (P.s1[i] - P.s0[i]) * e, sy = sx * P.flat[i] + P.rise[i] * 0.5 * e, g = G(P.x[i], P.z[i]);
+        a += P.a[i]; f += P.fv[i]; d += P.d[i]; sz += sx; hy += P.y[i] - g; top += P.y[i] + sy - g;
+        foot = Math.max(foot, P.y[i] - sy - g);   // 粒の下の端の、地面からの高さ（0 より下なら地面に付いている）
+        if (P.y[i] - sy - g > 0.3) off++;
       }
       const n = Math.max(1, shown);
-      return { shown, alpha: +(a / n).toFixed(3), fogVis: +(f / n).toFixed(3), dist: +(d / n).toFixed(1), size: +(sz / n).toFixed(2), height: +(hy / n).toFixed(2) };
+      return { shown, alpha: +(a / n).toFixed(3), fogVis: +(f / n).toFixed(3), dist: +(d / n).toFixed(1), size: +(sz / n).toFixed(2), height: +(hy / n).toFixed(2),
+        top: +(top / n).toFixed(2), foot: +foot.toFixed(2), off };
     },
     /** 撮る時：カメラのまわりの煙を sec 秒ぶん先に進める */
     warm(camera, sec = 20) {
@@ -367,7 +378,7 @@ export function createColdSmoke(app, { ground, timeOfDay, land = null, plan = nu
         const o = k * 12;
         if (k >= shown) { pos.fill(0, o, o + 12); for (let v = 0; v < 4; v++) col[(k * 4 + v) * 4 + 3] = 0; continue; }
         const i = order[k], u = Math.min(1, P.age[i] / P.life[i]);
-        const sx = P.s0[i] + (P.s1[i] - P.s0[i]) * (1 - (1 - u) * (1 - u)), sy = sx * P.flat[i];
+        const e = 1 - (1 - u) * (1 - u), sx = P.s0[i] + (P.s1[i] - P.s0[i]) * e, sy = sx * P.flat[i] + P.rise[i] * 0.5 * e;   // 上へ伸びる（step と同じ）
         const x = P.x[i], y = P.y[i], z = P.z[i];
         const rx = R.x * sx, ry = R.y * sx, rz = R.z * sx, ux = U.x * sy, uy = U.y * sy, uz = U.z * sy;
         pos[o] = x - rx - ux; pos[o + 1] = y - ry - uy; pos[o + 2] = z - rz - uz;

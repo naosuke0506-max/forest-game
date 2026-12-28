@@ -2,7 +2,7 @@
 // 人間も bot も、同じ形の入力 { attack: 押している, guard: 押している } で動かす。
 // PlayCanvas に依存しない（後でオンライン化するとき、サーバーにそのまま移せるように）
 import { updateDive } from './swim.js';
-import { WEAPONS, COMBAT, DODGE, HEAVY, TECH, SHIELD_SKILLS, SHIELD_MOVES, SHIELDS, DASH_ATTACKS, DASH, SWIM, MIRACLES, REVIVE_TIME, ELEMENTS, CRITICAL, HIDE_ACTS, GUARD_BREAK, ARMOR, STAMINA_USE, ULT_BURST, ULTIMATE, PIERCE_ARROW, ULT_SPECS, ENCHANT, CREATURES, CREATURE_RULES, REACT, WOOD, FALL } from './data.js';
+import { WEAPONS, COMBAT, DODGE, HEAVY, TECH, SHIELD_SKILLS, SHIELD_MOVES, SHIELDS, DASH_ATTACKS, DASH, SWIM, MIRACLES, REVIVE_TIME, ELEMENTS, CRITICAL, HIDE_ACTS, GUARD_BREAK, ARMOR, STAMINA_USE, ULT_BURST, ULTIMATE, PIERCE_ARROW, ULT_SPECS, ENCHANT, CREATURES, CREATURE_RULES, REACT, WOOD, FALL, ASSIST } from './data.js';
 import { selectedMiracle, selectMiracle, cycleMiracle, miracleReady, startCool, updateMiracles } from './miracles.js';
 import { canUlt, spendUlt, ultOf } from './ultimate.js';
 import { createUltMoves } from './ult-moves.js';
@@ -762,8 +762,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       emit('miracle', { fighter: f, id, wall: w });
       emit('wallUp', { wall: w });
     } else if (id === 'pillar') {
-      // 天光柱：前の敵のまわり（いなければ前の決まった所）に、光の柱を何本もばらばらに降らせる。1 本目は狙った敵の所
-      const t = aimTarget(f, M.range, 35), rad = f.yaw * DEG;
+      // 天光柱：捕捉した敵のまわり（いなければ前の決まった所）に、光の柱を何本もばらばらに降らせる。1 本目は狙った敵の所
+      // 人は捕捉した相手の所（2026-12-28。前は前 35° の一番近い敵）。bot は前と同じ
+      const t = f.human ? lockShot(f, M.range) : aimTarget(f, M.range, 35), rad = f.yaw * DEG;
       const plan = { owner: f, target: t, cx: t ? t.x : f.x - Math.sin(rad) * M.center, cz: t ? t.z : f.z - Math.cos(rad) * M.center };
       for (let i = 0; i < M.count; i++) strikes.push({ owner: f, plan, at: (i / M.count) * M.dur + Math.random() * 0.12, t: 0, warned: false, first: i === 0, x: 0, y: 0, z: 0 });
       emit('miracle', { fighter: f, id, x: plan.cx, z: plan.cz, target: t });
@@ -772,15 +773,102 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       const rad = f.yaw * DEG, fx = -Math.sin(rad), fz = -Math.cos(rad), rx = Math.cos(rad), rz = -Math.sin(rad);
       const x = f.x + fx * 0.7 - rx * 0.25, y = yOf(f) + 1.45, z = f.z + fz * 0.7 - rz * 0.25;
       const pitch = Math.max(-25, Math.min(25, f.pitch || 0)) * DEG * (id === 'fireball' ? 0.4 : 1);
-      const dx = fx * Math.cos(pitch), dy = Math.sin(pitch), dz = fz * Math.cos(pitch);
+      let dx = fx * Math.cos(pitch), dy = Math.sin(pitch), dz = fz * Math.cos(pitch);
+      // 捕捉している時（2026-12-28）：神罰雷は相手の胸（少し先）へまっすぐ。聖火彈はその相手を追う。捕捉していなければ見ている向きへまっすぐ
+      const lockT = f.human ? lockShot(f, id === 'fireball' ? M.seek * 1.5 : M.range) : null;
+      if (lockT && id === 'thunder') {
+        const q = shotPoint(lockT, Math.hypot(lockT.x - x, lockT.z - z) / M.speed), ax = q.x - x, ay = q.y - y, az = q.z - z, al = Math.hypot(ax, ay, az) || 1;
+        dx = ax / al; dy = ay / al; dz = az / al;
+      }
       const sp = { kind: id, owner: f, x, y, z, vx: dx * M.speed, vy: dy * M.speed, vz: dz * M.speed, id: Math.random(),
-        life: id === 'fireball' ? M.life : M.range / M.speed, target: id === 'fireball' ? aimTarget(f, M.seek, 50) : null };
+        life: id === 'fireball' ? M.life : M.range / M.speed, target: id === 'fireball' ? (f.human ? lockT : aimTarget(f, M.seek, 50)) : null };   // bot の聖火彈は前と同じく前 50° の敵を追う
       spells.push(sp);
       emit('miracle', { fighter: f, id, spell: sp });
     }
   }
 
-  /** f が狙う相手：range m 以内・前から half 度の中の、一番近い人（隠れている人は狙わない）。いなければ null */
+  // ---- 寄せ（2026-12-28。利用者の指示「ロックオンしていなくても、攻撃ボタンを押すだけで自動で近い敵に攻撃をするように」。数は data.js の ASSIST）----
+  /**
+   * 寄せる相手を選ぶ：捕捉している相手（f._lock）が届く所にいればその相手。いなければ、選ぶ遠さの中の見えている敵のうち、
+   * スティックの向き（倒していなければ見ている向き）に近く、近い敵。後ろの敵は ASSIST.back m より近い時だけ。
+   * スティックを倒している時は向きを重く見る（stickBias。近い敵でも、倒した向きから 30° ほどより外れていれば、倒した向きの敵を選ぶ）
+   */
+  function assistPick(f, A) {
+    const fy = yOf(f), L = f._assist;
+    if (L && L !== f && L.alive && !L.hidden && Math.abs(yOf(L) - fy) < 1.6 && Math.hypot(L.x - f.x, L.z - f.z) - hitRadius(L) <= A.reach * ASSIST.lock) return L;
+    const pref = f._aimYaw ?? f.yaw;
+    let best = null, bs = Infinity;
+    for (const t of fighters) {
+      if (t === f || !t.alive || t.hidden || kin(f, t)) continue;
+      if (Math.abs(yOf(t) - fy) > 1.6) continue;
+      const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz), edge = d - hitRadius(t);
+      if (edge > A.reach || (t.under && d > 3)) continue;   // 地中の叢鬼は近くだけ
+      const ang = d > 0.3 ? angleTo(pref, dx, dz) : 0;
+      if (ang > ASSIST.side && edge > ASSIST.back) continue;
+      if (sight && sight.blocked([f.x, fy + 1.4, f.z], [t.x, yOf(t) + 1.1, t.z], { solidsOnly: true })) continue;   // 壁・家具・木の幹・岩の向こうは選ばない
+      const sc = d + (f._aimStick ? ASSIST.stickBias : ASSIST.bias) * (1 - Math.cos(ang * DEG));   // スティックを倒していれば、向きを重く見る
+      if (sc < bs) { bs = sc; best = t; }
+    }
+    return best;
+  }
+  /** 寄せを始める（英雄の近接の攻撃の始め。連擊の段ごと）：相手・踏み込む長さ・向きを合わせる速さ・追う間を決める。相手がいなければ null */
+  function assistBegin(f, a) {
+    const A = !f.creature && ASSIST[f.char], w = WEAPONS[f.weapon];
+    if (!A || w?.kind !== 'melee') return null;
+    const T = a.tech, st = T ? null : attackStats(f.weapon, a.heavy);
+    const hits = T ? T.hits : [st.windup], reach = T ? (Array.isArray(T.reach) ? T.reach[0] : T.reach) : st.reach;
+    const t = assistPick(f, A);
+    if (!t) return null;
+    const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
+    const stop = hitRadius(t) + Math.max(0.8, reach * ASSIST.gap);   // ここまで寄れば当たる（武器の間合いの 7 割）
+    const first = hits[0], snap = Math.min(ASSIST.snap, first * 0.6);
+    const turn = d > 0.25 ? Math.abs(wrap(Math.atan2(-dx, -dz) / DEG - f.yaw)) : 0;
+    return {
+      t, stop, moved: 0,
+      L: T?.dash ? 0 : Math.max(0, Math.min(A.step, d - stop)),   // 疾驅攻撃は前へ滑るので、踏み込まない（向きだけ合わせる）
+      moveEnd: first * 0.9, snap, rate: Math.max(360, turn / Math.max(0.05, snap)), track: A.track, until: hits[hits.length - 1],
+    };
+  }
+  /** 寄せを進める（毎フレーム）：最初の snap 秒で相手へ向き、当たる瞬間までは track 度/秒で追う。踏み込みは最初の当たりの少し前まで（始めに速く） */
+  function assistStep(f, a, dt) {
+    if (a.assist === undefined) a.assist = assistBegin(f, a);
+    const S = a.assist;
+    if (!S || a.t > S.until + dt) return;
+    const t = S.t;
+    if (!t.alive || t.hidden) { S.L = S.moved; return; }
+    const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
+    if (d > 0.25) {
+      const rem = wrap(Math.atan2(-dx, -dz) / DEG - f.yaw), rate = a.t <= S.snap + dt ? S.rate : S.track;
+      f.yaw += Math.sign(rem) * Math.min(Math.abs(rem), rate * dt);
+    }
+    if (S.L > S.moved && a.t <= S.moveEnd + dt) {
+      const u = Math.min(1, a.t / S.moveEnd), goal = S.L * (1 - (1 - u) * (1 - u));
+      const k = Math.min(goal - S.moved, Math.max(0, d - S.stop));   // 相手の手前で止まる（行き過ぎない）
+      S.moved = goal;
+      if (k > 0 && d > 0.01) shove(f, (dx / d) * k, (dz / d) * k);
+    }
+  }
+
+  /**
+   * 狙う遠距離（弓・聖火彈・神罰雷・天光柱）の相手（2026-12-28。利用者が選んだ「捕捉していない時は、見ている向きへまっすぐ飛ぶだけ」）：
+   * 捕捉している相手（f._lock）が range m 以内・体の前（左右 90° の中）にいればその相手。いなければ null（狙わない）
+   */
+  function lockShot(f, range) {
+    const t = f._lock;
+    if (!t || t === f || !t.alive || t.hidden) return null;
+    const dx = t.x - f.x, dz = t.z - f.z;
+    if (Math.hypot(dx, dz) > range || angleTo(f.yaw, dx, dz) > 90) return null;
+    return t;
+  }
+  /** 狙う所：相手の胸（捕捉の照準と同じ高さ）。lead 秒先に居る所（走っている相手の少し先。速さは毎フレームの動いた分＝f._vx・_vz） */
+  function shotPoint(t, lead = 0) {
+    return { x: t.x + (t._vx || 0) * lead, y: yOf(t) + stanceShape(t).height * 0.6, z: t.z + (t._vz || 0) * lead };
+  }
+
+  /**
+   * f が狙う相手：range m 以内・前から half 度の中の、一番近い人（隠れている人は狙わない）。いなければ null。
+   * 2026-12-28 から bot だけが使う（人の聖火彈・天光柱は捕捉した相手＝lockShot）
+   */
   function aimTarget(f, range, half) {
     let best = null, bd = range;
     const fy = yOf(f);
@@ -1762,7 +1850,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   /** 近接の当たり判定：間合いと角度に入っている、ほかの全員に当たる */
   function meleeHit(f, w, quiet = false) {
     const fy = yOf(f);
-    let hits = 0;
+    let hits = 0, landed = null;
     for (const t of fighters) {
       if (t === f || !t.alive || t.hidden) continue;
       if (kin(f, t)) continue;   // クリーチャー同士は当たらない（鎖童の重りを振り回しても、仲間には当たらない）
@@ -1775,6 +1863,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       // impact：ひるませる強さ（耕屍の強攻撃はヘビーアーマーでもひるむ）・grab：楯では受けられない（耕屍の拘束攻撃）
       damage(t, w.damage, f, { pierce: w.guardPierce, fromX: f.x, fromZ: f.z, power: w.power || 'l', impact: w.impact, grab: !!w.grab, breaks: w.breaks || 0 });
       const res = lastHit;
+      if (res && (res.amount > 0 || res.guarded)) (landed ||= []).push(t);   // 当たった・受けられた（避けられたのは入れない）
       if (f.creature && w.windup !== undefined && (w.bleed || w.chain || w.blow || w.slam || w.grab || w.sit || w.burn)) clawEffects(f, t, w, res);   // 耕屍の技の効き目（sit：處刑人の蹴擊・burn：紅炬の松明）
       // 誦屍の本・黑叉の押出（2026-12-14）：push m 押し返す（よろめく。pushStun 秒動けない・pushTime 秒で押されきる。楯の上からも押す）
       if (w.push && t.alive) knock(t, f.x, f.z, w.push, w.pushStun ?? 0.35, w.pushTime ?? 0.5);
@@ -1791,6 +1880,20 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       blocked = (f.y === undefined || f.y > heightAt(bx, bz) - 2.5) && !obstacles.isFree(bx, bz, 0.15, true);   // 地下では地上の物に当てない
     }
     if (!quiet) emit('strike', { fighter: f, weapon: f.weapon, hits, blocked });   // quiet：チェーンソーの 2 回目からの一削り（振り終わりの音は鳴らさない）
+    // 手応えとつなぎ（2026-12-28。英雄の近接）：当てた一瞬、当てた人の動きを止め（_stop。見た目は hitStop を聞いた所で止める）、
+    // 当てた攻撃は戻りを回避・防禦で切れるようにする（landed）
+    if (landed && !f.creature) {
+      if (f.action?.kind === 'attack') f.action.landed = true;
+      f._stop = ASSIST.stop;
+      emit('hitStop', { fighter: f, targets: landed, time: ASSIST.stop });
+    }
+  }
+  /** つなぎ（2026-12-28）：当てた攻撃の戻り（最後の当たりから ASSIST.cancel 秒たった後）か。そうなら回避・防禦で切れる */
+  function cancelable(f) {
+    const a = f.action;
+    if (a?.kind !== 'attack' || !a.landed || f.creature) return false;
+    const last = a.tech ? (a.n >= a.tech.hits.length ? a.tech.hits[a.tech.hits.length - 1] : Infinity) : attackStats(f.weapon, a.heavy).windup;
+    return a.t >= last + ASSIST.cancel;
   }
 
   /**
@@ -1971,7 +2074,17 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     f.pierceArrow = false;
     const H = PIERCE_ARROW;
     const speed = w.speed * (0.45 + 0.55 * power) * (piercing ? H.speed : 1);
-    const dir = [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
+    let dir = [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
+    // 捕捉している時（2026-12-28。利用者が選んだ）：相手の胸へ。走っている相手には着く頃に居る所、落ちる分は上へ足す。
+    // 捕捉していなければ、今までどおり見ている向きへまっすぐ
+    const lockT = lockShot(f, ASSIST.bowRange);
+    if (lockT) {
+      const sx = f.x + dir[0] * 0.5, sy = yOf(f) + 1.5, sz = f.z + dir[2] * 0.5;
+      let q = shotPoint(lockT, 0), T = 0;
+      for (let i = 0; i < 2; i++) { T = Math.hypot(q.x - sx, q.z - sz) / speed; q = shotPoint(lockT, T); }
+      const ax = q.x - sx, az = q.z - sz, ay = q.y - sy + (piercing ? 0 : 0.5 * COMBAT.gravity * T * T), al = Math.hypot(ax, ay, az) || 1;
+      dir = [ax / al, ay / al, az / al];
+    }
     const p = {
       owner: f,
       x: f.x + dir[0] * 0.5, y: yOf(f) + 1.5, z: f.z + dir[2] * 0.5,
@@ -2138,6 +2251,16 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (f.left === 'miracle' && (swapPressed || swapBackPressed) && cycleMiracle(f, swapPressed ? 1 : -1)) emit('miracleSelect', { fighter: f, id: selectedMiracle(f) });
       const castWant = f.left === 'miracle' && (leftPressed || !!input.miracle);
       if (input.viewYaw != null) f._viewYaw = input.viewYaw;   // 見ている向き（雷霆一閃は、体に戻った時のカメラの向きへ踏み込む）
+      // 寄せ（2026-12-28）：捕捉している相手（自分は match-session.js・子は送られた番号）と、選ぶ時に先に見る向き
+      // （スティックを倒していればその向き、倒していなければ見ている向き。bot は体の向き）。
+      // bot は狙っている相手を寄せだけに使う（input.assist）。弓の狙いは前と同じく bot が自分で決める（少しぶれる。game/bot.js）
+      f._lock = input.lockOn || null;
+      f._assist = input.lockOn || input.assist || null;
+      if (input.viewYaw != null) {
+        const mx = input.moveX || 0, my = input.moveY || 0;
+        f._aimStick = Math.hypot(mx, my) >= ASSIST.stick;
+        f._aimYaw = f._aimStick ? input.viewYaw - Math.atan2(mx, my) / DEG : input.viewYaw;
+      } else { f._aimYaw = null; f._aimStick = false; }
       // 致命攻撃をしている・されている・隠れる・出る・探す・引きずり出す間は、ほかのことはできない
       if (LOCKED.has(f.action?.kind)) { f.guarding = false; return; }
       // 無防備（崩し・雷痺など）：何もできない
@@ -2225,6 +2348,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       }
       const d = DODGE[f.weight] || DODGE.medium;
       const dodgeCost = d.stamina * STAMINA_USE.dodge;   // 回避のスタミナ（2026-12-05 から軽く。data.js の STAMINA_USE）
+      // つなぎ（2026-12-28）：当てた攻撃の戻りは、回避で切れる
+      if (dodgePressed && f.stamina >= dodgeCost * 0.5 && cancelable(f)) { interruptTech(f); f.action = null; f._stop = 0; }
       if (dodgePressed && (!f.action || f.action.kind === 'draw') && f.stamina >= dodgeCost * 0.5) {
         let mx = input.moveX || 0, my = input.moveY || 0;
         if (Math.hypot(mx, my) < 0.2) { mx = 0; my = -1; }
@@ -2306,12 +2431,20 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
           }
         }
       }
+      // つなぎ（2026-12-28）：当てた攻撃の戻りは、防禦（押した時）で切れる
+      if (leftPressed && f.left === 'guard' && f.shield && cancelable(f)) { interruptTech(f); f.action = null; f._stop = 0; }
       f.guarding = leftHeld && f.left === 'guard' && f.shield && !f.action && f.stamina > 0 && !(f.broken > 0);   // 防御できるのは盾だけ（武器では受けられない）。崩れている間はできない
     },
 
     update(dt) {
       clock += dt;
       for (const f of fighters) {
+        // 動く速さ（狙う遠距離が、走っている相手の少し先を狙うのに使う。2026-12-28）：前のフレームからの動いた分をならす
+        if (f._px != null && dt > 0) {
+          const k = Math.min(1, dt * 8), vx = (f.x - f._px) / dt, vz = (f.z - f._pz) / dt, ok = Math.hypot(vx, vz) < 12;   // 置き直し（瞬間の移動）は使わない
+          f._vx = (f._vx || 0) + ((ok ? vx : 0) - (f._vx || 0)) * k; f._vz = (f._vz || 0) + ((ok ? vz : 0) - (f._vz || 0)) * k;
+        }
+        f._px = f.x; f._pz = f.z;
         if (!f.alive) { if (f.boltForm || f.greatBow || f.lift) moves.cancel(f); f.aura = null; f.launch = null; f.pinned = 0; f.under = false; f.huggedBy = null; if (f.gale) ctrl.tick(f, dt); continue; }   // 倒れた：稲妻の姿・大弓・浮いた体（叢鬼の地中も）・纏う物を外す
         updateAura(f, dt);
         ctrl.tick(f, dt);   // 操の待ち時間・旋風の残り
@@ -2389,8 +2522,12 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         // 行動を進める
         const a = f.action;
         const w = WEAPONS[f.weapon];
+        // 手応え（2026-12-28）：当てた一瞬は、攻撃の時計を止める（見た目の動きも止まるので、次の当たりの時刻がずれない）
+        const held = f._stop > 0 && a?.kind === 'attack';
+        if (f._stop > 0) f._stop -= dt;
         if (a) {
-          a.t += dt;
+          if (!held) a.t += dt;
+          if (a.kind === 'attack') assistStep(f, a, dt);   // 寄せ：近い敵へ向いて踏み込む（2026-12-28）
           if (a.kind === 'attack' && a.tech) {
             // 疾驅攻撃：振り始めに前へ滑る（始めに速く、だんだん遅く）
             if (a.tech.dash && a.t <= DASH.lungeTime + dt) {

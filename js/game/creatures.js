@@ -55,14 +55,21 @@ export function createCreature(id, type, slot = null) {
  * @param {object} [o]
  * @param {boolean} [o.waves] 森に出るクリーチャーの入れ物を作るか（教練では作らない）
  * @param {boolean} [o.train] 訓練場の相手の魔物の入れ物を作るか
+ * @param {number} [o.crowd] 訓練場の「群」（まわりに置く耕屍）の入れ物の数（2026-12-28）
  * @param {number} [o.summoners] 誦屍を操作する人の数（教練・③ の 1 號藥）。呼ぶ屍の入れ物を、その分も作る
  * @returns {object[]} 入れ物（match.creatures）
  */
-export function addCreaturePool(match, { waves = true, summoners = 0, train = false } = {}) {
+export function addCreaturePool(match, { waves = true, summoners = 0, train = false, crowd = 0 } = {}) {
   let id = CREATURE_ID0;
   // 訓練場の相手の魔物の入れ物（2026-12-12）：1 つ。種類は選んだ時に決める（slot があるので、刻ごとの数では出ない）
   if (train) {
     const c = createCreature(id++, 'farmer', 'train');
+    match.creatures.push(c);
+    match.bodies.push(c);
+  }
+  // 訓練場の「群」（2026-12-28）：まわりに置く耕屍。slot があるので、刻ごとの数では出ない
+  for (let i = 0; i < crowd; i++) {
+    const c = createCreature(id++, 'farmer', 'crowd');
     match.creatures.push(c);
     match.bodies.push(c);
   }
