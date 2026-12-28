@@ -16,7 +16,7 @@ import { canRun, setStance } from './stance.js';
 import { WEAPONS, COMBAT, SENSES, TECH, BODY_TURN, SHIELD_MOVES, BOT_RIVALRY, ULT_BURST, ULT_SPECS, HAWK_EYE, CONTROL, CREATURE_RULES } from './data.js';
 import { canUlt } from './ultimate.js';
 import { controlReady } from './controls.js';
-import { KITS } from './kits.js';
+import { KITS, specialOf } from './kits.js';
 import { canMiracle, miracleReady } from './miracles.js';
 import { techSetOf } from './techniques.js';
 import { breathLevel, HEAR_REACH } from './hiding.js';
@@ -574,11 +574,13 @@ export function createBot(fighter, rng, fighters) {
       if (f.left === 'heavy' && i.left) out.heavy = true;
       if (leftTap) out.shield = true;
     }
-    if (control) { out.control = true; out.specialSlot = 0; }
+    // 特殊は待ち時間（f.sp）が明けていて、作ってある技の時だけ押す（押しても出ない時に押し続けない）
+    const ready = (slot) => !(f.sp?.[slot] > 0) && specialOf(f, slot) && specialOf(f, slot).kind !== 'planned';
+    if (control && ready(0)) { out.control = true; out.specialSlot = 0; }
     if (miracle) {
       const at = (list) => list.findIndex((e) => e.kind === 'miracle' && e.id === miracle);
       const slot = f.aura ? at(K.ex) : -1, s2 = slot >= 0 ? slot : at(K.sp);
-      if (s2 >= 0) { out.control = true; out.specialSlot = s2; }
+      if (s2 >= 0 && ready(s2)) { out.control = true; out.specialSlot = s2; }
     }
     return out;
   }
