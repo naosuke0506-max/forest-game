@@ -127,6 +127,9 @@
     - **煙が湧いたり止んだり・高く・村と森にも**（2026-12-27 の 2 回目。利用者の指示「煙の高さを上げて」「煙は常時あるものではなく、消えたり発生したりを繰り返します」「村の中や、森の中でも煙は発生し、雲のように流れます」）：
       湧く所ごとの一回り（湧く → 止む）は `cold-smoke.js` の `CYCLE`（`env`）、昇る高さ・厚み・風に乗る割合は湧く所の種類ごとの `KINDS`（冷気 `COLD`・村と森 `DRIFTER`）、風は `WIND`（向きは `config.js` の `wind.direction` を `main.js` が渡す）。
       村の湧く所は `plan.wells`・`plan.villages`、森は `zones.treeDensity`（`createColdSmoke` に `zones` を渡す）。撮る時は作業用の場所の `m19/mk.py`（`cA.json`＝前の煙・`cB.json`＝今の煙と、22 秒ずつ進めて撮る `tl0`〜`tl7`）
+      **煙は地面から離さない**（2026-12-28。利用者の指示）：粒は浮かせず、下の端を地面より少し下（`SINK`）に置いたまま、昇る分（`KINDS` の `rise`）だけ縦に伸ばす（`step` と描く所で同じ式）。
+      確かめは `stats` の `foot`（粒の下の端の地面からの高さの一番大きい値）・`off`（0.3 m より浮いた粒の数）。撮る時は作業用の場所の `m20/mk2.py`（いつも湧く写しで前と今を横から撮る。
+      煙を差し替えたら、`F.app.on('update')` で新しい煙の `update` を毎フレーム呼ぶ＝main.js が回すのは最初の煙だけ）
     - **⑦ 中嶽の山道の城「嶽道」**（2026-12-21 に作った）：配置は `js/world/peak-plan.js`（`plan.peak`。道のり s m で書く。`main.js` が天祠の後に作り、庇の下の崖を `land.setCarve` で削る）、形・床・当たり判定・視線は `js/world/peak-works.js`
       （門・胸壁・角樓・石垣は村の入れ物。庇の板・氷柱の棘・胸壁の下の岩の帯は `createPeakRock` の 1 つの形）。崖の大岩は `rocks`（props.js の `fixed`）。木・草は `peak.clear`、電柱は `peak.blockAt` で避ける。
       **嶽道を変えたら**、作業用の場所の `m10/peaktest.mjs`（計算だけ。`node --import ./stub.mjs`）と m6／m7／m8 の試験を回し、`m9/live.js` で空から撮る（空にカメラを置くには、`update` でカメラを置き直す差し込みを `code` に書く＝`spawn` の y では浮かない）
