@@ -753,3 +753,111 @@ def hold_weapon(rig, src_action, name, spec_r, spec_l):
         rig.key(W, H, f)
     T.animation_data.action = None
     return act
+
+
+# ======================= 動きを自然にする道具（2026-12-28。英雄の動きの完成 ②） =======================
+# 腰 → 胸 → 肩 → 腕 → 武器の順に、少しずつ遅れて動く（鞭のように）。数は「何回分 lead 秒だけ先の姿勢を読むか」。
+# 腰がいちばん先に動き、武器の向き（blade）は lag 秒だけ前の姿勢を読む（振りの後ろを刃が追う）
+WHIP_ORDER = {'hip': 2.0, 'hip_rot': 2.0, 'chest': 1.0, 'look': 0.5, 'R_clav': 0.5, 'L_clav': 0.5}
+
+
+def _foot6(ft):
+    return tuple((list(ft) + [0.0] * 6)[:6])
+
+
+def step_foot(keys, t, name, h=0.07):
+    """足：姿勢の間をまっすぐ（行き過ぎずに）つなぐ。動く足は上げて運び（滑らない）、動かない足は地面にぴったり止まる。
+    h：運ぶ足を上げるいちばんの高さ（m。運ぶ遠さが短いほど低い）"""
+    if t <= keys[0][0]:
+        return _foot6(keys[0][1][name])
+    if t >= keys[-1][0]:
+        return _foot6(keys[-1][1][name])
+    i = max(j for j in range(len(keys) - 1) if keys[j][0] <= t)
+    t0, A, _ = keys[i]
+    t1, B, _ = keys[i + 1]
+    a, b = _foot6(A[name]), _foot6(B[name])
+    u = (t - t0) / (t1 - t0)
+    s = u * u * (3 - 2 * u)
+    out = [a[k] + (b[k] - a[k]) * s for k in range(6)]
+    d = math.hypot(b[0] - a[0], b[1] - a[1])
+    if d > 0.03:
+        arc = math.sin(math.pi * u)
+        out[4] = max(out[4], min(h, 0.025 + d * 0.18) * arc)   # 運ぶ間だけ上げる
+        out[3] = out[3] + min(14.0, d * 40.0) * arc              # 蹴り出す足のかかとが上がる
+    return tuple(out)
+
+
+def sample_whip(keys, t, lead=0.03, lag=0.025, feet=True, h=0.07, ramp=0.06):
+    """sample と同じ姿勢を、腰が先・武器が後になるようにずらして読む（keys の書き方は sample と同じ）。
+    feet：足は step_foot でつなぐ（滑らない・行き過ぎない）。ramp：始めの ramp 秒はずらしを 0 から増やす
+    （動きの最初の姿が、前の動きの終わりの姿とぴったり同じになる）"""
+    k = min(1.0, t / ramp) if ramp else 1.0
+    lead, lag = lead * k, lag * k
+    base = sample(keys, t)
+    out = {k: (dict(v) if isinstance(v, dict) else v) for k, v in base.items()}
+    memo = {}
+
+    def at(dt):
+        if dt not in memo:
+            memo[dt] = sample(keys, t + dt)
+        return memo[dt]
+    for k, n in WHIP_ORDER.items():
+        if k in out:
+            out[k] = at(n * lead)[k]
+    if lag:
+        for s in 'RL':
+            cur = out.get(s)
+            prev = at(-lag).get(s)
+            if isinstance(cur, dict) and isinstance(prev, dict) and 'blade' in cur and 'blade' in prev:
+                cur['blade'] = prev['blade']
+                if 'roll' in prev:
+                    cur['roll'] = prev['roll']
+    if feet:
+        for s in 'RL':
+            n = s + '_foot'
+            if n in out:
+                out[n] = step_foot(keys, t, n, h)
+    return out
+
+
+def _mirror_vec(v):
+    return (-v[0],) + tuple(v[1:])
+
+
+def mirror_pose(Pz):
+    """姿勢を左右に映す（右手と左手・右足と左足を入れ替え、右へ回る分を左へ）。左右対称に持つ武器（雙劍）・素手の動きで、
+    左へ向き直る技を右へ向き直る技から作る。片手だけの武器（右手の短劍・鎚矛）には使わない（武器が左手へ移るため）"""
+    out = {}
+    for k, v in Pz.items():
+        if k in ('R', 'L'):
+            spec = {}
+            for kk, vv in v.items():
+                if kk in ('grip', 'blade', 'pole', 'edge', 'grip_w', 'wrist', 'wrist_w', 'normal', 'up', 'center_w', 'free'):
+                    spec[kk] = _mirror_vec(vv)
+                elif kk == 'roll':
+                    spec[kk] = -vv
+                else:
+                    spec[kk] = vv
+            out['L' if k == 'R' else 'R'] = spec
+        elif k in ('R_foot', 'L_foot'):
+            ft = list(v)
+            ft[0] = -ft[0]
+            ft[2] = -ft[2]
+            out[('L' if k[0] == 'R' else 'R') + '_foot'] = tuple(ft)
+        elif k in ('R_knee', 'L_knee'):
+            out[('L' if k[0] == 'R' else 'R') + '_knee'] = _mirror_vec(v)
+        elif k in ('R_clav', 'L_clav'):
+            out[('L' if k[0] == 'R' else 'R') + '_clav'] = v
+        elif k == 'hip':
+            out[k] = _mirror_vec(v)
+        elif k in ('hip_rot', 'chest'):
+            out[k] = (-v[0], v[1], -v[2]) + tuple(v[3:])
+        elif k == 'look':
+            out[k] = (-v[0],) + tuple(v[1:])
+        else:
+            out[k] = v
+    return out
+
+
+def mirror_keys(keys):
+    return [(t, mirror_pose(p), e) for t, p, e in keys]
