@@ -1152,7 +1152,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         document.getElementById('btn-attack').hidden = true;
         document.getElementById('btn-left').hidden = true;
         document.getElementById('btn-dodge').hidden = true;
-        stanceBtn.hidden = true; shieldBtn.hidden = true; swapBtn.hidden = true;
+        stanceBtn.hidden = true; shieldBtn.hidden = true; swapBtn.hidden = true; heavyBtn.hidden = true;
         useBtn.hidden = true;
         searchBtn.hidden = true;
         if (doorBtn) doorBtn.hidden = true;
@@ -1731,7 +1731,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
         const mode = me.hidden ? 'exit' : me.cover ? 'leave' : nearSpot ? 'hide' : ladderNear ? 'ladder' : nearWall ? 'wall' : '';
         useBtn.hidden = !mode;
         stanceBtn.hidden = !running || !me.alive || !!me.hidden || !!me.cover;
-        shieldBtn.hidden = !shieldMoves || stanceBtn.hidden;
+        shieldBtn.hidden = (!shieldMoves && !myKit) || stanceBtn.hidden;   // 英雄は副（楯擊・蹴擊など）をいつも出す（2026-12-28 の 2 回目）
         if (mode && useBtn.dataset.label !== mode) {
           useBtn.dataset.label = mode;
           if (mode === 'exit') setBtn(useBtn, ICONS.exit, L.exit);
