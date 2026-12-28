@@ -790,7 +790,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   // ---- 寄せ（2026-12-28。利用者の指示「ロックオンしていなくても、攻撃ボタンを押すだけで自動で近い敵に攻撃をするように」。数は data.js の ASSIST）----
   /**
    * 寄せる相手を選ぶ：捕捉している相手（f._lock）が届く所にいればその相手。いなければ、選ぶ遠さの中の見えている敵のうち、
-   * スティックの向き（倒していなければ見ている向き）に近く、近い敵。後ろの敵は ASSIST.back m より近い時だけ
+   * スティックの向き（倒していなければ見ている向き）に近く、近い敵。後ろの敵は ASSIST.back m より近い時だけ。
+   * スティックを倒している時は向きを重く見る（stickBias。近い敵でも、倒した向きから 30° ほどより外れていれば、倒した向きの敵を選ぶ）
    */
   function assistPick(f, A) {
     const fy = yOf(f), L = f._assist;
@@ -805,7 +806,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       const ang = d > 0.3 ? angleTo(pref, dx, dz) : 0;
       if (ang > ASSIST.side && edge > ASSIST.back) continue;
       if (sight && sight.blocked([f.x, fy + 1.4, f.z], [t.x, yOf(t) + 1.1, t.z], { solidsOnly: true })) continue;   // 壁・家具・木の幹・岩の向こうは選ばない
-      const sc = d + ASSIST.bias * (1 - Math.cos(ang * DEG));
+      const sc = d + (f._aimStick ? ASSIST.stickBias : ASSIST.bias) * (1 - Math.cos(ang * DEG));   // スティックを倒していれば、向きを重く見る
       if (sc < bs) { bs = sc; best = t; }
     }
     return best;
@@ -2257,8 +2258,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       f._assist = input.lockOn || input.assist || null;
       if (input.viewYaw != null) {
         const mx = input.moveX || 0, my = input.moveY || 0;
-        f._aimYaw = Math.hypot(mx, my) >= ASSIST.stick ? input.viewYaw - Math.atan2(mx, my) / DEG : input.viewYaw;
-      } else f._aimYaw = null;
+        f._aimStick = Math.hypot(mx, my) >= ASSIST.stick;
+        f._aimYaw = f._aimStick ? input.viewYaw - Math.atan2(mx, my) / DEG : input.viewYaw;
+      } else { f._aimYaw = null; f._aimStick = false; }
       // 致命攻撃をしている・されている・隠れる・出る・探す・引きずり出す間は、ほかのことはできない
       if (LOCKED.has(f.action?.kind)) { f.guarding = false; return; }
       // 無防備（崩し・雷痺など）：何もできない
