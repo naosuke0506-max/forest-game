@@ -2565,7 +2565,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         if (!f.alive) { if (f.boltForm || f.greatBow || f.lift) moves.cancel(f); f.aura = null; f.launch = null; f.pinned = 0; f.under = false; f.huggedBy = null; if (f.gale) ctrl.tick(f, dt); continue; }   // 倒れた：稲妻の姿・大弓・浮いた体（叢鬼の地中も）・纏う物を外す
         updateAura(f, dt);
         ctrl.tick(f, dt);   // 操の待ち時間・旋風の残り
-        if (f.boltForm && f.action?.kind !== 'control' && f.action?.kind !== 'ult') f.boltForm = false;   // 雷步が途切れた   // 必殺技の後に纏う物（水の衣・雷の衣・岩の鎧・紅蓮の衣・光輪）と鷹の目
+        if (f.boltForm && f.action?.kind !== 'control' && f.action?.kind !== 'ult' && f.action?.kind !== 'art') f.boltForm = false;   // 雷步が途切れた（art：紫電劍聖の稲妻の特殊。途切れたら hero-arts.js の tick が戻す）   // 必殺技の後に纏う物（水の衣・雷の衣・岩の鎧・紅蓮の衣・光輪）と鷹の目
         if (f.pinned > 0) f.pinned = Math.max(0, f.pinned - dt);
         // 抱擁で抱えられている：抱えている叢鬼が技をやめた（致命攻撃を受けた・倒れた）なら放される
         if (f.huggedBy && (f.huggedBy.action?.hugged !== f || !f.huggedBy.alive)) { f.huggedBy = null; f.stun = Math.min(f.stun, 0.2); }

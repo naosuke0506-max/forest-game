@@ -18,6 +18,8 @@ import { WEAPONS } from './data.js';
 import { ARTS } from './kits.js';
 
 const DEG = Math.PI / 180;
+/** 稲妻の一っ跳び（投雷・千雷步・迅雷背）の長さの上限（秒） */
+const DASH_MAX = 0.6;
 const wrap = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
 /** 折れ線 [[秒, 値], …] の値（端は端の値のまま） */
 export function curveAt(pts, t) {
@@ -138,7 +140,8 @@ export function createHeroArts(c) {
       return true;
     }
     if (sp.art === 'thousand') {
-      const t1 = c.pick(f, A.reach);
+      // 後ろへ倒して出す技なので、スティックの向きではなく、近い敵から（寄せの選び方はスティックの向きの敵を選ぶ）
+      const t1 = f._lock && foe(f, f._lock) && Math.hypot(f._lock.x - f.x, f._lock.z - f.z) <= A.reach ? f._lock : nextFoe(f, A.reach, []);
       if (!t1) return false;
       f.action = { ...base, done: [], left: A.count, leg: null, away: false };
       setPhase(f, f.action, 'bolt', null, 99);
@@ -431,16 +434,18 @@ export function createHeroArts(c) {
     return res;
   }
   /**
-   * 稲妻で (gx, gz) へ進む（speed m/秒。進んでいる間は傷を受けない）。着いたら true。壁・木にぶつかって進めない時も、少し待って true
+   * 稲妻で (gx, gz) へ進む（speed m/秒。進んでいる間は傷を受けない）。着いたら true。壁・木にぶつかって進めない時も、少し待って true。
+   * 相手が逃げ続けても、1 回の稲妻は DASH_MAX 秒まで（そこで着いたことにする）
    */
   function dashTo(f, a, gx, gz, speed, dt) {
     const dx = gx - f.x, dz = gz - f.z, d = Math.hypot(dx, dz), step = speed * dt;
     f.invuln = Math.max(f.invuln || 0, 0.12);
     a.moving = true;
-    if (d <= Math.max(0.02, step)) { if (d > 1e-4) c.shove(f, dx, dz); a.blocked = 0; return true; }
+    a.dashT = (a.dashT || 0) + dt;
+    if (d <= Math.max(0.02, step) || a.dashT > DASH_MAX) { if (d > 1e-4) c.shove(f, dx * Math.min(1, step / d), dz * Math.min(1, step / d)); a.blocked = 0; a.dashT = 0; return true; }
     f.yaw = yawTo(dx, dz);
     const [mx, mz] = c.shove(f, (dx / d) * step, (dz / d) * step);
-    if (Math.hypot(mx, mz) < step * 0.3) { a.blocked = (a.blocked || 0) + dt; if (a.blocked > 0.12) { a.blocked = 0; return true; } }
+    if (Math.hypot(mx, mz) < step * 0.3) { a.blocked = (a.blocked || 0) + dt; if (a.blocked > 0.12) { a.blocked = 0; a.dashT = 0; return true; } }
     else a.blocked = 0;
     return false;
   }
@@ -599,7 +604,7 @@ export function createHeroArts(c) {
     }
     if (!arrived) return;
     emit('thunderArt', { fighter: f, art: 'thousand', phase: 'leg', x0: L.x0, y0: L.y0, z0: L.z0, x: f.x, y: c.yOf(f), z: f.z });
-    const next = a.left > 0 && !a.away ? nextFoe(f, A.reach, a.done) : null;
+    const next = a.left > 0 && !a.away ? nextFoe(f, A.hop ?? A.reach, a.done) : null;
     if (next) { legTo(f, a, A, next); return; }
     if (!a.away) {
       // 離れた所へ：最後の向きのまま away m
@@ -621,8 +626,9 @@ export function createHeroArts(c) {
     const t = a.target, ok = t && t.alive && !t.hidden && !t.submerged;
     if (a.phase === 'dash') {
       if (!ok) { appear(f, a, A); return; }
-      if (a.x0 == null) { a.x0 = f.x; a.y0 = c.yOf(f); a.z0 = f.z; }
-      const [bx, bz] = fwd(t.yaw), back = c.hitRadius(t) + A.behind;
+      // 背中の向きは稲妻を始めた時の向き（相手がこちらへ振り向き続けても、回り込む所が逃げていかない）
+      if (a.x0 == null) { a.x0 = f.x; a.y0 = c.yOf(f); a.z0 = f.z; a.backYaw = t.yaw; }
+      const [bx, bz] = fwd(a.backYaw), back = c.hitRadius(t) + A.behind;
       if (!dashTo(f, a, t.x - bx * back, t.z - bz * back, A.dash, dt)) return;
       boltOff(f);
       f.yaw = yawTo(t.x - f.x, t.z - f.z);
