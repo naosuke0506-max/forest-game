@@ -199,6 +199,9 @@
       体を運ぶ・沈む・はね返す技は `js/game/hero-arts.js`（行動 `kind: 'art'`・段 `a.phase`・段が替わると `a.seq` が増え、`character-view.js` が動きを流し直す。数は `kits.js` の `ARTS`。技の表の `art` で選ぶ）。
       沈んでいる人は `f.submerged`（傷・矢・寄せ・致命・新しい捕捉の外）、はね返すのは `combat.js` の `damage` の頭と `returnShot`（矢・飛ぶ奇跡）。見た目は `ult-hero-fx.js` の「蒼溟聖騎の特殊・特式」（知らせ `waterArt`）、音は `sfx.js` の `waterArt`。
       **次の英雄で体を運ぶ技を作る時も `ARTS` と `hero-arts.js` に足す**（攻撃の行動の種類 `art` は `ATTACK_KINDS` に入れた）。確かめは作業用の場所の `m26/arttest.mjs`（計算だけ 50 項目）と `m26/artshot.js`（訓練場で撮る。ONLY=技）
+    - **5 回目：紫電劍聖の動き**（2026-12-29。作って、動作監督の画面で見てもらっている所。まだゲームに入れていない）：`tools/characters/shiden_moves.py` の `build`（sd2_。飛びかかる構え・通常 5・強 3・副 3（蹴り）・
+      雷籠・投雷・霆投・稲妻から現れる。② の dw2_ は `build_dw2` に残した）。動作監督の画面へ入れる時は、作業用の場所の `m22/quick.py` の SAVE → `merge/merge.mjs`（`tools/` に写して回す＝@gltf-transform がそこにある）→ base64 の json。
+      画面を手元で開いて確かめるのは `m22/artshot.cjs`（全部の人物の json がそろった写し `m22/arttest3/` を配る。視点の名前は front・right・persp など）
 - **英雄の名前と専用の武器**（2026-12-01。利用者が選んだ）：蒼溟聖騎（前の楯劍騎士）・紫電劍聖（劍騎士）・巖嶽槍王（長柄騎士）・紅焔鎚王（打擊騎士）・天翔弓聖（弓兵）・天啓聖者（祓魔僧）。
   中の名前（shield・sword…）と、注釈・文書の古い所の名前は前のまま（読み替える）。武器は選ばず英雄ごとに 1 つ（`LOADOUTS`・名前は `HERO_ARMS`）：
   片手劍「蒼牙」と中楯「溟淵」・雙劍「霹靂」・斧槍「穿嶽」（新しい模型まで槍の形。中は spear）・戰鎚「灼天」・長弓「天穹」と短劍「疾風」・鎚矛「聖裁」と護符「聖印」。
