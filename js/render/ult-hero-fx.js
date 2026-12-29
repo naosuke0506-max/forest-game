@@ -706,6 +706,8 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
   //   雷籠・雷獄＝まわりに立つ雷の柵（雷獄は中に雷が落ち続ける）・投雷・霆投＝雷をまとって飛ぶ剣と、刺さった剣のぱちぱち・
   //   稲妻で跳ぶ道（千雷步・迅雷背）＝前からある稲妻の道の残像と斬撃の筋。体を稲妻にするのは前からある boltFigure（f.boltForm）
   //   見た目は出来事で動かす（親と子で同じに見える）
+  // 色：昼の光の中でも紫に見えるよう、太い光は濃い紫（TH のままだと、重ねた光が白く飛ぶ）。芯だけ白
+  const VIO = [0.42, 0.18, 1.0], VIO2 = [0.7, 0.5, 1.0];
   const cages = [];       // { f, x, y, z, R, H, life, t, prison }
   const thrown = [];      // { f, side, x, y, z, target, state: 'fly'|'stuck', t, tr, dx, dy, dz, ox, oy, oz }
   const bladeOf = (f, side, state) => thrown.find((B) => B.f === f && B.side === side && (!state || B.state === state));
@@ -718,22 +720,22 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
   combat.on('thunderArt', (e) => {
     const f = e.fighter, y = e.y ?? yOf(f), ph = e.phase;
     if (ph === 'start') {
-      fx.glow(e.x, y + 1.2, e.z, 2.2, 0.25, TH);
-      for (let i = 0; i < 14; i++) burstSpark(e.x, y + 1.1, e.z, i % 2 ? TH : [1, 1, 1], 4);
+      fx.glow(e.x, y + 1.2, e.z, 2.2, 0.25, VIO);
+      for (let i = 0; i < 14; i++) burstSpark(e.x, y + 1.1, e.z, i % 2 ? VIO2 : [1, 1, 1], 4);
     } else if (ph === 'cage') {
       const R = e.radius || 3, prison = e.art === 'prison';
       cages.push({ f, x: e.x, y, z: e.z, R, H: prison ? 3.4 : 2.6, life: e.life || 1.5, t: 0, prison });
-      fx.ring(e.x, y, e.z, R + 0.4, 0.45, TH, 2.2, prison);
-      fx.glow(e.x, y + 1, e.z, R * 1.3, 0.3, [0.85, 0.75, 1]);
+      fx.ring(e.x, y, e.z, R + 0.4, 0.45, VIO, 1.4, prison);
+      fx.glow(e.x, y + 1, e.z, R * 1.1, 0.3, VIO2);
       skyBolts.push({ x: e.x, y, z: e.z, t: 0, life: 0.3, big: prison });
-      for (let i = 0; i < 40; i++) { const a = rnd() * Math.PI * 2; burstSpark(e.x + Math.cos(a) * R * 0.3, y + 0.2, e.z + Math.sin(a) * R * 0.3, i % 2 ? TH : [1, 1, 1], 9); }
+      for (let i = 0; i < 40; i++) { const a = rnd() * Math.PI * 2; burstSpark(e.x + Math.cos(a) * R * 0.3, y + 0.2, e.z + Math.sin(a) * R * 0.3, i % 2 ? VIO2 : [1, 1, 1], 9); }
     } else if (ph === 'strike') {
       for (const p of e.pts || []) skyBolts.push({ x: p.x, y: p.y ?? y, z: p.z, t: 0, life: 0.25, big: false });
     } else if (ph === 'end') {
       for (const C of cages) if (C.f === f && C.prison) C.life = Math.min(C.life, C.t + 0.3);
     } else if (ph === 'throw') {
       thrown.push({ f, side: e.side, x: e.x, y: e.y, z: e.z, target: e.target, state: 'fly', t: 0, tr: [], dx: 0, dy: 0, dz: -1 });
-      fx.glow(e.x, e.y, e.z, 1.4, 0.2, TH);
+      fx.glow(e.x, e.y, e.z, 1.2, 0.2, VIO2);
     } else if (ph === 'stick') {
       const B = bladeOf(f, e.side, 'fly') || bladeOf(f, e.side);
       const t = e.target;
@@ -743,37 +745,37 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         B.dx = dx / l; B.dy = 0; B.dz = dz / l;
         B.ox = e.x - t.x; B.oy = e.y - yOf(t); B.oz = e.z - t.z;
       }
-      fx.glow(e.x, e.y, e.z, 2.2, 0.25, [0.95, 0.85, 1]);
-      for (let i = 0; i < 22; i++) burstSpark(e.x, e.y, e.z, i % 2 ? TH : [1, 1, 1], 7);
+      fx.glow(e.x, e.y, e.z, 1.8, 0.25, VIO2);
+      for (let i = 0; i < 22; i++) burstSpark(e.x, e.y, e.z, i % 2 ? VIO2 : [1, 1, 1], 7);
     } else if (ph === 'lost') {
       const B = bladeOf(f, e.side);
       if (B) dropBlade(B);
-      fx.glow(e.x, e.y, e.z, 1.2, 0.2, TH);
-      for (let i = 0; i < 8; i++) burstSpark(e.x, e.y, e.z, TH, 4);
+      fx.glow(e.x, e.y, e.z, 1.0, 0.2, VIO);
+      for (let i = 0; i < 8; i++) burstSpark(e.x, e.y, e.z, VIO2, 4);
     } else if (ph === 'arrive') {
-      paths.push({ pts: [{ x: e.x0, y: e.y0, z: e.z0 }, { x: e.x, y, z: e.z }], t: 0, life: 0.5 });
-      fx.glow(e.x, y + 1.1, e.z, 2.6, 0.22, [0.9, 0.8, 1]);
-      for (let i = 0; i < 16; i++) burstSpark(e.x, y + 1, e.z, i % 2 ? TH : [1, 1, 1], 6);
+      paths.push({ pts: [{ x: e.x0, y: e.y0, z: e.z0 }, { x: e.x, y, z: e.z }], t: 0, life: 0.5, c: VIO, w: 0.16 });
+      fx.glow(e.x, y + 1.1, e.z, 2.2, 0.22, VIO2);
+      for (let i = 0; i < 16; i++) burstSpark(e.x, y + 1, e.z, i % 2 ? VIO2 : [1, 1, 1], 6);
       if (e.side) { const B = bladeOf(f, e.side); if (B) dropBlade(B); }   // 刺さった剣を抜いて手に戻す
     } else if (ph === 'cut' || ph === 'thrust' || ph === 'hit') {
       const t = e.target;
       if (t) {
         crossSlash(f, t);
-        fx.glow(t.x, yOf(t) + 1.1, t.z, 2.0, 0.2, [1, 1, 1]);
-        for (let i = 0; i < 18; i++) burstSpark(t.x, yOf(t) + 1.1, t.z, i % 2 ? TH : [1, 1, 1], 7);
+        fx.glow(t.x, yOf(t) + 1.1, t.z, 1.8, 0.2, VIO2);
+        for (let i = 0; i < 18; i++) burstSpark(t.x, yOf(t) + 1.1, t.z, i % 2 ? VIO2 : [1, 1, 1], 7);
       }
     } else if (ph === 'stab') {
       const t = e.target;
-      if (t) for (let i = 0; i < 12; i++) burstSpark(t.x, yOf(t) + 1.1, t.z, i % 2 ? TH : [1, 1, 1], 6);
+      if (t) for (let i = 0; i < 12; i++) burstSpark(t.x, yOf(t) + 1.1, t.z, i % 2 ? VIO2 : [1, 1, 1], 6);
     } else if (ph === 'leg') {
       const from = { x: e.x0, y: e.y0, z: e.z0 }, to = { x: e.x, y, z: e.z };
-      paths.push({ pts: [from, to], t: 0, life: 0.6 });
+      paths.push({ pts: [from, to], t: 0, life: 0.6, c: VIO, w: 0.18 });
       slashes.push({ from, to, t: 0, life: 0.4 });
     } else if (ph === 'appear') {
-      fx.glow(e.x, y + 1.1, e.z, 3.4, 0.3, [0.9, 0.8, 1]);
-      fx.ring(e.x, y, e.z, 2.4, 0.35, TH, 1.8);
+      fx.glow(e.x, y + 1.1, e.z, 2.8, 0.3, VIO2);
+      fx.ring(e.x, y, e.z, 2.4, 0.35, VIO, 1.4);
       skyBolts.push({ x: e.x, y, z: e.z, t: 0, life: 0.22, big: false });
-      for (let i = 0; i < 30; i++) burstSpark(e.x, y + 1, e.z, i % 2 ? TH : [1, 1, 1], 8);
+      for (let i = 0; i < 30; i++) burstSpark(e.x, y + 1, e.z, i % 2 ? VIO2 : [1, 1, 1], 8);
     }
   });
   /** 毎フレーム：雷の柵と、飛ぶ剣・刺さった剣 */
@@ -783,29 +785,31 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       C.t += dt;
       if (C.t >= C.life) { cages.splice(i, 1); continue; }
       const grow = Math.min(1, C.t / 0.15), fade = Math.min(1, (C.life - C.t) / 0.3), H = C.H * (0.2 + 0.8 * grow);
-      const n = Math.max(8, Math.round(C.R * 2.6));
-      let px = 0, pz = 0, gx = 0, gz = 0;
-      for (let j = 0; j <= n; j++) {
+      const n = Math.max(8, Math.round(C.R * 2.6)), flick = Math.floor(time * 24);
+      const tops = [];
+      for (let j = 0; j < n; j++) {
         const th = (j / n) * Math.PI * 2 + time * 0.6, x = C.x + Math.cos(th) * C.R, z = C.z + Math.sin(th) * C.R;
-        const k = fade * (0.55 + 0.45 * Math.abs(Math.sin(time * 41 + j * 1.7)));
-        if (j < n) {
-          // 柵の柱（紫の稲妻。3 本に 1 本は白い芯も）
-          bolt(x, C.y + 0.05, z, x, C.y + H, z, 4, 0.22, 0.13 * k, TH[0] * k, TH[1] * k, TH[2] * k);
-          if ((j + Math.floor(time * 20)) % 3 === 0) bolt(x, C.y + 0.05, z, x, C.y + H, z, 3, 0.15, 0.045 * k, k, k, k);
-        }
-        if (j) {
-          // 上と下の輪
-          bolt(px, C.y + H, pz, x, C.y + H, z, 2, 0.18, 0.08 * k, TH[0] * k, TH[1] * k, TH[2] * k);
-          segment(gx, C.y + 0.06, gz, x, C.y + 0.06, z, 0.12 * k, TH[0] * k * 0.7, TH[1] * k * 0.7, TH[2] * k * 0.7);
-        }
-        px = x; pz = z; gx = x; gz = z;
+        const k = fade * (0.55 + 0.45 * Math.abs(Math.sin(time * 41 + j * 1.7))), h = H * (0.85 + 0.15 * Math.sin(time * 13 + j * 2.3));
+        // 柵の柱（太い濃い紫の稲妻。3 本に 1 本は白い芯も）
+        bolt(x, C.y + 0.05, z, x, C.y + h, z, 6, 0.34, 0.2 * k, VIO[0] * k, VIO[1] * k, VIO[2] * k);
+        if ((j + flick) % 3 === 0) bolt(x, C.y + 0.05, z, x, C.y + h, z, 4, 0.2, 0.04 * k, k, k, k);
+        tops.push([x, C.y + h, z]);
+        // 地の輪（濃い紫の帯）
+        const th2 = ((j + 1) / n) * Math.PI * 2 + time * 0.6;
+        segment(x, C.y + 0.06, z, C.x + Math.cos(th2) * C.R, C.y + 0.06, C.z + Math.sin(th2) * C.R, 0.16 * k, VIO[0] * k * 0.8, VIO[1] * k * 0.8, VIO[2] * k * 0.8);
+      }
+      // 柱の頭どうしを、ちらちらと稲妻が渡る（半分ずつ入れ替わる＝線の籠に見えないように）
+      for (let j = 0; j < n; j++) {
+        if ((j + flick) % 2) continue;
+        const a = tops[j], b = tops[(j + 1) % n];
+        bolt(a[0], a[1], a[2], b[0], b[1] - 0.3, b[2], 3, 0.35, 0.09 * fade, VIO2[0] * fade, VIO2[1] * fade, VIO2[2] * fade);
       }
       // 柱と柱の間を時々走る稲妻
       if (rnd() < 0.5) {
         const a1 = rnd() * Math.PI * 2, a2 = a1 + (rnd() < 0.5 ? 1 : -1) * (Math.PI * 2 / n), h1 = rnd() * H, h2 = rnd() * H;
-        bolt(C.x + Math.cos(a1) * C.R, C.y + h1, C.z + Math.sin(a1) * C.R, C.x + Math.cos(a2) * C.R, C.y + h2, C.z + Math.sin(a2) * C.R, 3, 0.2, 0.06 * fade, fade, fade, fade);
+        bolt(C.x + Math.cos(a1) * C.R, C.y + h1, C.z + Math.sin(a1) * C.R, C.x + Math.cos(a2) * C.R, C.y + h2, C.z + Math.sin(a2) * C.R, 3, 0.2, 0.05 * fade, fade, fade, fade);
       }
-      if (rnd() < dt * 20) { const a = rnd() * Math.PI * 2; burstSpark(C.x + Math.cos(a) * C.R, C.y + rnd() * H, C.z + Math.sin(a) * C.R, rnd() < 0.5 ? TH : [1, 1, 1], 3); }
+      if (rnd() < dt * 20) { const a = rnd() * Math.PI * 2; burstSpark(C.x + Math.cos(a) * C.R, C.y + rnd() * H, C.z + Math.sin(a) * C.R, rnd() < 0.5 ? VIO2 : [1, 1, 1], 3); }
     }
     for (let i = thrown.length - 1; i >= 0; i--) {
       const B = thrown[i], f = B.f, a = f.action;
@@ -820,27 +824,36 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         B.dx = dx / d; B.dy = dy / d; B.dz = dz / d;
         B.x += B.dx * step; B.y += B.dy * step; B.z += B.dz * step;
         B.tr.push({ x: B.x, y: B.y, z: B.z, t: time });
-        while (B.tr.length && time - B.tr[0].t > 0.14) B.tr.shift();
-        const hx = B.x - B.dx * 0.45, hy = B.y - B.dy * 0.45, hz = B.z - B.dz * 0.45, tx = B.x + B.dx * 0.5, ty = B.y + B.dy * 0.5, tz = B.z + B.dz * 0.5;
-        segment(hx, hy, hz, tx, ty, tz, 0.2, TH[0] * 0.9, TH[1] * 0.9, TH[2] * 0.9);
-        segment(hx, hy, hz, tx, ty, tz, 0.06, 1, 1, 1);
+        while (B.tr.length && time - B.tr[0].t > 0.22) B.tr.shift();
+        // 剣の形：切っ先へ細くなる刃（濃い紫の光 → 薄紫 → 白い芯）と、柄の鍔
+        const hx = B.x - B.dx * 0.55, hy = B.y - B.dy * 0.55, hz = B.z - B.dz * 0.55, tx = B.x + B.dx * 0.65, ty = B.y + B.dy * 0.65, tz = B.z + B.dz * 0.65;
+        const mx = B.x + B.dx * 0.15, my = B.y + B.dy * 0.15, mz = B.z + B.dz * 0.15;
+        segment(hx, hy, hz, mx, my, mz, 0.34, VIO[0], VIO[1], VIO[2]);
+        segment(mx, my, mz, tx, ty, tz, 0.2, VIO[0], VIO[1], VIO[2]);
+        segment(hx, hy, hz, tx, ty, tz, 0.11, VIO2[0], VIO2[1], VIO2[2]);
+        segment(hx, hy, hz, tx, ty, tz, 0.035, 1, 1, 1);
+        // 鍔（進む向きと直角に）
+        const gx = B.x - B.dx * 0.32, gy = B.y - B.dy * 0.32, gz = B.z - B.dz * 0.32, sl = Math.hypot(B.dz, B.dx) || 1, sx = -B.dz / sl * 0.16, sz = B.dx / sl * 0.16;
+        segment(gx - sx, gy, gz - sz, gx + sx, gy, gz + sz, 0.07, VIO2[0], VIO2[1], VIO2[2]);
+        // 後ろに引く稲妻の尾
         for (let j = 1; j < B.tr.length; j++) {
-          const p = B.tr[j - 1], q = B.tr[j], k = 1 - (time - q.t) / 0.14;
-          bolt(p.x, p.y, p.z, q.x, q.y, q.z, 2, 0.12, 0.1 * k, TH[0] * k, TH[1] * k, TH[2] * k);
+          const p = B.tr[j - 1], q = B.tr[j], k = 1 - (time - q.t) / 0.22;
+          bolt(p.x, p.y, p.z, q.x, q.y, q.z, 2, 0.18, 0.16 * k, VIO[0] * k, VIO[1] * k, VIO[2] * k);
+          bolt(p.x, p.y, p.z, q.x, q.y, q.z, 2, 0.14, 0.035 * k, k, k, k);
         }
-        fx.glow(B.x, B.y, B.z, 1.0, 1e-3, TH.map((c) => c * 0.9));
-        if (rnd() < 0.6) burstSpark(B.x, B.y, B.z, rnd() < 0.5 ? TH : [1, 1, 1], 3);
+        fx.glow(B.x, B.y, B.z, 0.7, 1e-3, VIO);
+        if (rnd() < 0.6) burstSpark(B.x, B.y, B.z, rnd() < 0.5 ? VIO2 : [1, 1, 1], 3);
       } else if (B.state === 'stuck' && t) {
         // 刺さった剣：相手の体から柄が出て、まわりがぱちぱち
         const x = t.x + B.ox, y = yOf(t) + B.oy, z = t.z + B.oz;
         const hx = x - B.dx * 0.5, hz = z - B.dz * 0.5;
-        segment(hx, y + 0.08, hz, x + B.dx * 0.15, y, z + B.dz * 0.15, 0.16, TH[0] * 0.8, TH[1] * 0.8, TH[2] * 0.8);
+        segment(hx, y + 0.08, hz, x + B.dx * 0.15, y, z + B.dz * 0.15, 0.2, VIO[0], VIO[1], VIO[2]);
         segment(hx, y + 0.08, hz, x + B.dx * 0.15, y, z + B.dz * 0.15, 0.05, 1, 1, 1);
         if (rnd() < 0.7) {
           const a1 = rnd() * Math.PI * 2, r = 0.35 + rnd() * 0.3;
-          bolt(x, y, z, t.x + Math.cos(a1) * r, yOf(t) + 0.3 + rnd() * 1.4, t.z + Math.sin(a1) * r, 3, 0.12, 0.05, TH[0], TH[1], TH[2]);
+          bolt(x, y, z, t.x + Math.cos(a1) * r, yOf(t) + 0.3 + rnd() * 1.4, t.z + Math.sin(a1) * r, 3, 0.12, 0.07, VIO2[0], VIO2[1], VIO2[2]);
         }
-        fx.glow(x, y, z, 0.9, 1e-3, TH.map((c) => c * 0.7));
+        fx.glow(x, y, z, 0.6, 1e-3, VIO);
       }
     }
   }
@@ -1178,9 +1191,11 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         const P = paths[i];
         P.t += dt;
         const k = Math.max(0, 1 - P.t / P.life) * (0.5 + 0.5 * Math.abs(Math.sin(time * 37)));
+        const pc0 = P.c || TH, pw = P.w || 0.09;
         for (let j = 1; j < P.pts.length; j++) {
           const a = P.pts[j - 1], b = P.pts[j];
-          bolt(a.x, a.y + 1.0, a.z, b.x, b.y + 1.0, b.z, 4, 0.3, 0.09 * k, TH[0] * k * 0.8, TH[1] * k * 0.8, TH[2] * k * 0.8);
+          bolt(a.x, a.y + 1.0, a.z, b.x, b.y + 1.0, b.z, 4, 0.3, pw * k, pc0[0] * k * 0.8, pc0[1] * k * 0.8, pc0[2] * k * 0.8);
+          if (P.c) bolt(a.x, a.y + 1.0, a.z, b.x, b.y + 1.0, b.z, 4, 0.25, 0.03 * k, k, k, k);   // 白い芯
         }
         if (P.t >= P.life) paths.splice(i, 1);
       }
