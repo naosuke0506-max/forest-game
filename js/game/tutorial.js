@@ -18,6 +18,9 @@ const KIND = { n: '攻', h: '強', s: '副' };
 const fatalSlot = (char) => Math.max(0, (KITS[char]?.sp || []).findIndex((e) => e.kind === 'fatal'));
 const fatalName = (char) => KITS[char]?.sp[fatalSlot(char)]?.name || '背刺の技';
 const DIRS = ['倒さずに', '前に倒して', '後ろに倒して', '横に倒して'];
+/** 致命でない、作ってある特殊の向き（教練「特殊」の 2 つ目の手順。2026-12-29 に並べ替えて、真ん中が「まだ無い」の英雄ができた） */
+const otherSlot = (char) => Math.max(0, (KITS[char]?.sp || []).findIndex((e) => e.kind !== 'fatal' && e.kind !== 'planned'));
+const otherName = (char) => KITS[char]?.sp[otherSlot(char)]?.name || '特殊の技';
 /** 5 段の通常のほかのコンボ（名前＝攻・副・攻 …） */
 const combosText = (char) => (KITS[char]?.combos || []).filter((c) => c.seq !== 'nnnnn').map((c) => `${c.name}＝${[...c.seq].map((k) => KIND[k]).join('・')}`).join('　');
 
@@ -210,16 +213,16 @@ export const LESSONS = {
   },
   // 特殊（2026-12-28 の 2 回目。前は操）：スティックの向きで 4 つ（真ん中・前・後ろ・横）。教練では待ち時間が短い（me.spFree。kits.js の SPECIAL.free 秒）
   control: {
-    name: '特殊', char: null, desc: '特殊ボタンは、スティックの向きで 4 つの技を出す（真ん中は属性を操る技。天啓聖者は治癒）。必殺技の後の衣の間は、特式に替わる',
+    name: '特殊', char: null, desc: '特殊ボタンは、スティックの向きで 4 つの技を出す（前は全員、敵の背後へ回り込む致命の技）。必殺技の後の衣の間は、特式に替わる',
     bots: [{ char: 'sword', role: 'dummy' }, { char: 'blunt', role: 'dummy' }, { char: 'archer', role: 'dummy' }],
     setup({ me, bots }) {
       me.spFree = true;
       place(bots[0], me, 3, 0); place(bots[1], me, 4.5, 25); place(bots[2], me, 5, -25);
     },
     steps: [
-      { text: 'スティックを倒さずに特殊ボタン（PC は B）で、真ん中の技を出す', done: (S) => S.specials[0] >= 1 },
-      { text: 'スティックを前に倒して特殊ボタンで、前の技を出す', done: (S) => S.specials[1] >= 1 },
-      { text: 'スティックを後ろ・横に倒して、残りの技も試す（まだ無い技は「まだ無い」と出る）', done: (S) => S.tried[2] && S.tried[3] },
+      { text: (char) => `スティックを前に倒して特殊ボタン（PC は B）で「${fatalName(char)}」を出し、敵の背後へ跳ぶ`, done: (S) => S.specials[1] >= 1 },
+      { text: (char) => `スティックを${DIRS[otherSlot(char)]}特殊ボタンで「${otherName(char)}」を出す`, done: (S) => S.specials[S.otherSlot] >= 1 },
+      { text: '残りの向きも試す（まだ無い技は「まだ無い」と出る）', done: (S) => S.tried.every(Boolean) },
     ],
   },
   // 防禦（2026-12-28 の 2 回目から英雄の全員。前は蒼溟聖騎の楯だけ）：楯の無い英雄は武器で受ける（3 割通る）。ジャストガード・ジャスト回避
@@ -234,9 +237,10 @@ export const LESSONS = {
       { text: '攻撃が当たる直前に迴避（PC はスペース）して、ジャスト回避（相手が遅くなる）', done: (S) => S.justDodges >= 1 },
     ],
   },
-  // 奇跡（2026-11-17。利用者の指示：祓魔僧の奇跡。2026-12-28 の 2 回目から特殊ボタンの向きで唱える：治癒＝真ん中・聖火彈＝前・神罰雷＝後ろ・光壁＝副の 3 段目）
+  // 奇跡（2026-11-17。利用者の指示：祓魔僧の奇跡。2026-12-28 の 2 回目から特殊ボタンの向きで唱える：治癒＝真ん中・聖火彈＝後ろ・神罰雷＝横・光壁＝副の 3 段目。
+  //   2026-12-29 に並べ替えた＝前は全員、致命の技）
   miracle: {
-    name: '奇跡', char: 'cleric', desc: '天啓聖者の奇跡は特殊ボタン。スティックの向きで治癒（真ん中）・聖火彈（前）・神罰雷（後ろ）。光壁は副の 3 段目（天啓聖者）',
+    name: '奇跡', char: 'cleric', desc: '天啓聖者の奇跡は特殊ボタン。スティックの向きで治癒（真ん中）・聖火彈（後ろ）・神罰雷（横）。光壁は副の 3 段目（天啓聖者）',
     bots: [{ char: 'polearm', role: 'dummy' }],
     setup({ me, bots }) {
       me.spFree = true;
@@ -245,14 +249,14 @@ export const LESSONS = {
     },
     steps: [
       { text: 'スティックを倒さずに特殊ボタン（PC は B）で「治癒」を唱える', done: (S) => S.miracles.heal },
-      { text: 'スティックを前に倒して特殊ボタンで「聖火彈」を唱え、案山子に当てる（捕捉ボタンで捕まえると当てやすい）', done: (S) => S.strikeHits.fireball >= 1 },
-      { text: 'スティックを後ろに倒して特殊ボタンで「神罰雷」を唱え、案山子に当てる', done: (S) => S.strikeHits.thunder >= 1 },
+      { text: 'スティックを後ろに倒して特殊ボタンで「聖火彈」を唱え、案山子に当てる（捕捉ボタンで捕まえると当てやすい）', done: (S) => S.strikeHits.fireball >= 1 },
+      { text: 'スティックを横に倒して特殊ボタンで「神罰雷」を唱え、案山子に当てる', done: (S) => S.strikeHits.thunder >= 1 },
       { text: '副ボタン（PC は U）を 3 回続けて押し、3 段目で「光壁」を張る', done: (S) => S.miracles.wall },
     ],
   },
-  // 奇跡・攻（2026-11-17。奇跡の 2 回目。2026-12-28 の 2 回目から特式＝必殺技の後の光輪の間：蘇生＝真ん中・淨炎＝前・天光柱＝後ろ）
+  // 奇跡・攻（2026-11-17。奇跡の 2 回目。2026-12-28 の 2 回目から特式＝必殺技の後の光輪の間：蘇生＝真ん中・淨炎＝後ろ・天光柱＝横。2026-12-29 に並べ替えた）
   miracleStrike: {
-    name: '奇跡・特式', char: 'cleric', desc: '必殺技の後の光輪の間（30 秒）は、特殊が特式に替わる：蘇生（真ん中）・淨炎（前）・天光柱（後ろ）（天啓聖者。教練では初めから光輪）',
+    name: '奇跡・特式', char: 'cleric', desc: '必殺技の後の光輪の間（30 秒）は、特殊が特式に替わる：蘇生（真ん中）・淨炎（後ろ）・天光柱（横）（天啓聖者。教練では初めから光輪）',
     bots: [{ char: 'polearm', role: 'dummy' }, { char: 'shield', role: 'dummy' }, { char: 'blunt', role: 'dummy' }],
     setup({ me, bots, isFree, insideHouse, heightAt, spawn }) {
       me.spFree = true;
@@ -274,9 +278,9 @@ export const LESSONS = {
       place(bots[0], me, 10, 0); place(bots[1], me, 13, 12); place(bots[2], me, 15, -10);
     },
     steps: [
-      { text: 'スティックを前に倒して特殊ボタン（PC は B）で「淨炎」を唱え、鎚矛に清めの炎をまとわせる', done: (S) => S.miracles.flame },
+      { text: 'スティックを後ろに倒して特殊ボタン（PC は B）で「淨炎」を唱え、鎚矛に清めの炎をまとわせる', done: (S) => S.miracles.flame },
       { text: '炎をまとった鎚矛で案山子を打ち、燃やす', done: (S) => S.ignited >= 1 },
-      { text: 'スティックを後ろに倒して特殊ボタンで「天光柱」を唱え、光の柱を案山子に当てる（捕捉ボタンで捕まえると当てやすい）', done: (S) => S.strikeHits.pillar >= 1 },
+      { text: 'スティックを横に倒して特殊ボタンで「天光柱」を唱え、光の柱を案山子に当てる（捕捉ボタンで捕まえると当てやすい）', done: (S) => S.strikeHits.pillar >= 1 },
     ],
   },
   // 耕屍を操作する（2026-12-05。利用者の指示「チュートリアルで、キャラかクリーチャーかを選び、操作できる」）：大廳の教練で「魔物」を選ぶと出る。
@@ -563,7 +567,7 @@ export function createTutorState(lesson, { me, combat, cover, match, bots = null
   const S = { moved: 0, turned: 0, sprinted: false, hits: 0, dodges: 0, inside: false, searched: 0, kills: 0, covered: false, hid: false,
     fatals: 0, backstabs: 0, guardBreaks: 0, backReady: false, guarded: 0, ult: false, ultHits: 0, shieldHits: 0, controls: 0, holyMarks: 0,
     kitTop: { n: -1, h: -1, s: -1 }, kitHits: { n: 0, h: 0, s: 0 }, skipped: false, combos: 0, specials: [0, 0, 0, 0], tried: [false, false, false, false],   // 英雄の技（2026-12-28 の 2 回目）
-    justGuards: 0, justMoves: 0, justDodges: 0,
+    justGuards: 0, justMoves: 0, justDodges: 0, otherSlot: otherSlot(me?.char),
     miracles: {}, ignited: 0, strikeHits: { pillar: 0, fireball: 0, thunder: 0 },
     blown: 0, slammed: 0, hooked: 0, bleeds: 0,     // 耕屍の教練：吹き飛ばした・叩きつけた・引き倒した・出血させた
     pushes: 0, zealous: false, summons: 0, curseHits: 0, chains: 0, cursedKills: 0,   // 誦屍の教練：押し返した・狂信になった・呼んだ・呪詛が当たった・連鎖させた・呪い殺した
