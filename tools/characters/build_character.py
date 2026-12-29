@@ -341,6 +341,14 @@ if ch.get('dagger'):
     for gname, act, meta_c in dagger_moves.build(rig5):
         made.append(act); info[gname] = meta_c; ik_made.add(gname)
 
+# 英雄の戰い方の作り直し（2026-12-29 から）：英雄ごとの新しい技の動き（characters.json の "moves2"。蒼溟聖騎は tools/characters/soumei_moves.py の sh2_）。
+# 前の動きは消さずに残す（新しい名前で足す）
+if ch.get('moves2'):
+    m = __import__(ch['moves2'])
+    rig10 = new_rig()
+    for gname, act, meta_c in m.build(rig10, {a.name: a for a in made}, info):
+        made.append(act); info[gname] = meta_c; ik_made.add(gname)
+
 # 全キャラの体の動き（しゃがみ歩き・起き上がり・被弾・よろめき、楯を持つキャラは防禦の受けと楯の技）：
 # Tripo の骨に直接付ける（tools/characters/body_moves.py）。同じ名前の動きがあれば入れ替える。這う・伏せの顔の向きも直す
 import body_moves
