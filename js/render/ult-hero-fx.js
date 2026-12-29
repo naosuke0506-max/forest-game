@@ -833,8 +833,8 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         segment(hx, hy, hz, tx, ty, tz, 0.11, VIO2[0], VIO2[1], VIO2[2]);
         segment(hx, hy, hz, tx, ty, tz, 0.035, 1, 1, 1);
         // 鍔（進む向きと直角に）
-        const gx = B.x - B.dx * 0.32, gy = B.y - B.dy * 0.32, gz = B.z - B.dz * 0.32, sl = Math.hypot(B.dz, B.dx) || 1, sx = -B.dz / sl * 0.16, sz = B.dx / sl * 0.16;
-        segment(gx - sx, gy, gz - sz, gx + sx, gy, gz + sz, 0.07, VIO2[0], VIO2[1], VIO2[2]);
+        const kx = B.x - B.dx * 0.32, ky = B.y - B.dy * 0.32, kz = B.z - B.dz * 0.32, sl = Math.hypot(B.dz, B.dx) || 1, sx = -B.dz / sl * 0.16, sz = B.dx / sl * 0.16;
+        segment(kx - sx, ky, kz - sz, kx + sx, ky, kz + sz, 0.07, VIO2[0], VIO2[1], VIO2[2]);
         // 後ろに引く稲妻の尾
         for (let j = 1; j < B.tr.length; j++) {
           const p = B.tr[j - 1], q = B.tr[j], k = 1 - (time - q.t) / 0.22;
