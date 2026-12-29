@@ -602,7 +602,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
   const give = (it) => { if (it) { it.busy = false; it.e.enabled = false; } };
   const puddles = [];              // { it, x, y, z, R, t, life }：沈む所・出る所の水たまり
   const pinned = new Map();        // 人 → { pool, mirror, sphere, crest }：技の間だけ体に付いて動く物
-  const trails = new Map();        // 人 → { pts: [{ x, y, z, t }], w, n }：奔流・大海流の後ろに残る水の筋
+  const wakes = new Map();        // 人 → { pts: [{ x, y, z, t }], w, n }：奔流・大海流の後ろに残る水の筋
   const dragons = [];              // { f, t, dir, reach, n }：水龍鞭のひと振り
   const flashes = new Map();       // 人 → 秒：水鏡・天水鏡ではね返した光
   const spheresOut = [];           // { it, x, y, z, R0, R1, t, life }：弾けて広がる水の球
@@ -756,7 +756,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
           p.pool.e.setPosition(f.x + fx0 * 0.2, y + 0.04, f.z + fz0 * 0.2); p.pool.e.setLocalScale(1.0, 1, 1.7); p.pool.e.setEulerAngles(0, yaw, 0);
           p.pool.mat.emissiveMapOffset.set(0, time * 2.4); p.pool.mat.opacityMapOffset.set(0, time * 2.4); p.pool.mat.opacity = 0.85; p.pool.mat.update();
         }
-        trail(f, y, 1.0, 3);
+        wake(f, y, 1.0, 3);
         for (const sd of [-1, 1]) for (let n = 0; n < 2; n++) {
           fx.spark(f.x + rx * sd * 0.5, y + 0.15, f.z + rz * sd * 0.5, rx * sd * (2 + rnd() * 3) + fx0 * 2, 2 + rnd() * 3, rz * sd * (2 + rnd() * 3) + fz0 * 2, 0.45 + rnd() * 0.3,
             0.05 + rnd() * 0.05, rnd() < 0.5 ? FOAM : SEA, { grav: 10, drag: 0.4 });
@@ -819,15 +819,15 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
               rnd() < 0.6 ? FOAM : SEA, { grav: 9, drag: 0.4 });
           }
         }
-        if (t > 0.2 && t < 1.46) trail(f, y, 3.6, 5);
+        if (t > 0.2 && t < 1.46) wake(f, y, 3.6, 5);
       }
     }
     for (const f of pinned.keys()) if (!f.alive || f.action?.kind !== 'art') unpin(f);
     // ---- 残る水の筋 ----
-    for (const [f, T] of trails) {
+    for (const [f, T] of wakes) {
       const pts = T.pts;
       while (pts.length && time - pts[0].t > 0.7) pts.shift();
-      if (pts.length < 2) { if (!pts.length) trails.delete(f); continue; }
+      if (pts.length < 2) { if (!pts.length) wakes.delete(f); continue; }
       for (let i = 1; i < pts.length; i++) {
         const P = pts[i - 1], Q = pts[i], age = time - Q.t, c = Math.max(0, 1 - age / 0.7);
         const dx = Q.x - P.x, dz = Q.z - P.z, l = Math.hypot(dx, dz) || 1, sx = -dz / l, sz = dx / l;
@@ -897,9 +897,9 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
     for (const [f, s] of flashes) { const n = s - dt; if (n <= 0) flashes.delete(f); else flashes.set(f, n); }
   }
   /** 奔流・大海流の後ろに残す筋の点（0.06 秒ごと） */
-  function trail(f, y, w, n) {
-    let T = trails.get(f);
-    if (!T) { T = { pts: [], w, n }; trails.set(f, T); }
+  function wake(f, y, w, n) {
+    let T = wakes.get(f);
+    if (!T) { T = { pts: [], w, n }; wakes.set(f, T); }
     T.w = w; T.n = n;
     const last = T.pts[T.pts.length - 1];
     if (!last || time - last.t > 0.06) T.pts.push({ x: f.x, y, z: f.z, t: time });
@@ -1406,6 +1406,6 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
     get stats() { return { lines: lineUsed, chips: chips.filter((c) => c.life > 0).length, active: active.length, veils: veilOf.size, spikes: spikes.length, fire: fireActs.length, gates: gates.length,
       whips: whips.length, blasts: blasts.length, gales: galeTubes.filter((g) => g.busy).length,
       arts: { pools: artPools.filter((x) => x.busy).length, mirrors: artMirrors.filter((x) => x.busy).length, spheres: artSpheres.filter((x) => x.busy).length,
-        crests: artCrests.filter((x) => x.busy).length, dragons: dragons.length, trails: trails.size } }; },
+        crests: artCrests.filter((x) => x.busy).length, dragons: dragons.length, wakes: wakes.size } }; },
   };
 }
