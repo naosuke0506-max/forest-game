@@ -59,6 +59,15 @@ export const FATAL_SPECIAL = { reach: 8, behind: 1.1, time: 0.32, aware: 60, dmg
  *     包み始めの guardFrom 秒から弾けるまで、どの向きの攻撃もはね返す
  *   tide 大海流：大波に乗って前へ go[2] m。lift の高さで波の上。ride の秒の間、前と下の width m の敵を呑み込み（dmg・濡を buildup・carry m 運ぶ）、
  *     slam 秒にまわり slamR m へ叩きつける（slamDmg・濡が満ちる・倒れる）
+ *   紫電劍聖（2026-12-29 の 6 回目。動きは tools/characters/shiden_moves.py の sd2_）：
+ *   cage 雷籠：at 秒に 2 本を地へ突き立て、まわり radius m に雷の籠（life 秒見える）。中の敵に dmg・雷を buildup・numb 秒しびれる（スーパーアーマーはしびれない）
+ *   prison 雷獄：雷籠と同じ動き。籠は radius m・life 秒残り、every 秒ごとに中の敵へ雷が落ちる（boltDmg・雷を boltBuildup。初めの一撃は雷籠と同じ）
+ *   throw 投雷・throw2 霆投：release の秒に剣を雷にして投げる（右 → 左。reach m の中の敵へ、speed m/秒で追う。当たると dmg・雷を buildup・少ししびれる）。
+ *     投げ終わったら、刺さった敵へ順に稲妻で跳び（dash m/秒・体を隠す・傷を受けない）、剣を抜いて cuts の動きで斬る（cutDmg）。霆投は 2 体へ（1 体しかいなければ同じ敵へ 2 本）
+ *   thousand 千雷步：稲妻になって、reach m の中の敵 count 体の間を次々に抜ける（相手の体の pass m 先まで。speed m/秒・体を隠す・傷を受けない）。
+ *     通り道の width m の中の敵に dmg・雷を buildup・しびれ。最後は away m 先に着いて、稲妻から姿を現す（clipOut）
+ *   boltback 迅雷背・紫電背：稲妻で reach m の中の敵の背中の behind m 後ろへ（dash m/秒）。最後の 1 人は背刺を入れられれば背刺、ほかは突き（stab の動き。
+ *     背中側から dmg 倍・雷を buildup）。紫電背は刺したら次の敵へ（chain 人まで）
  */
 export const ARTS = {
   dive: { clipIn: 'sh2_dive_in', inTime: 0.4, clipOut: 'sh2_dive_out', outTime: 0.8667, depth: -1.1, hide: [0.2, 0.1], speed: 14, swimMax: 0.8, behind: 0.9,
@@ -71,6 +80,16 @@ export const ARTS = {
     radius: 4.5, dmg: 1.2, push: 3, stun: 0.9, buildup: 60, recoil: 1.6, wet: 25, just: 1.2, armor: 'super' },
   tide: { clip: 'sh2_tide', time: 1.8, go: [0.30, 1.46, 14], aimReach: 16, ride: [0.34, 1.24], width: 2.0, carry: 3, dmg: 0.7, buildup: 50, slam: 1.46, slamR: 3.5, slamDmg: 1.6,
     lift: [[0.30, 0], [0.42, 0.9], [0.56, 1.4], [1.24, 1.5], [1.34, 2.1], [1.40, 1.6], [1.46, 0]], armor: 'super' },
+  // 紫電劍聖（6 回目）
+  cage: { clip: 'sd2_cage', time: 1.3, at: 0.34, radius: 3, dmg: 0.6, buildup: 30, numb: 1.5, life: 1.5, armor: 'heavy' },
+  prison: { clip: 'sd2_cage', time: 1.3, at: 0.34, radius: 6, dmg: 0.4, buildup: 20, numb: 1.0, life: 3, every: 0.4, boltDmg: 0.35, boltBuildup: 18, armor: 'heavy' },
+  throw: { clip: 'sd2_throw', time: 0.7333, release: [0.30], reach: 12, speed: 34, dmg: 0.8, buildup: 25, numb: 0.45, dash: 38, stop: 0.9,
+    cuts: [['sd2_n1', 0.7, 0.09]], cutDmg: 1.4, cutReach: 2.6, cutBuildup: 20, armor: null },
+  throw2: { clip: 'sd2_throw2', time: 0.9667, release: [0.28, 0.52], reach: 12, speed: 34, dmg: 0.8, buildup: 25, numb: 0.45, dash: 38, stop: 0.9,
+    cuts: [['sd2_n2', 0.6333, 0.21], ['sd2_n1', 0.7, 0.09]], cutDmg: 1.4, cutReach: 2.6, cutBuildup: 20, armor: null },
+  thousand: { reach: 6, count: 3, speed: 36, pass: 1.4, width: 1.6, dmg: 0.9, buildup: 30, numb: 0.45, away: 3, clipOut: 'sd2_flash', outTime: 0.6667, armor: null },
+  boltback: { reach: 8, dash: 40, behind: 1.1, stab: ['sd2_h1_out', 0.6, 0.15], dmg: 1.6, back: 2.2, buildup: 30, push: 0.8, stun: 0.5, next: 0.42,
+    clipOut: 'sd2_flash', outTime: 0.6667, armor: null },
 };
 
 // 段を作る（足りない項目はふつうの値）
@@ -129,36 +148,48 @@ export const KITS = {
   },
   // ===================== 紫電劍聖（雙劍・雷）：稲妻の一歩で敵から敵へ跳び、一体ずつ斬り伏せる =====================
   sword: {
-    sub: '蹴擊', lead: 'dw_c1_in',
+    // 動きは tools/characters/shiden_moves.py（sd2_。2026-12-29 の 6 回目。当たる時刻は動きの中で刃・足の先が前を通る所。作業用の場所の m22/quick.py の MEASURE で測った）
+    sub: '蹴擊', lead: 'sd2_lead',
     n: [
-      step({ name: '迅斬', clip: 'dw_c1_out', time: 0.7, hits: [0.1], dmg: 1.3, reach: 2.3, arc: 220, power: 'h', stamina: 12, leap: 9, fx: { el: 'thunder', buildup: 10 } }),
-      step({ name: '右袈裟', clip: 'dw_cut1', time: 0.7, hits: [0.22], dmg: 0.9, reach: 2.1, arc: 110, stamina: 9, leap: 1.5 }),
-      step({ name: '左薙', clip: 'dw_cut2', time: 0.73, hits: [0.27], dmg: 0.9, reach: 2.1, arc: 140, stamina: 9, leap: 1 }),
-      step({ name: '回斬', clip: 'dw_c2', time: 1.1, hits: [0.31, 0.58], dmg: [0.8, 0.9], reach: 2.3, arc: 360, stamina: 14, leap: 1, chain: 0.85 }),
-      step({ name: '十字斬', clip: 'dw_cut3', time: 0.93, hits: [0.32], dmg: 1.5, reach: 2.2, arc: 90, power: 'h', stamina: 14, leap: 2, fx: { el: 'thunder', buildup: 30 } }),
+      step({ name: '迅斬', clip: 'sd2_n1', time: 0.7, hits: [0.09], dmg: 1.3, reach: 2.3, arc: 220, power: 'h', stamina: 12, leap: 9, chain: 0.42, fx: { el: 'thunder', buildup: 10 } }),
+      step({ name: '右袈裟', clip: 'sd2_n2', time: 0.63, hits: [0.21], dmg: 0.9, reach: 2.1, arc: 110, stamina: 9, leap: 1.5, chain: 0.34 }),
+      step({ name: '左薙', clip: 'sd2_n3', time: 0.67, hits: [0.19], dmg: 0.9, reach: 2.1, arc: 140, stamina: 9, leap: 1, chain: 0.34 }),
+      // 回斬：跳んで体を傾け、宙で 1 回転（回る技の決まり「跳んで斜めに回る」）
+      step({ name: '回斬', clip: 'sd2_n4', time: 0.93, hits: [0.32, 0.45], dmg: [0.8, 0.9], reach: 2.3, arc: 360, stamina: 14, leap: 1.5, chain: 0.7,
+        jump: { at: [0.22, 0.58], h: 0.75, apex: 0.45, go: 1.5 } }),
+      step({ name: '十字斬', clip: 'sd2_n5', time: 0.93, hits: [0.28], dmg: 1.5, reach: 2.2, arc: 90, power: 'h', stamina: 14, leap: 2, fx: { el: 'thunder', buildup: 30 } }),
     ],
     h: [
-      step({ name: '雷溜', clip: 'dw_c1_out', time: 0.7, hits: [0.1], dmg: 1.3, reach: 2.4, arc: 220, power: 'h', stamina: 18, leap: 6,
-        charge: { in: 'dw_c1_in', hold: 'dw_c1_hold', full: 1.0, dmg: [1.2, 1.9] }, fx: { el: 'thunder', buildup: 20 } }),
-      step({ name: '雙旋', clip: 'dw_c2', time: 1.1, hits: [0.31, 0.58], dmg: [1.0, 1.2], reach: 2.4, arc: 360, power: ['l', 'h'], stamina: 20, chain: 0.9 }),
-      step({ name: '雷墜', clip: 'dw_ult', time: 1.47, hits: [0.9], dmg: 1.6, reach: 4, arc: 360, power: 'h', stamina: 22, leap: 3, chain: 1.2, fx: { el: 'thunder', buildup: 45 } }),
+      // 雷溜：交差させた切っ先で前へ突き抜け、抜けざまに斬り開く（相手の体を抜けて pass m 先まで。溜めるほど遠く＝charge.far）
+      step({ name: '雷溜', clip: 'sd2_h1_out', time: 0.87, hits: [0.15], dmg: 1.3, reach: 2.6, arc: 360, power: 'h', stamina: 18, leap: 7.5, chain: 0.6,
+        jump: { at: [0.04, 0.26], h: 0, apex: 0.5, go: 4.5, pass: 2.0 },
+        charge: { in: 'sd2_h1_in', hold: 'sd2_h1_hold', full: 1.0, dmg: [1.2, 1.9], far: [4.5, 7.5] }, fx: { el: 'thunder', buildup: 20 } }),
+      // 雙旋：右へ巻いて溜め、左へ一気に 2 回転（回る技の決まり「回る瞬間だけ速く」。1 回転 0.2 秒）
+      step({ name: '雙旋', clip: 'sd2_h2', time: 1.13, hits: [0.30, 0.43, 0.50, 0.62], dmg: [0.5, 0.5, 0.55, 0.7], reach: 2.4, arc: 360, power: ['l', 'l', 'l', 'h'], stamina: 20, chain: 0.92 }),
+      // 雷墜：高く跳んで、落ちながら 2 本を地面へ突き立てる
+      step({ name: '雷墜', clip: 'sd2_h3', time: 1.5, hits: [0.82], dmg: 1.6, reach: 4, arc: 360, power: 'h', stamina: 22, leap: 3, chain: 1.2,
+        jump: { at: [0.20, 0.82], h: 2.2, apex: 0.55, go: 2 }, fx: { el: 'thunder', buildup: 45 } }),
     ],
     s: [
-      step({ name: '雷脚', clip: 'dw_cut3', time: 0.93, hits: [0.32], dmg: 0.6, reach: 1.7, arc: 90, power: 'h', stamina: 12, leap: 3, fx: { drain: 30 } }),
-      step({ name: '旋脚', clip: 'dw_cut2', time: 0.73, hits: [0.27], dmg: 0.6, reach: 1.8, arc: 160, stamina: 10, leap: 1, fx: { push: 1.6 } }),
-      step({ name: '踵落', clip: 'dw_cut1', time: 0.7, hits: [0.22], dmg: 0.8, reach: 1.7, arc: 90, power: 'h', stamina: 12, leap: 1.5, fx: { topple: true } }),
+      step({ name: '雷脚', clip: 'sd2_s1', time: 0.8, hits: [0.26], dmg: 0.6, reach: 1.7, arc: 90, power: 'h', stamina: 12, leap: 3, chain: 0.56,
+        jump: { at: [0.10, 0.42], h: 0.5, apex: 0.45, go: 2.5 }, fx: { drain: 30 } }),
+      step({ name: '旋脚', clip: 'sd2_s2', time: 0.83, hits: [0.23], dmg: 0.6, reach: 1.8, arc: 160, stamina: 10, leap: 1, chain: 0.56, fx: { push: 1.6 } }),
+      // 踵落：跳んで伸ばした右脚を振り上げ、落ちながら踵を落とす
+      step({ name: '踵落', clip: 'sd2_s3', time: 1.07, hits: [0.5], dmg: 0.8, reach: 1.7, arc: 90, power: 'h', stamina: 12, leap: 1.5,
+        jump: { at: [0.14, 0.62], h: 1.0, apex: 0.45, go: 1.2 }, fx: { topple: true } }),
     ],
+    // 特殊・特式（2026-12-29 の 6 回目）：雷步は操（game/controls.js）、ほかは game/hero-arts.js（art の名前で ARTS の数を使う）
     sp: [
-      { name: '雷籠', kind: 'planned', cd: 16 },   // 2 本を地に突き立て、まわり 3 m に雷の籠（1.5 秒しびれる）
-      { name: '迅雷背', kind: 'fatal', cd: 18 },
-      { name: '雷步', kind: 'ctrl', cd: 12 },      // 稲妻で後ろへ 6 m 退き、元いた所に雷（controls.js）
-      { name: '投雷', kind: 'planned', cd: 14 },   // 右の剣を雷にして投げ、刺さった敵へ跳んで斬る
+      { name: '雷籠', kind: 'art', art: 'cage', cd: 16 },            // 2 本を地に突き立て、まわり 3 m に雷の籠（1.5 秒しびれる）
+      { name: '迅雷背', kind: 'fatal', art: 'boltback', chain: 1, cd: 18 },   // 稲妻で背後へ回り、2 本で背中を刺す
+      { name: '雷步', kind: 'ctrl', cd: 12 },                         // 稲妻で後ろへ 6 m 退き、元いた所に雷（controls.js）
+      { name: '投雷', kind: 'art', art: 'throw', cd: 14 },            // 右の剣を雷にして投げ、刺さった敵へ跳んで斬る
     ],
     ex: [
-      { name: '雷獄', kind: 'planned' },
-      { name: '紫電背', kind: 'fatal', cd: 10 },
-      { name: '千雷步', kind: 'planned' },
-      { name: '霆投', kind: 'planned' },
+      { name: '雷獄', kind: 'art', art: 'prison', cd: 8 },            // 雷の籠が大きくなり（6 m）、中に雷が落ち続ける（3 秒）
+      { name: '紫電背', kind: 'fatal', art: 'boltback', chain: 2, cd: 10 },   // 刺したら稲妻のまま次の敵へ（最後の 1 人に背刺）
+      { name: '千雷步', kind: 'art', art: 'thousand', cd: 7 },         // 近くの敵 3 体の間を稲妻で抜けて斬り、離れた所へ着く
+      { name: '霆投', kind: 'art', art: 'throw2', cd: 8 },            // 2 本とも投げ、2 体へ続けて跳んで斬る
     ],
     combos: [
       { name: '雷連', seq: 'nnnnn', fin: 'double', note: '十字斬の傷が 2 倍' },

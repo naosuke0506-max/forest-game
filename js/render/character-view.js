@@ -422,6 +422,8 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   let current = '', lastAction = null, lastPhase = '', swingIndex = 0, deathStarted = false, lastArtSeq = -1;
   let stopLeft = 0;                    // ヒットストップの残り（秒）
   let boltHidden = false;              // 稲妻の姿（雷霆一閃・雷の衣の回避と疾驅）：体と武器を隠している
+  let bladeOutShown = 0;               // 投雷・霆投で手から離れている剣（fighter.bladeOut。1 右・2 左）：描かずにいる剣
+  let boltCtl = null;                  // 雷步：稲妻の姿だった操の行動（解けたら、姿を現す動きを流す）
   let bowScale = 1;                    // 大弓（颶風一矢）：長弓を大きくして持つ
   let ultPose = null, ultPhase = '', ultAt = ULT_BURST.at, ultTime = ULT_BURST.time;   // 必殺技の動き（data.js の ULT_POSE）と、溜め（pre）・放つ（go）のどちらか、放つ時刻と長さ
   // 英雄ごとの必殺技の専用の動き（2 回目。tools/characters/*_moves.py）：その英雄の技の長さに合わせて作ってある（放つ時刻も同じ）
@@ -862,7 +864,17 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       const bolt = !directed && (!!fighter.boltForm || (fighter.aura?.kind === 'thunder' && (fighter.action?.kind === 'dodge' || !!fighter.sprinting))
         // 潜潮・深淵潜で深く沈んでいる間も隠す（2026-12-29：頭の上に掲げた楯だけが地面から出て、落ちている物に見えた。水は render/ult-hero-fx.js）
         || (!!fighter.submerged && (fighter.lift || 0) < -0.9));
-      if (bolt !== boltHidden) { boltHidden = bolt; for (const r of root.findComponents('render')) r.enabled = !bolt; }
+      const boltChanged = bolt !== boltHidden;
+      if (boltChanged) { boltHidden = bolt; for (const r of root.findComponents('render')) r.enabled = !bolt; }
+      // 投雷・霆投（2026-12-29 の 6 回目）：雷にして投げた剣は手に描かない（飛ぶ剣は render/ult-hero-fx.js の雷の剣）
+      const out = fighter.bladeOut || 0;
+      if (boltChanged || out !== bladeOutShown) {
+        bladeOutShown = out;
+        if (!boltHidden) {
+          for (const r of weaponHolder?.findComponents('render') || []) r.enabled = !(out & 1);
+          for (const r of leftHolder?.findComponents('render') || []) r.enabled = !(out & 2);
+        }
+      }
       // 大弓（颶風一矢）：長弓を ULT_SPECS.archer.bow 倍へ大きくして持ち、収めると戻す
       const bowWant = fighter.greatBow ? ULT_SPECS.archer.bow : 1;
       if (weaponHolder && WEAPONS[shownWeapon]?.kind === 'bow' && Math.abs(bowScale - bowWant) > 1e-3) {
@@ -1277,6 +1289,11 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       if (a?.kind === 'ride' && a === lastAction && a.drop != null && rideDropped !== a) {
         rideDropped = a;
         if (has(a.clip)) restart(a.clip, 1, a.drop + Math.max(0, a.t - a.off));
+      }
+      // 雷步の終わり（2026-12-29 の 6 回目）：稲妻の姿が解けた所から、稲妻から姿を現す動き（sd2_flash）を少し速く流す（操の行動が終われば、歩き・待機へ混ざる）
+      if (a?.kind === 'control' && fighter.char === 'sword' && has('sd2_flash')) {
+        if (fighter.boltForm) boltCtl = a;
+        else if (boltCtl === a) { boltCtl = null; restart('sd2_flash', 1.4); }
       }
       // 体を運ぶ・沈む・映す特殊と特式（game/hero-arts.js。2026-12-29）：段（phase）が替わるたびに、その段の動きを dur 秒に合わせて流す。
       // 保つ動き（天水鏡の sh2_sphere_hold）は繰り返す。動きの無い段（潜潮の水の下を泳ぐ間）は、前の動きの最後の姿のまま

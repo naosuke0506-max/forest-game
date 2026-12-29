@@ -143,7 +143,20 @@ export function createHeroMoves(c) {
     const t0 = now();
     // 跳ぶ技：相手がいれば相手の手前まで（leap m まで）、いなければ前へ go m
     // （跳ぶ技は相手のすぐ前＝体の太さ + near m に降りる。寄せの止まる所より近い）
-    const jump = T.jump ? { t: assist ? t : null, stop: assist ? c.hitRadius(t) + (T.jump.near ?? 1.0) : 0, max: assist ? Math.max(0, T.leap || 0) : T.jump.go || 0, moved: 0, done: 0 } : null;
+    let jump = null;
+    if (T.jump) {
+      const J = T.jump;
+      // 溜めるほど遠く（雷溜。charge.far＝[溜めない時, 溜めきった時] m）
+      const far = T.charge?.far ? lerp(T.charge.far[0], T.charge.far[1], charge || 0) : null;
+      jump = { t: assist ? t : null, stop: assist ? c.hitRadius(t) + (J.near ?? 1.0) : 0, max: assist ? Math.max(0, T.leap || 0) : far ?? (J.go || 0), moved: 0, done: 0 };
+      if (J.pass && assist) {
+        // 突き抜ける（雷溜。2026-12-29 の 6 回目）：相手の手前で止まらず、始めの向きのまま相手の体の pass m 先までまっすぐ
+        const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz) || 1;
+        jump.t = null;
+        jump.dir = [dx / d, dz / d];
+        jump.max = Math.min(far ?? (T.leap || 0), d + c.hitRadius(t) + J.pass);
+      }
+    }
     f.action = { ...baseOf(base), kind: 'attack', t: 0, hit: false, heavy: base.kit === 'h', name: T.name, n: 0, s: 0, charge, assist, jump,
       rate: base.just ? JUST.boost.rate : 1, tech: T };
     // つなげる時刻を決め直す（溜め・飛びかかりの後なので、ここから）
@@ -220,8 +233,8 @@ export function createHeroMoves(c) {
       const d = Math.hypot(dx, dz);
       if (d > 0.05) { k = Math.max(0, d - S.stop) * (S.done >= 1 ? 0 : Math.min(1, (u - S.done) / (1 - S.done))); dx /= d; dz /= d; }
     } else {
-      const r = f.yaw * DEG;
-      dx = -Math.sin(r); dz = -Math.cos(r);
+      if (S.dir) { dx = S.dir[0]; dz = S.dir[1]; }   // 突き抜ける：始めの向きのまま
+      else { const r = f.yaw * DEG; dx = -Math.sin(r); dz = -Math.cos(r); }
       k = S.max * (u - S.done);
     }
     S.done = u;
@@ -337,7 +350,7 @@ export function createHeroMoves(c) {
       if (f.sp) for (let i = 0; i < 4; i++) if (f.sp[i] > 0) f.sp[i] = Math.max(0, f.sp[i] - dt);
       if (f._leapLift && f.action?.kind !== 'leap') { f._leapLift = false; f.lift = 0; }
       if (f._jumpLift && !(f.action?.kind === 'attack' && f.action.jump)) { f._jumpLift = false; f.lift = 0; }   // 跳ぶ技が途切れた（ひるんだ・倒れた）
-      c.arts.tick(f);   // 沈む・波に乗る技が途切れた：体を戻す
+      c.arts.tick(f, dt);   // 沈む・波に乗る技が途切れた：体を戻す。雷獄の籠を進める
     },
     /** 隠れている・壁裏から、特殊ボタンで背刺（致命の特殊の向きでなくても） */
     hiddenStab(f) {

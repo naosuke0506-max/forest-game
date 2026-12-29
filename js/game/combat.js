@@ -351,16 +351,16 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     t.burn = { left: Math.max(t.burn?.left || 0, EF.slip), dps: EF.slipDps, by };
     if (lit) emit('ignite', { fighter: t, by });
   }
-  /** 雷：少ししびれる（動けない。振り・唱えるのも止まる。楯で受けたらしびれない） */
-  function jolt(t, by, guarded) {
-    if (guarded || t.paralyzed > 0 || firm(t)) return;   // 水の衣・岩の鎧はひるまない
+  /** 雷：少ししびれる（動けない。振り・唱えるのも止まる。楯で受けたらしびれない）。secs：しびれる秒（雷籠などは長い。2026-12-29 の 6 回目） */
+  function jolt(t, by, guarded, secs = ET.jolt) {
+    if (!t.alive || guarded || t.paralyzed > 0 || firm(t)) return;   // 水の衣・岩の鎧はひるまない
     const ta = t.action;
     if (ta && !LOCKED.has(ta.kind) && ta.kind !== 'dodge') { if (ta.kind === 'miracle' && !ta.done) emit('miracleBroken', { fighter: t, id: ta.id }); t.action = null; }
     t.guarding = false;
     interruptTech(t);
-    t.stun = Math.max(t.stun, ET.jolt);
-    t.shock = Math.max(t.shock || 0, ET.jolt);
-    emit('shocked', { fighter: t, time: ET.jolt, by });
+    t.stun = Math.max(t.stun, secs);
+    t.shock = Math.max(t.shock || 0, secs);
+    emit('shocked', { fighter: t, time: secs, by });
   }
   /** 状態異常を溜める（0〜100%）。100% で発動する */
   function afflict(t, el, amount, by) {
@@ -1196,6 +1196,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     now: () => clock, emit, shove, fighters, hitRadius, yOf, kin,
     pick: (f, reach) => assistPick(f, { reach }), critical, critGuard, afflict, knock, slamDown: (f, t) => slamDown(f, t),
     hurt: (t, raw, f, opts) => { damage(t, raw, f, opts); return lastHit; },
+    numb: (t, by, secs, guarded) => jolt(t, by, guarded, secs),
     clear: (f, t) => !sight || !sight.blocked([f.x, yOf(f) + 1.1, f.z], [t.x, yOf(t) + 1.1, t.z], { wallsOnly: true }),
   });
   const heroMoves = createHeroMoves({

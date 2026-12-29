@@ -8,6 +8,12 @@
 //   水龍鞭（mirror の特式ではなく、水鞭の特式）：前 10 m へ水の龍を 2 度振るう。当たると濡が満ちる
 //   天水鏡（sphere）：体を水の球で包み、3 秒の間どの向きからの攻撃もはね返す。最後に球を弾けさせて、まわりを押し流す
 //   大海流（tide）：大波を呼んで乗り、前へ 14 m。通り道の敵を呑み込んで運び、最後に跳んで波ごと叩きつける（濡が満ちて倒れる）
+//   紫電劍聖（2026-12-29 の 6 回目。docs/DESIGN.md の「6 回目：紫電劍聖をゲームへ」）：
+//   雷籠（cage）：2 本を地に突き立て、まわり 3 m に雷の籠。中の敵がしびれる
+//   雷獄（prison）：雷籠が 6 m に広がって 3 秒残り、中の敵に雷が落ち続ける（f._prison。技が終わっても残る＝tick で進める）
+//   投雷（throw）・霆投（throw2）：剣を雷にして投げ（f.bladeOut＝手から離れている剣。1 右・2 左。見た目は手に描かない）、刺さった敵へ稲妻で跳んで斬る
+//   千雷步（thousand）：稲妻になって（f.boltForm＝体を隠す・傷を受けない）、近くの敵 3 体の間を次々に抜けて斬り、離れた所で姿を現す
+//   迅雷背・紫電背（boltback）：稲妻で敵の背中へ回り、背刺。紫電背は刺したら稲妻のまま次の敵へ（最後の 1 人だけ背刺。前の人には深い突き）
 import { WEAPONS } from './data.js';
 import { ARTS } from './kits.js';
 
@@ -22,6 +28,12 @@ export function curveAt(pts, t) {
   }
   return pts[pts.length - 1][1];
 }
+/** 点 (px, pz) と線分 (ax, az)→(bx, bz) の近さ（m） */
+function segDist(px, pz, ax, az, bx, bz) {
+  const vx = bx - ax, vz = bz - az, L = vx * vx + vz * vz;
+  const u = L > 1e-9 ? Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / L)) : 0;
+  return Math.hypot(px - (ax + vx * u), pz - (az + vz * u));
+}
 /** 向き（度）の前（x, z） */
 const fwd = (yaw) => [-Math.sin(yaw * DEG), -Math.cos(yaw * DEG)];
 const yawTo = (dx, dz) => Math.atan2(-dx, -dz) / DEG;
@@ -29,7 +41,8 @@ const yawTo = (dx, dz) => Math.atan2(-dx, -dz) / DEG;
 /**
  * @param {object} c 試合の計算の部品（combat.js が hero-moves 経由で渡す）
  *   now・emit・shove(f, dx, dz)・fighters・hitRadius・pick(f, reach)・critical・critGuard・afflict・knock(t, fromX, fromZ, push, stun, time)・slamDown(f, t)・
- *   hurt(t, raw, f, opts)（傷を与えて、その結果 { amount, guarded, steady, just } か null）・clear(f, t)（間に家の壁が無い）・yOf・kin(f, t)
+ *   hurt(t, raw, f, opts)（傷を与えて、その結果 { amount, guarded, steady, just } か null）・clear(f, t)（間に家の壁が無い）・yOf・kin(f, t)・
+ *   numb(t, by, secs, guarded)（雷でしびれる。楯で受けた・スーパーアーマーはしびれない）
  */
 export function createHeroArts(c) {
   const { emit } = c;
@@ -106,6 +119,45 @@ export function createHeroArts(c) {
       emit('waterArt', { fighter: f, art: 'sphere', phase: 'in', x: f.x, y: c.yOf(f), z: f.z });
       return true;
     }
+    // ---- 紫電劍聖（6 回目） ----
+    if (sp.art === 'cage' || sp.art === 'prison') {
+      f.action = { ...base, dir: f.yaw };
+      setPhase(f, f.action, 'go', A.clip, A.time);
+      emit('thunderArt', { fighter: f, art: sp.art, phase: 'start', x: f.x, y: c.yOf(f), z: f.z });
+      return true;
+    }
+    if (sp.art === 'throw' || sp.art === 'throw2') {
+      const t1 = c.pick(f, A.reach);
+      if (!t1) return false;
+      const targets = [t1];
+      if (A.release.length > 1) targets.push(nextFoe(f, A.reach, [t1]) || t1);   // 霆投：2 体目（いなければ同じ敵へ 2 本）
+      f._focus = t1;
+      f.yaw = yawTo(t1.x - f.x, t1.z - f.z);
+      f.action = { ...base, targets, blades: [], thrown: 0, cut: 0, cur: null };
+      setPhase(f, f.action, 'throw', A.clip, A.time);
+      return true;
+    }
+    if (sp.art === 'thousand') {
+      const t1 = c.pick(f, A.reach);
+      if (!t1) return false;
+      f.action = { ...base, done: [], left: A.count, leg: null, away: false };
+      setPhase(f, f.action, 'bolt', null, 99);
+      boltOn(f);
+      emit('thunderArt', { fighter: f, art: 'thousand', phase: 'start', x: f.x, y: c.yOf(f), z: f.z });
+      legTo(f, f.action, A, t1);
+      return true;
+    }
+    if (sp.art === 'boltback') {
+      const reach = sp.reach ?? A.reach;
+      const t = c.pick(f, reach);
+      if (!t) return false;
+      f._focus = t;
+      f.action = { ...base, target: t, left: (sp.chain ?? 1) - 1, reach, done: [], x0: null };
+      setPhase(f, f.action, 'dash', null, 99);
+      boltOn(f);
+      emit('thunderArt', { fighter: f, art: 'boltback', phase: 'start', x: f.x, y: c.yOf(f), z: f.z });
+      return true;
+    }
     if (sp.art === 'tide') {
       const t = c.pick(f, A.aimReach);
       if (t) f.yaw = yawTo(t.x - f.x, t.z - f.z);
@@ -129,11 +181,17 @@ export function createHeroArts(c) {
     if (a.art === 'dragon') return dragon(f, a, A);
     if (a.art === 'sphere') return sphere(f, a, A);
     if (a.art === 'tide') return tide(f, a, A);
+    if (a.art === 'cage' || a.art === 'prison') return cage(f, a, A);
+    if (a.art === 'throw' || a.art === 'throw2') return throwArt(f, a, A, dt);
+    if (a.art === 'thousand') return thousand(f, a, A, dt);
+    if (a.art === 'boltback') return boltback(f, a, A, dt);
   }
   function end(f) {
     f.action = null;
     f.lift = 0;
     f.submerged = false;
+    if (f._artBolt) { f._artBolt = false; f.boltForm = false; }
+    f.bladeOut = 0;
   }
 
   /** 潜潮・深淵潜 */
@@ -361,6 +419,275 @@ export function createHeroArts(c) {
     if (a.t >= a.dur) { end(f); f._artLift = false; }
   }
 
+  // ---------------- 紫電劍聖（2026-12-29 の 6 回目） ----------------
+  /** 稲妻になる（体を隠す。技が途切れたら tick が戻す） */
+  function boltOn(f) { f.boltForm = true; f._artBolt = true; }
+  /** 雷で当てる（物理でない傷・雷を溜める・numb 秒しびれる）。当たったら damage の結果（null は当たらなかった） */
+  function zap(f, t, mul, buildup, numb, fromX, fromZ, power = 'l', guardStops = true) {
+    const res = c.hurt(t, weaponDmg(f) * mul, f, { fromX, fromZ, power, physical: false });
+    if (!res || res.just || !t.alive) return res;
+    c.afflict(t, 'thunder', buildup * (res.guarded ? 0.5 : 1), f);
+    if (numb > 0 && !res.steady) c.numb(t, f, numb, guardStops && res.guarded);
+    return res;
+  }
+  /**
+   * 稲妻で (gx, gz) へ進む（speed m/秒。進んでいる間は傷を受けない）。着いたら true。壁・木にぶつかって進めない時も、少し待って true
+   */
+  function dashTo(f, a, gx, gz, speed, dt) {
+    const dx = gx - f.x, dz = gz - f.z, d = Math.hypot(dx, dz), step = speed * dt;
+    f.invuln = Math.max(f.invuln || 0, 0.12);
+    a.moving = true;
+    if (d <= Math.max(0.02, step)) { if (d > 1e-4) c.shove(f, dx, dz); a.blocked = 0; return true; }
+    f.yaw = yawTo(dx, dz);
+    const [mx, mz] = c.shove(f, (dx / d) * step, (dz / d) * step);
+    if (Math.hypot(mx, mz) < step * 0.3) { a.blocked = (a.blocked || 0) + dt; if (a.blocked > 0.12) { a.blocked = 0; return true; } }
+    else a.blocked = 0;
+    return false;
+  }
+
+  /** 雷籠・雷獄：2 本を地へ突き立てた所で、まわりに雷の籠 */
+  function cage(f, a, A) {
+    f.yaw = a.dir;
+    if (!a.planted && a.t >= A.at) {
+      a.planted = true;
+      const x = f.x, z = f.z, y = c.yOf(f);
+      emit('thunderArt', { fighter: f, art: a.art, phase: 'cage', x, y, z, radius: A.radius, life: A.life });
+      for (const t of c.fighters) {
+        if (!foe(f, t)) continue;
+        if (Math.hypot(t.x - x, t.z - z) > A.radius + c.hitRadius(t) || Math.abs(c.yOf(t) - y) > 2.5 || !c.clear(f, t)) continue;
+        // 籠はまわりを囲むので、楯で受けても（傷は半分）しびれる
+        if (zap(f, t, A.dmg, A.buildup, A.numb, x, z, 'l', false)) a.hits++;
+      }
+      if (a.art === 'prison') f._prison = { x, y, z, R: A.radius, left: A.life, next: A.every, n: 0 };
+    }
+    if (a.t >= a.dur) end(f);
+  }
+  /** 雷獄の籠：技が終わっても life 秒残り、every 秒ごとに中の敵へ雷が落ちる（tick から） */
+  function prisonTick(f, dt) {
+    const P = f._prison, A = ARTS.prison;
+    P.left -= dt; P.next -= dt;
+    if (!f.alive || P.left <= 0) {
+      f._prison = null;
+      emit('thunderArt', { fighter: f, art: 'prison', phase: 'end', x: P.x, y: P.y, z: P.z });
+      return;
+    }
+    if (P.next > 0) return;
+    P.next += A.every; P.n++;
+    const pts = [];
+    for (const t of c.fighters) {
+      if (!foe(f, t) || Math.hypot(t.x - P.x, t.z - P.z) > P.R + c.hitRadius(t) || Math.abs(c.yOf(t) - P.y) > 3) continue;
+      if (zap(f, t, A.boltDmg, A.boltBuildup, 0, P.x, P.z, 'l')) pts.push({ x: t.x, y: c.yOf(t), z: t.z, hit: true });
+    }
+    // 当たらない雷も籠の中に落ちる（見た目。場所は決まった並び＝親と子で同じ）
+    const th = P.n * 2.39996, r = P.R * (0.3 + 0.6 * ((P.n * 0.618034) % 1));
+    pts.push({ x: P.x + Math.cos(th) * r, y: P.y, z: P.z + Math.sin(th) * r, hit: false });
+    emit('thunderArt', { fighter: f, art: 'prison', phase: 'strike', x: P.x, y: P.y, z: P.z, pts });
+  }
+
+  /** 投雷・霆投：投げる → 飛ぶ剣 → 刺さった敵へ稲妻で跳ぶ → 剣を抜いて斬る（霆投は 2 体目へも） */
+  function throwArt(f, a, A, dt) {
+    if (a.phase === 'throw') {
+      const next = a.targets[Math.min(a.thrown, a.targets.length - 1)];
+      if (next && next.alive && a.thrown < A.release.length) f.yaw = yawTo(next.x - f.x, next.z - f.z);
+      while (a.thrown < A.release.length && a.t >= A.release[a.thrown]) {
+        const i = a.thrown++, t = a.targets[i] || a.targets[0], side = i === 0 ? 1 : 2;
+        const r = f.yaw * DEG, [fx, fz] = fwd(f.yaw), k = side === 1 ? 0.3 : -0.3;
+        const b = { x: f.x + fx * 0.5 + Math.cos(r) * k, y: c.yOf(f) + 1.6, z: f.z + fz * 0.5 - Math.sin(r) * k, target: t, side, state: 'fly', t: 0 };
+        a.blades.push(b);
+        f.bladeOut = (f.bladeOut || 0) | side;
+        emit('thunderArt', { fighter: f, art: a.art, phase: 'throw', n: i, side, x: b.x, y: b.y, z: b.z, target: t });
+      }
+      flyBlades(f, a, A, dt);
+      if (a.t >= a.dur && a.thrown >= A.release.length && a.blades.every((b) => b.state !== 'fly')) nextCut(f, a, A);
+      return;
+    }
+    const b = a.cur, t = b?.target, ok = t && t.alive && !t.hidden && !t.submerged;
+    if (a.phase === 'dash') {
+      if (!ok) { b.state = 'lost'; f.bladeOut &= ~b.side; a.cut++; boltOff(f); nextCut(f, a, A); return; }
+      const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz) || 1, stop = c.hitRadius(t) + A.stop;
+      if (!dashTo(f, a, t.x - (dx / d) * stop, t.z - (dz / d) * stop, A.dash, dt)) return;
+      boltOff(f);
+      f.yaw = yawTo(t.x - f.x, t.z - f.z);
+      f.bladeOut &= ~b.side;   // 刺さった剣を抜いて持つ
+      emit('thunderArt', { fighter: f, art: a.art, phase: 'arrive', x0: a.x0, y0: a.y0, z0: a.z0, x: f.x, y: c.yOf(f), z: f.z, target: t, side: b.side });
+      const [clip, dur, at] = A.cuts[Math.min(a.cut, A.cuts.length - 1)];
+      setPhase(f, a, 'cut', clip, dur);
+      a.cutAt = at; a.cutDone = false;
+      return;
+    }
+    if (a.phase === 'cut') {
+      if (ok && a.t < a.cutAt) f.yaw = yawTo(t.x - f.x, t.z - f.z);
+      if (!a.cutDone && a.t >= a.cutAt) {
+        a.cutDone = true;
+        if (ok && Math.hypot(t.x - f.x, t.z - f.z) <= c.hitRadius(t) + A.cutReach && Math.abs(c.yOf(t) - c.yOf(f)) <= 2) {
+          const res = c.hurt(t, weaponDmg(f) * A.cutDmg, f, { fromX: f.x, fromZ: f.z, power: 'h' });
+          if (res && !res.just && t.alive) {
+            a.hits++;
+            c.afflict(t, 'thunder', A.cutBuildup * (res.guarded ? 0.5 : 1), f);
+            if (!res.steady && !res.guarded) c.knock(t, f.x, f.z, 0.8, 0.45, 0.35);
+          }
+          emit('thunderArt', { fighter: f, art: a.art, phase: 'cut', x: t.x, y: c.yOf(t), z: t.z, target: t, hit: !!res });
+        }
+      }
+      if (a.t >= a.dur) { a.cut++; nextCut(f, a, A); }
+    }
+  }
+  /** 飛んでいる剣を進める（相手を追う。当たると刺さる。相手が消えた・1.2 秒たった剣は手へ戻る） */
+  function flyBlades(f, a, A, dt) {
+    for (const b of a.blades) {
+      if (b.state !== 'fly') continue;
+      b.t += dt;
+      const t = b.target, ok = t && t.alive && !t.hidden && !t.submerged;
+      if (!ok || b.t > 1.2) { lose(f, a, b); continue; }
+      const gx = t.x, gy = c.yOf(t) + 1.15, gz = t.z;
+      const dx = gx - b.x, dy = gy - b.y, dz = gz - b.z, d = Math.hypot(dx, dy, dz), step = A.speed * dt;
+      if (d > step + c.hitRadius(t) * 0.6) { b.x += (dx / d) * step; b.y += (dy / d) * step; b.z += (dz / d) * step; continue; }
+      b.x = gx - (dx / d) * c.hitRadius(t) * 0.6; b.y = gy; b.z = gz - (dz / d) * c.hitRadius(t) * 0.6;
+      const res = zap(f, t, A.dmg, A.buildup, A.numb, f.x, f.z, 'l');
+      if (!res || res.just) { lose(f, a, b); continue; }   // 避けられた・ジャストガードで弾かれた
+      b.state = 'stuck';
+      emit('thunderArt', { fighter: f, art: a.art, phase: 'stick', side: b.side, x: b.x, y: b.y, z: b.z, target: t, guarded: !!res.guarded });
+    }
+  }
+  /** 剣が戻る（雷になって手へ） */
+  function lose(f, a, b) {
+    b.state = 'lost';
+    f.bladeOut &= ~b.side;
+    emit('thunderArt', { fighter: f, art: a.art, phase: 'lost', side: b.side, x: b.x, y: b.y, z: b.z });
+  }
+  /** 次に跳ぶ剣（刺さっている順）。もう無ければ終わり */
+  function nextCut(f, a, A) {
+    while (a.cut < a.blades.length) {
+      const b = a.blades[a.cut];
+      if (b.state === 'stuck' && b.target?.alive && !b.target.hidden) {
+        a.cur = b;
+        a.x0 = f.x; a.y0 = c.yOf(f); a.z0 = f.z;
+        setPhase(f, a, 'dash', null, 99);
+        boltOn(f);
+        f._focus = b.target;
+        emit('thunderArt', { fighter: f, art: a.art, phase: 'dash', x: f.x, y: a.y0, z: f.z, target: b.target });
+        return;
+      }
+      if (b.state !== 'lost') lose(f, a, b);
+      a.cut++;
+    }
+    end(f);
+  }
+  /** 稲妻から戻る（体を見せる） */
+  function boltOff(f) { if (f._artBolt) { f._artBolt = false; f.boltForm = false; } }
+
+  /** 千雷步：次の相手を抜けて pass m 先までの道 */
+  function legTo(f, a, A, t) {
+    const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz) || 1, k = d + c.hitRadius(t) + A.pass;
+    a.leg = { x0: f.x, y0: c.yOf(f), z0: f.z, gx: f.x + (dx / d) * k, gz: f.z + (dz / d) * k, struck: a.leg?.struck || [] };
+    a.done.push(t);
+    a.left--;
+    f._focus = t;
+  }
+  /** 千雷步：稲妻で敵の間を抜ける → 離れた所で姿を現す */
+  function thousand(f, a, A, dt) {
+    if (a.phase !== 'bolt') { if (a.t >= a.dur) end(f); return; }
+    const L = a.leg, ox = f.x, oz = f.z;
+    const arrived = dashTo(f, a, L.gx, L.gz, A.speed, dt);
+    // 通り道の敵（1 人に 1 度）
+    for (const t of c.fighters) {
+      if (!foe(f, t) || L.struck.includes(t)) continue;
+      if (segDist(t.x, t.z, ox, oz, f.x, f.z) > A.width / 2 + c.hitRadius(t) || Math.abs(c.yOf(t) - c.yOf(f)) > 2) continue;
+      L.struck.push(t);
+      const res = zap(f, t, A.dmg, A.buildup, A.numb, ox, oz, 'h');
+      if (res && !res.just) { a.hits++; emit('thunderArt', { fighter: f, art: 'thousand', phase: 'hit', x: t.x, y: c.yOf(t), z: t.z, target: t }); }
+    }
+    if (!arrived) return;
+    emit('thunderArt', { fighter: f, art: 'thousand', phase: 'leg', x0: L.x0, y0: L.y0, z0: L.z0, x: f.x, y: c.yOf(f), z: f.z });
+    const next = a.left > 0 && !a.away ? nextFoe(f, A.reach, a.done) : null;
+    if (next) { legTo(f, a, A, next); return; }
+    if (!a.away) {
+      // 離れた所へ：最後の向きのまま away m
+      a.away = true;
+      const dx = L.gx - L.x0, dz = L.gz - L.z0, d = Math.hypot(dx, dz) || 1;
+      a.leg = { x0: f.x, y0: c.yOf(f), z0: f.z, gx: f.x + (dx / d) * A.away, gz: f.z + (dz / d) * A.away, struck: L.struck };
+      return;
+    }
+    // 姿を現す（抜けてきた敵の方へ振り向く）
+    boltOff(f);
+    const last = a.done[a.done.length - 1];
+    if (last?.alive) f.yaw = yawTo(last.x - f.x, last.z - f.z);
+    setPhase(f, a, 'out', A.clipOut, A.outTime);
+    emit('thunderArt', { fighter: f, art: 'thousand', phase: 'appear', x: f.x, y: c.yOf(f), z: f.z, hits: a.hits });
+  }
+
+  /** 迅雷背・紫電背：稲妻で背中へ → 背刺（紫電背の前の人には深い突き → 次の敵へ） */
+  function boltback(f, a, A, dt) {
+    const t = a.target, ok = t && t.alive && !t.hidden && !t.submerged;
+    if (a.phase === 'dash') {
+      if (!ok) { appear(f, a, A); return; }
+      if (a.x0 == null) { a.x0 = f.x; a.y0 = c.yOf(f); a.z0 = f.z; }
+      const [bx, bz] = fwd(t.yaw), back = c.hitRadius(t) + A.behind;
+      if (!dashTo(f, a, t.x - bx * back, t.z - bz * back, A.dash, dt)) return;
+      boltOff(f);
+      f.yaw = yawTo(t.x - f.x, t.z - f.z);
+      emit('thunderArt', { fighter: f, art: 'boltback', phase: 'arrive', x0: a.x0, y0: a.y0, z0: a.z0, x: f.x, y: c.yOf(f), z: f.z, target: t });
+      a.x0 = null;
+      a.done.push(t);
+      // 最後の 1 人：背後から入れられれば背刺（致命の特殊）
+      if (a.left <= 0) {
+        const type = c.critical.check(f, t);
+        if (type) {
+          f.action = null; f.lift = 0; f.bladeOut = 0;
+          c.critical.start(f, t, type);
+          c.critGuard(f); c.critGuard(t);
+          emit('thunderArt', { fighter: f, art: 'boltback', phase: 'stab', x: f.x, y: c.yOf(f), z: f.z, target: t });
+          return;
+        }
+      }
+      const [clip, dur] = A.stab;
+      setPhase(f, a, 'stab', clip, dur);
+      a.stabbed = false;
+      return;
+    }
+    if (a.phase === 'stab') {
+      const at = A.stab[2];
+      if (ok && a.t < at) f.yaw = yawTo(t.x - f.x, t.z - f.z);
+      if (!a.stabbed && a.t >= at) {
+        a.stabbed = true;
+        if (ok && Math.hypot(t.x - f.x, t.z - f.z) <= c.hitRadius(t) + 2.2 && Math.abs(c.yOf(t) - c.yOf(f)) <= 2) {
+          // 深い突き：背中側からは深く（楯では受けられない向き）。雷を溜める
+          const behind = Math.abs(wrap(yawTo(f.x - t.x, f.z - t.z) - t.yaw)) > 90;
+          const res = c.hurt(t, weaponDmg(f) * (behind ? A.back : A.dmg), f, { fromX: f.x, fromZ: f.z, power: 'h' });
+          if (res && !res.just && t.alive) {
+            a.hits++;
+            c.afflict(t, 'thunder', A.buildup * (res.guarded ? 0.5 : 1), f);
+            if (!res.steady && !res.guarded) c.knock(t, f.x, f.z, A.push, A.stun, 0.4);
+          }
+          emit('thunderArt', { fighter: f, art: 'boltback', phase: 'thrust', x: t.x, y: c.yOf(t), z: t.z, target: t, hit: !!res });
+        }
+      }
+      // 紫電背：稲妻のまま次の敵へ
+      if (a.stabbed && a.left > 0 && a.t >= A.next) {
+        const next = nextFoe(f, a.reach, a.done);
+        if (next) {
+          a.left--;
+          a.target = next;
+          f._focus = next;
+          setPhase(f, a, 'dash', null, 99);
+          boltOn(f);
+          emit('thunderArt', { fighter: f, art: 'boltback', phase: 'start', x: f.x, y: c.yOf(f), z: f.z });
+          return;
+        }
+        a.left = 0;
+      }
+      if (a.t >= a.dur) end(f);
+      return;
+    }
+    if (a.t >= a.dur) end(f);   // 姿を現す動き
+  }
+  /** 相手がいなくなった：その場で稲妻から姿を現す */
+  function appear(f, a, A) {
+    boltOff(f);
+    setPhase(f, a, 'out', A.clipOut, A.outTime);
+    emit('thunderArt', { fighter: f, art: a.art, phase: 'appear', x: f.x, y: c.yOf(f), z: f.z });
+  }
+
   // ---------------- はね返す ----------------
   /**
    * t が今、(fromX, fromZ) から来た攻撃をはね返すか：'mirror'（水鏡。前から）・'sphere'（天水鏡。どの向きも）・null
@@ -403,11 +730,14 @@ export function createHeroArts(c) {
       if (a.art === 'sphere' && a.phase === 'hold' && (io.n || io.h || io.s || io.sp)) { a.release = true; return true; }
       return true;   // 技の間は、ほかのボタンを受けない
     },
-    /** 毎フレーム：技が途切れた（ひるんだ・倒れた）ら、沈んだ体・浮いた体を戻す */
-    tick(f) {
+    /** 毎フレーム：雷獄の籠を進める。技が途切れた（ひるんだ・倒れた）ら、沈んだ体・浮いた体・稲妻の姿・投げた剣を戻す */
+    tick(f, dt = 0) {
+      if (f._prison) prisonTick(f, dt);
       if (f.action?.kind === 'art') return;
       if (f.submerged) { f.submerged = false; f.lift = 0; }
       if (f._artLift) { f._artLift = false; f.lift = 0; }
+      if (f._artBolt) { f._artBolt = false; f.boltForm = false; }
+      if (f.bladeOut) f.bladeOut = 0;
     },
   };
 }
