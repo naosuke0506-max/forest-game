@@ -1136,7 +1136,8 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
         rockRing: 1.4, bigSpike: 1.8, fireRise: 1.3, fireJump: 1.3, auraBurst: 0.9, gate: 1.6, spear: 0.8, holyImpact: 0.7, reflect: 0.8,
         ailWater: 0.9, ailEarth: 1.0, ailWind: 1.0, ailHoly: 0.8, enchant: 0.45, comboShock: 1.0, comboFan: 1.0,
         whip: 1.0, step: 1.1, rockWall: 1.4, rockHit: 0.6, rockBreak: 1.2, blast: 1.4, gale: 1.2, galeDeflect: 0.6, ctrlNot: 0.35,
-        diveIn: 0.9, diveOut: 1.2, mirrorOpen: 0.7, waterParry: 0.9, surf: 1.0, dragonLash: 1.3, sphereIn: 0.9, sphereBurst: 1.4, tideCall: 1.2, tideSlam: 1.6 }[kind] ?? 1;
+        diveIn: 0.9, diveOut: 1.2, mirrorOpen: 0.7, waterParry: 0.9, surf: 1.0, dragonLash: 1.3, sphereIn: 0.9, sphereBurst: 1.4, tideCall: 1.2, tideSlam: 1.6,
+        boltCage: 1.4, bladeThrow: 0.9 }[kind] ?? 1;
       const d = at(src, loud, { ref: 25, max: 200 });
       if (!d) return;
       const c = audio.ctx;
@@ -1282,6 +1283,19 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
       } else if (kind === 'reflect') {
         metal(d, { t: 0, base: 2200, ratios: [1, 1.5, 2.4], dur: 0.4, gain: 0.07 });
         noiseHit(d, { t: 0, dur: 0.15, type: 'bandpass', freq: 3500, freqEnd: 1200, q: 2, attack: 0.002, gain: 0.25 });
+      } else if (kind === 'boltCage') {
+        // 紫電劍聖の雷籠・雷獄（2026-12-29 の 6 回目）：剣を突き立てた所から雷の柵が立つ（はじける音と、籠が残る間のうなり）
+        verb(0.6);
+        noiseHit(d, { t: 0, dur: 0.07, type: 'highpass', freq: 2000, attack: 0.0005, gain: 0.85 });
+        noiseHit(d, { t: 0.02, dur: 0.8, type: 'lowpass', freq: 600, freqEnd: 110, attack: 0.01, gain: 0.5 });
+        toneHit(d, { t: 0, dur: dur, f0: 120, f1: 95, type: 'sawtooth', attack: 0.05, gain: 0.045 });   // 柵のうなり
+        const n = Math.round(6 + dur * 8);
+        for (let i = 0; i < n; i++) noiseHit(d, { t: R() * dur, dur: 0.04, type: 'highpass', freq: 2600 + R() * 2000, attack: 0.001, gain: 0.18 });   // ぱちぱち
+      } else if (kind === 'bladeThrow') {
+        // 投雷・霆投：雷をまとった剣が唸って飛ぶ
+        noiseHit(d, { t: 0, dur: 0.35, type: 'bandpass', freq: 900, freqEnd: 3400, q: 1.4, attack: 0.01, gain: 0.5 });
+        toneHit(d, { t: 0, dur: 0.3, f0: 1500, f1: 500, type: 'sawtooth', attack: 0.003, gain: 0.05 });
+        for (let i = 0; i < 4; i++) noiseHit(d, { t: R() * 0.3, dur: 0.035, type: 'highpass', freq: 3000 + R() * 1500, attack: 0.001, gain: 0.2 });
       } else if (kind === 'diveIn') {
         // 蒼溟聖騎の特殊・特式（2026-12-29。game/hero-arts.js）：潜る＝とぷんと沈む低い水音と泡
         toneHit(d, { t: 0, dur: 0.35, f0: 220, f1: 70, type: 'sine', attack: 0.005, gain: 0.45 });
@@ -1500,6 +1514,17 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
       surf: { start: 'surf' }, dragon: { lash: 'dragonLash' }, tide: { call: 'tideCall', slam: 'tideSlam' },
     }[art]?.[phase];
     if (k) sfx.ultHero(k, f, k === 'diveIn' || k === 'diveOut' || k === 'sphereBurst' || k === 'tideSlam' ? at : {});
+  });
+  // 紫電劍聖の特殊・特式（2026-12-29 の 6 回目。game/hero-arts.js の thunderArt）
+  combat.on('thunderArt', ({ fighter: f, art, phase, x, y, z, life, target }) => {
+    const here = { x, y: (y ?? 0) + 1, z };
+    if (phase === 'start') sfx.ultHero(art === 'cage' || art === 'prison' ? 'stance' : 'step', f);
+    else if (phase === 'cage') sfx.ultHero('boltCage', f, { dur: life || 1.5, ...here });
+    else if (phase === 'strike') sfx.ultHero('auraStrike', f, here);
+    else if (phase === 'throw') sfx.ultHero('bladeThrow', f);
+    else if (phase === 'stick' || phase === 'hit' || (phase === 'cut' && target) || (phase === 'thrust' && target)) sfx.ultHero('pierce', f, here);
+    else if (phase === 'dash' || phase === 'arrive' || phase === 'leg') sfx.ultHero('step', f, phase === 'dash' ? {} : here);
+    else if (phase === 'appear') sfx.ultHero('auraStrike', f, here);
   });
   combat.on('controlDenied', ({ fighter }) => { if (fighter.isPlayer) sfx.ultHero('ctrlNot', fighter); });
   combat.on('ignite', ({ fighter }) => sfx.miracle('ignite', fighter));
