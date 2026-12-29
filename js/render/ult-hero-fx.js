@@ -852,7 +852,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
           const u = T.n === 1 ? 0 : j / (T.n - 1) - 0.5;
           const oP = u * T.w * (1 + ageP * 1.2) + Math.sin(i * 1.3 + j * 2.1 + time * 9) * 0.12;
           const oQ = u * T.w * (1 + age * 1.2) + Math.sin((i + 1) * 1.3 + j * 2.1 + time * 9) * 0.12;
-          const cc = c * (Math.abs(u) < 0.1 ? 0.5 : 0.36);
+          const cc = c * (Math.abs(u) < 0.1 ? 0.3 : 0.22);   // 明るい地面の上で加算すると白くなるので、うすく
           segment(P.x + sx * oP, P.y + 0.05, P.z + sz * oP, Q.x + sx * oQ, Q.y + 0.05, Q.z + sz * oQ, 0.22 + age * 0.5, cc * 0.22, cc * 0.5, cc * 0.8);
         }
         // 筋のところどころの白い泡
