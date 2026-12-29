@@ -5,7 +5,9 @@
 //   英雄ごとに：
 //     n（通常 5 段）・h（強 3 段）・s（副 3 段）：連擊の段。段の数え方は game/chains.js（ちがう種類を 1 回挟むと 1 段飛ばす）
 //     sp（特殊 4 つ）・ex（特式 4 つ。必殺技の後の衣の間だけ、特殊が替わる）：特殊ボタン＋押した時の移動スティックの向き
-//       （倒さない・前・後ろ・横の順。利用者が選んだ）
+//       （倒さない・前・後ろ・横の順。利用者が選んだ）。向きの役目は全員そろえる（2026-12-29。利用者が「この案で」と決めた）：
+//       倒さない＝その英雄の属性の力・前＝致命（背後へ回り込んで背刺）・後ろ＝守る／離れる・横＝遠くの敵へ／動き回る。
+//       特式の待ち時間は特殊の半分ほど
 //     combos（4 つ）：決まった順で最後まで出すと、最後の一撃に締めの効き目が付く
 //   段の書き方：
 //     name 技の名前、clip 動き（今は仮）、time 長さ（秒）、hits 当たる時刻（秒。動きの始めから）、dmg 武器の傷に掛ける倍率（当たりごとの並びでもよい）、
@@ -110,15 +112,15 @@ export const KITS = {
       step({ name: '踵落', clip: 'dw_cut1', time: 0.7, hits: [0.22], dmg: 0.8, reach: 1.7, arc: 90, power: 'h', stamina: 12, leap: 1.5, fx: { topple: true } }),
     ],
     sp: [
-      { name: '雷步', kind: 'ctrl', cd: 12 },
+      { name: '雷籠', kind: 'planned', cd: 16 },   // 2 本を地に突き立て、まわり 3 m に雷の籠（1.5 秒しびれる）
       { name: '迅雷背', kind: 'fatal', cd: 18 },
-      { name: '雷籠', kind: 'planned', cd: 16 },
-      { name: '投雷', kind: 'planned', cd: 14 },
+      { name: '雷步', kind: 'ctrl', cd: 12 },      // 稲妻で後ろへ 6 m 退き、元いた所に雷（controls.js）
+      { name: '投雷', kind: 'planned', cd: 14 },   // 右の剣を雷にして投げ、刺さった敵へ跳んで斬る
     ],
     ex: [
-      { name: '千雷步', kind: 'planned' },
-      { name: '紫電背', kind: 'fatal', cd: 10 },
       { name: '雷獄', kind: 'planned' },
+      { name: '紫電背', kind: 'fatal', cd: 10 },
+      { name: '千雷步', kind: 'planned' },
       { name: '霆投', kind: 'planned' },
     ],
     combos: [
@@ -150,16 +152,16 @@ export const KITS = {
       step({ name: '棒跳', clip: 'heavy', time: 1.27, hits: [0.62], dmg: 1.0, reach: 2.2, arc: 80, power: 'h', stamina: 18, leap: 2, chain: 0.95, fx: { topple: true } }),
     ],
     sp: [
-      { name: '岩壁', kind: 'ctrl', cd: 20 },
+      { name: '地走', kind: 'planned', cd: 16 },   // 石突きで地を突き、前へ 10 m 地割れ（1 秒足が止まる）
       { name: '越背', kind: 'fatal', cd: 20 },
-      { name: '投槍', kind: 'planned', cd: 16 },
-      { name: '地走', kind: 'planned', cd: 16 },
+      { name: '岩壁', kind: 'ctrl', cd: 20 },
+      { name: '投槍', kind: 'planned', cd: 16 },   // 斧槍を投げて岩の鎖で戻す（当たった敵を引き寄せる）
     ],
     ex: [
-      { name: '岩城', kind: 'planned' },
-      { name: '越嶽背', kind: 'fatal', cd: 12 },
-      { name: '岩槍雨', kind: 'planned' },
       { name: '大地割', kind: 'planned' },
+      { name: '越嶽背', kind: 'fatal', cd: 12 },
+      { name: '岩城', kind: 'planned' },
+      { name: '岩槍雨', kind: 'planned' },
     ],
     combos: [
       { name: '千槍', seq: 'nnnnn', fin: 'wide', note: '地穿の岩の槍が遠くまで伸びる' },
@@ -192,14 +194,14 @@ export const KITS = {
     sp: [
       { name: '爆炎', kind: 'ctrl', cd: 14 },
       { name: '焦背', kind: 'fatal', cd: 20 },
-      { name: '炎走', kind: 'planned', cd: 16 },
-      { name: '咆焔', kind: 'planned', cd: 18 },
+      { name: '咆焔', kind: 'planned', cd: 18 },   // 雄叫びで炎を吹き上げ、まわり 4 m を押し返す・矢が燃え落ちる
+      { name: '炎走', kind: 'planned', cd: 16 },   // 倒した向きへ 8 m 突進し、通った道が燃える
     ],
     ex: [
       { name: '大爆炎', kind: 'planned' },
       { name: '灼背', kind: 'fatal', cd: 12 },
+      { name: '天焔', kind: 'planned' },           // 天まで届く炎の柱（まわり 6 m）
       { name: '焔獄走', kind: 'planned' },
-      { name: '天焔', kind: 'planned' },
     ],
     combos: [
       { name: '灼天', seq: 'nnnnn', fin: 'wide', note: '天墜が大きな爆発に' },
@@ -230,16 +232,16 @@ export const KITS = {
       step({ name: '踏跳', clip: 'dg_cut2', time: 0.57, hits: [0.17], dmg: 0.7, reach: 1.6, arc: 90, power: 'h', stamina: 10, leap: 2, fx: { topple: true, hop: 2 } }),
     ],
     sp: [
-      { name: '旋風', kind: 'ctrl', cd: 16 },
-      { name: '影矢', kind: 'fatal', cd: 18, reach: 14 },
-      { name: '風翔', kind: 'planned', cd: 14 },
       { name: '鷹眼', kind: 'hawk', cd: 30, time: 8 },
+      { name: '影矢', kind: 'fatal', cd: 18, reach: 14 },
+      { name: '旋風', kind: 'ctrl', cd: 16 },
+      { name: '風翔', kind: 'planned', cd: 14 },   // 風で 6 m 跳び上がる（宙で弓を引ける）
     ],
     ex: [
-      { name: '颶風', kind: 'planned' },
+      { name: '天眼', kind: 'hawk', cd: 15, time: 20 },
       { name: '影連矢', kind: 'fatal', cd: 10, reach: 14 },
-      { name: '天翔', kind: 'planned' },
-      { name: '天眼', kind: 'hawk', cd: 25, time: 20 },
+      { name: '龍卷', kind: 'planned' },           // 大きな竜巻を置く（前の案の「颶風」。コンボの名前と同じだったので替えた）
+      { name: '凌雲', kind: 'planned' },           // 風に乗って 4 秒宙を飛び、上から射続ける（前の案の「天翔」）
     ],
     combos: [
       { name: '疾風', seq: 'nnnnn', fin: 'double', note: '蹴射の傷が 2 倍' },
@@ -249,7 +251,7 @@ export const KITS = {
     ],
   },
   // ===================== 天啓聖者（鎚矛・護符・聖）：光で守りながら打ち、奇跡で癒やし、裁く =====================
-  //   前の奇跡 7 つは、特殊（治癒・聖火彈・神罰雷）・特式（蘇生・淨炎・天光柱）・副（光壁）に入れた
+  //   前の奇跡 7 つは、特殊（治癒・聖火彈・神罰雷）・特式（蘇生・淨炎・天光柱）・副（光壁）に入れた。致命の斷罪は前（全員そろえる）
   cleric: {
     sub: '光擊', lead: 'mc_c1_in',
     n: [
@@ -270,17 +272,18 @@ export const KITS = {
       step({ name: '背光', clip: 'cl_throw', time: 1.0, hits: [0.62], dmg: 0.7, reach: 2.2, arc: 360, stamina: 14, chain: 0.8, fx: { el: 'holy', buildup: 15 } }),
       step({ name: '光壁', clip: 'cl_wall', time: 0.9, hits: [0.55], dmg: 0, reach: 0, arc: 0, stamina: 16, chain: 0.75, fx: { cast: 'wall', guard: [0, 0.55], topple: true } }),
     ],
+    //   待ち時間は特殊としては前の奇跡（35〜40 秒）より短く 20 秒（2026-12-29。利用者が決めた）
     sp: [
-      { name: '治癒', kind: 'miracle', id: 'heal' },
-      { name: '聖火彈', kind: 'miracle', id: 'fireball' },
-      { name: '神罰雷', kind: 'miracle', id: 'thunder' },
+      { name: '治癒', kind: 'miracle', id: 'heal', cd: 20 },
       { name: '斷罪', kind: 'fatal', cd: 20 },
+      { name: '聖火彈', kind: 'miracle', id: 'fireball', cd: 20 },
+      { name: '神罰雷', kind: 'miracle', id: 'thunder', cd: 20 },
     ],
     ex: [
-      { name: '蘇生', kind: 'miracle', id: 'revive' },
-      { name: '淨炎', kind: 'miracle', id: 'flame' },
-      { name: '天光柱', kind: 'miracle', id: 'pillar' },
+      { name: '蘇生', kind: 'miracle', id: 'revive', cd: 30 },   // 衣の 30 秒に 1 回
       { name: '大斷罪', kind: 'fatal', cd: 12 },
+      { name: '淨炎', kind: 'miracle', id: 'flame', cd: 10 },
+      { name: '天光柱', kind: 'miracle', id: 'pillar', cd: 10 },
     ],
     combos: [
       { name: '聖裁', seq: 'nnnnn', fin: 'wide', note: '天槌が大きく広がる' },

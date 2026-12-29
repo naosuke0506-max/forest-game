@@ -378,30 +378,38 @@ export function createBot(fighter, rng, fighters) {
     //   治癒：体力が半分を切り、近くに敵がいないとき／蘇生：敵が近くにいるとき（先に加護を受けておく）／
     //   光壁：弓の相手が見えているとき・体力が少なくて離れた相手がいるとき（相手の方を向いて張る）／淨炎：相手に近づいたとき／
     //   神罰雷・聖火彈・天光柱：見えている相手が、それぞれ届く間合いにいるとき（相手の方を向き、神罰雷は胸の高さを狙う。どれにするかは乱数）
+    // 英雄の技の表のある人は、今の特殊・特式にあって待ち時間の明けた奇跡だけ（2026-12-29。待ち時間は f.sp）
+    const KM = KITS[f.char];
+    const mReady = (id) => {
+      if (!KM) return miracleReady(f, id);
+      if (id === 'revive' && f.blessing > 0) return false;
+      const i = (f.aura ? KM.ex : KM.sp).findIndex((e) => e.kind === 'miracle' && e.id === id);
+      return i >= 0 && !(f.sp?.[i] > 0);
+    };
     if (canMiracle(f) && !f.action && !f.hidden && !f.swimming && rng.next() < 0.3) {
       const t = b.target, d = t ? Math.hypot(t.x - f.x, t.z - f.z) : Infinity;
       const seen = !!t && !!b.known.get(t)?.seen, hpK = f.stats.hp / f.stats.maxHp;
       const ranged = !!t && WEAPONS[t.weapon]?.kind === 'bow';
       const strike = [];
       if (seen && !t.hidden) {
-        if (miracleReady(f, 'thunder') && d > 6 && d < 35) strike.push('thunder');
-        if (miracleReady(f, 'fireball') && d > 5 && d < 22) strike.push('fireball');
-        if (miracleReady(f, 'pillar') && d > 5 && d < 17) strike.push('pillar');
+        if (mReady('thunder') && d > 6 && d < 35) strike.push('thunder');
+        if (mReady('fireball') && d > 5 && d < 22) strike.push('fireball');
+        if (mReady('pillar') && d > 5 && d < 17) strike.push('pillar');
       }
       let pick = null;
-      if (miracleReady(f, 'heal') && hpK < 0.5 && d > 3.5) pick = 'heal';
-      else if (miracleReady(f, 'revive') && t && d < 25) pick = 'revive';
-      else if (miracleReady(f, 'wall') && seen && d > 5 && d < 30 && (ranged || hpK < 0.4)) { pick = 'wall'; f.yaw = yawTo(f, t.x, t.z); }
+      if (mReady('heal') && hpK < 0.5 && d > 3.5) pick = 'heal';
+      else if (mReady('revive') && t && d < 25) pick = 'revive';
+      else if (mReady('wall') && seen && d > 5 && d < 30 && (ranged || hpK < 0.4)) { pick = 'wall'; f.yaw = yawTo(f, t.x, t.z); }
       else if (strike.length) {
         pick = strike[Math.floor(rng.next() * strike.length)];
         f.yaw = yawTo(f, t.x, t.z);
         f.pitch = (Math.atan2(((t.y ?? 0) + 1.1) - ((f.y ?? 0) + 1.45), Math.max(0.5, d)) * 180) / Math.PI;
       }
-      else if (miracleReady(f, 'flame') && t && d < 12) pick = 'flame';
+      else if (mReady('flame') && t && d < 12) pick = 'flame';
       if (pick) b.miracleTap = pick;
     }
     // 操（game/controls.js。刻の報酬で覚える）：見えている相手が、技の届く所にいる時（相手の方を向いて、操ボタンを 1 フレームだけ押す）
-    //   水鞭：前 2〜5.5 m／雷步：前 3〜7 m（踏み込んで斬りかかる）／岩壁：弓・奇跡の相手が 6〜30 m（間に壁を立てる）か、体力が少なく相手が近い（壁を立てて離れる）／
+    //   水鞭：前 2〜5.5 m／雷步：相手が 2.5 m より近く、攻めてくる時か体力が 6 割より少ない時（後ろへ退く。2026-12-29）／岩壁：弓・奇跡の相手が 6〜30 m（間に壁を立てる）か、体力が少なく相手が近い（壁を立てて離れる）／
     //   爆炎：前 1.8〜4.5 m／旋風：近接の相手が 3.5 m 以内・弓の相手に狙われている
     if (controlReady(f) && b.target && !f.action && !f.hidden && !f.swimming && rng.next() < 0.35) {
       const t = b.target, d = Math.hypot(t.x - f.x, t.z - f.z), seen = !!b.known.get(t)?.seen && !t.hidden;
@@ -410,7 +418,7 @@ export function createBot(fighter, rng, fighters) {
       let want = false;
       if (seen && Math.abs((t.y ?? 0) - (f.y ?? 0)) < 1.5) {
         if (f.char === 'shield') want = d > 2 && d < S.range - 0.5;
-        else if (f.char === 'sword') want = d > 3 && d < S.dist + 1;
+        else if (f.char === 'sword') want = d < 2.5 && (t.action?.kind === 'attack' || hpK < 0.6);
         else if (f.char === 'polearm') want = (ranged && d > 6 && d < 30) || (hpK < 0.4 && d < 6);
         else if (f.char === 'blunt') want = d > 1.8 && d < S.ahead + 1.5;
         else if (f.char === 'archer') want = (!ranged && d < S.radius + 0.3) || (ranged && d < 40 && t.action?.kind === 'draw');
@@ -559,7 +567,7 @@ export function createBot(fighter, rng, fighters) {
   /**
    * 英雄の 3 つのボタン（2026-12-28 の 2 回目。game/hero-moves.js）へ、前の考えの押し方を写す（bot の作り直しは 8 回目）：
    * 防禦は全員が左手・楯押は副・強攻撃（長柄の左手）は強擊・弓兵の持ち替えは攻擊（短劍）か強擊（弓）・
-   * 弓は強擊を長押しで引く・操は特殊の真ん中（0）・奇跡はその奇跡がある特殊の向き
+   * 弓は強擊を長押しで引く・操はその技がある特殊の向き（2026-12-29 に並べ替えた）・奇跡はその奇跡がある特殊の向き
    */
   function kitInput({ attack, ult, miracle, control, leftTap, i }) {
     const K = KITS[f.char], bow = WEAPONS[f.weapon]?.kind === 'bow';
@@ -576,7 +584,8 @@ export function createBot(fighter, rng, fighters) {
     }
     // 特殊は待ち時間（f.sp）が明けていて、作ってある技の時だけ押す（押しても出ない時に押し続けない）
     const ready = (slot) => !(f.sp?.[slot] > 0) && specialOf(f, slot) && specialOf(f, slot).kind !== 'planned';
-    if (control && ready(0)) { out.control = true; out.specialSlot = 0; }
+    const cs = K.sp.findIndex((e) => e.kind === 'ctrl');
+    if (control && cs >= 0 && ready(cs)) { out.control = true; out.specialSlot = cs; }
     if (miracle) {
       const at = (list) => list.findIndex((e) => e.kind === 'miracle' && e.id === miracle);
       const slot = f.aura ? at(K.ex) : -1, s2 = slot >= 0 ? slot : at(K.sp);

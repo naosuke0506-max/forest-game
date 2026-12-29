@@ -1,7 +1,7 @@
 // 操（属性強化の 2 段目。2026-11-28。docs/DESIGN.md「英雄の属性と必殺技」）。計算だけ（PlayCanvas に依存しない）。
 //   刻の報酬で「操」を選ぶと、操ボタン（PC は B）で、その人の属性を操る技が出せる（待ち時間あり）。数は data.js の CONTROL
 //   楯劍騎士「水鞭」：前をなぎ払う水の鞭。濡を溜め、引き寄せる
-//   劍騎士「雷步」：見ている向きへ稲妻になって移る（その間は無敵）。通り道の敵に雷
+//   劍騎士「雷步」：稲妻になって後ろへ退く（その間は無敵）。通り道の敵に雷、退いた後に元いた所へ雷が落ちる（2026-12-29。前は見ている向きへ移った）
 //   長柄騎士「岩壁」：前に岩の壁。攻撃と矢を止め、人も通れない（受けすぎると崩れる）
 //   打擊騎士「爆炎」：前の地面を叩いて爆炎。炎を溜め、地面に火
 //   弓兵「旋風」：まわりに旋風。近くの敵を吹き飛ばして崩を溜め、しばらく矢と飛ぶ奇跡をそらす
@@ -81,7 +81,7 @@ export function createControls(ctx) {
 
   // ===================== 劍騎士「雷步」 =====================
   function boltStart(f, a) {
-    const S = CONTROL.sword, yaw = f._viewYaw ?? f.yaw, [dx, dz] = fwdOf(yaw);
+    const S = CONTROL.sword, yaw = f._viewYaw ?? f.yaw, [fx, fz] = fwdOf(yaw), dx = -fx, dz = -fz;   // 前を向いたまま後ろへ
     f.yaw = yaw;
     f.boltForm = true;
     f.invuln = Math.max(f.invuln || 0, S.travel + 0.12);
@@ -114,6 +114,15 @@ export function createControls(ctx) {
     B.done = true;
     f.boltForm = false;
     emit('ctrlFx', { fighter: f, kind: 'bolt', phase: 'end', x0: B.x0, y0: B.y0, z0: B.z0, x: f.x, y: yOf(f), z: f.z, hits: B.struck.size });
+    // 元いた所に雷が落ちる：追ってきた敵がしびれる（見た目と音は雷の衣の落雷と同じ出来事）
+    const S = CONTROL.sword;
+    let hits = 0;
+    for (const t of foes(f, S.dist + S.trap + 1, 2)) {
+      if (Math.hypot(t.x - B.x0, t.z - B.z0) > S.trap + hitRadius(t)) continue;
+      hits++;
+      ctx.elementHit(t, f, 'thunder', S.trapDamage, S.trapBuildup, { fromX: B.x0, fromZ: B.z0, kind: 'control', power: 'h' });
+    }
+    emit('auraStrike', { fighter: f, x: B.x0, y: B.y0, z: B.z0, radius: S.trap, hits });
   }
 
   // ===================== 長柄騎士「岩壁」 =====================
