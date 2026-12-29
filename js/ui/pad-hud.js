@@ -15,7 +15,7 @@ const ITEMS = [
   { id: 'btn-ult', act: 'ult' },
   { id: 'btn-ctrl', act: 'control' },
   { id: 'btn-left', act: 'cast', when: (el) => el.classList.contains('miracle') },
-  { id: 'btn-swap', act: 'swap', when: (el) => !el.closest('[hidden]') && el.textContent.trim() !== '' },
+  { id: 'btn-shield', act: 'cast', when: () => !!document.getElementById('btn-heavy') && !document.getElementById('btn-heavy').hidden },   // 英雄の副（名前が英雄ごとに違うので札に出す。2026-12-28 の 2 回目）
   { id: 'btn-sprint', act: 'dodge', hold: true },
   { id: 'train-btn', key: 'クリエイト' },   // 訓練場の道具の板（2026-12-12。割り当ては替えない）
 ];

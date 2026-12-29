@@ -14,6 +14,7 @@
 //   跳ぶ・浮く・打ち上げられる高さは、見た目だけの f.lift（当たり判定は地面のまま。render/character-view.js が体を持ち上げる）
 //   見た目は render/ult-fx.js、自分の画面のカメラは render/ult-show.js、音は audio/sfx.js が、ここで出す知らせ（emit）で出す
 import { ULT_SPECS } from './data.js';
+import { AURA_TIME } from './kits.js';
 
 const DEG = Math.PI / 180;
 const fwdOf = (yaw) => [-Math.sin(yaw * DEG), -Math.cos(yaw * DEG)];
@@ -235,7 +236,8 @@ export function createUltMoves(ctx) {
       }
       return a.t >= S.time;
     },
-    end(f) { f.greatBow = false; emit('auraStart', { fighter: f, aura: { kind: 'wind', left: f.hawkEye, time: ULT_SPECS.archer.hawk } }); },
+    // 風の衣（2026-12-28 の 2 回目）：ほかの英雄と同じく、衣の間（AURA_TIME 秒）は特殊が特式に替わる。風の衣そのものの効き目はまだ無い（鷹の目は前のまま）
+    end(f) { f.greatBow = false; f.aura = { kind: 'wind', left: AURA_TIME, time: AURA_TIME }; emit('auraStart', { fighter: f, aura: f.aura }); },
   };
 
   // ===================== 長柄騎士「千岩槍獄」 =====================

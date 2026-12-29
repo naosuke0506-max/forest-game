@@ -4,12 +4,22 @@
 //         搜索・簞笥（タンスに隠れた敵を引きずり出して致命の一撃）、搜索・寢臺（ベッドの下から）、
 //         背刺・潛伏（タンスかベッドに隠れて待ち、部屋に入ってきた敵が背中を見せたら飛び出して背刺）、背刺・壁潛（壁に背を付けて待ち、通り過ぎた敵を背刺）。
 //         2026-12-05 利用者の指示で暗殺を無くし、暗殺の教練（暗殺・簞笥・寢臺・潛伏・壁潛・迴避）を、致命攻撃と背刺の教練に作り替えた
-//   必殺（大廳で選んでいる人物の必殺技。2026-11-25）。人物ごと：楯劍騎士（防禦）・祓魔僧（奇跡・奇跡・攻）。
+//   必殺（大廳で選んでいる人物の必殺技。2026-11-25）。人物ごと：祓魔僧（奇跡・奇跡・攻）。
+//   2026-12-28 の 2 回目（英雄の戰い方の作り直し）：連擊（3 つのボタン・段飛ばし・コンボ）を足し、防禦（ジャストガード・ジャスト回避）を英雄の全員に、
+//   操を特殊（スティックの向きで 4 つ）に、背刺は特殊攻撃で取るように、奇跡は特殊ボタンの向きで唱えるように書き直した。手順の文は (char) => 文 でもよい
 //   前の專用技能の教練（反擊・奧義・強靱・剛力・鷹目・神怒）は、技能を無くしたので消した（利用者の指示 2026-11-25「今ある技は残しません」）
 // 教練では時間で刻が進まず、自分は倒れない（体力が 3 割を切ると戻る）。計算だけ（PlayCanvas に依存しない）
 import { moveFighter } from './movement.js';
 import { BODY_TURN } from './data.js';
-import { learnMiracle, selectMiracle } from './miracles.js';
+import { KITS } from './kits.js';
+
+// 英雄の技の名前（2026-12-28 の 2 回目。手順の文を人物に合わせる）
+const KIND = { n: '攻', h: '強', s: '副' };
+const fatalSlot = (char) => Math.max(0, (KITS[char]?.sp || []).findIndex((e) => e.kind === 'fatal'));
+const fatalName = (char) => KITS[char]?.sp[fatalSlot(char)]?.name || '背刺の技';
+const DIRS = ['倒さずに', '前に倒して', '後ろに倒して', '横に倒して'];
+/** 5 段の通常のほかのコンボ（名前＝攻・副・攻 …） */
+const combosText = (char) => (KITS[char]?.combos || []).filter((c) => c.seq !== 'nnnnn').map((c) => `${c.name}＝${[...c.seq].map((k) => KIND[k]).join('・')}`).join('　');
 
 const DEG = Math.PI / 180;
 const wrap = (a) => ((a + 540) % 360) - 180;
@@ -65,7 +75,20 @@ export const LESSONS = {
     setup({ me, bots }) { place(bots[0], me, 2.2, 0); },
     steps: [
       { text: '楯を構えた案山子に攻擊ボタン（PC は J）で攻め続け、楯を崩す（受けるたびに案山子のスタミナが減り、尽きると楯が弾かれる）', done: (S) => S.guardBreaks >= 1 },
-      { text: '崩れて無防備な間に、攻擊ボタン（「致命」に変わる）で致命の一撃を入れる', done: (S) => S.fatals >= 1 },
+      { text: '崩れて無防備な間に、攻擊ボタン（赤く光る）で致命の一撃を入れる', done: (S) => S.fatals >= 1 },
+    ],
+  },
+  // 連擊（2026-12-28 の 2 回目。利用者の指示「飛びかかるように一体ずつ仕留める」「違う種類を 1 回挟むと 1 段飛ばす」「英雄ごとのコンボ」）
+  combo: {
+    name: '連擊', char: null, desc: '攻擊・強擊・副の 3 つのボタンで連擊をつなぐ。離れた敵には飛びかかる。違う種類を 1 つ挟むと段が飛び、決まった並びで押すとコンボの締めが出る',
+    bots: [{ char: 'polearm', role: 'dummy' }],
+    setup({ me, bots }) { place(bots[0], me, 6, 0); me.spFree = true; },   // 6 m 前（初めの一撃で飛びかかる）
+    steps: [
+      { text: '攻擊ボタン（PC は J）を続けて押し、5 段目までつなぐ（離れた敵には飛びかかる。5 段目がコンボの締め）', done: (S) => S.kitTop.n >= 4 },
+      { text: '強擊ボタン（PC は I）で強擊を当てる（長押しで溜めると強い）', done: (S) => S.kitHits.h >= 1 },
+      { text: '副ボタン（PC は U）で副の技を当てる', done: (S) => S.kitHits.s >= 1 },
+      { text: '攻擊 → 強擊 → 攻擊 と続けて押す（違う種類を 1 つ挟むと段が 1 つ飛び、3 段目が出る）', done: (S) => S.skipped },
+      { text: (char) => `ほかのコンボを 1 つ締める（${combosText(char) || '—'}）`, done: (S) => S.combos >= 1 },
     ],
   },
   // 背刺（2026-12-05。利用者の指示）：見回りの敵の背後に回って、攻擊ボタンで背刺（相手がどんな状態でも取れる。致命の一撃より弱い）
@@ -92,8 +115,8 @@ export const LESSONS = {
       }
     },
     steps: [
-      { text: '見回りの敵の背後に、そっと近づく（後ろから近づくと、攻擊ボタンが「背刺」に変わる）', done: (S) => S.backReady },
-      { text: '攻擊ボタン（PC は J）で背刺を入れる', done: (S) => S.backstabs >= 1 },
+      { text: '見回りの敵の背後に、そっと近づく（背中を見せている敵の 8 m 以内）', done: (S) => S.backReady },
+      { text: (char) => `スティックを${DIRS[fatalSlot(char)]}特殊ボタン（PC は B）の「${fatalName(char)}」で背後へ跳び、背刺を入れる`, done: (S) => S.backstabs >= 1 },
     ],
   },
   search: {
@@ -103,7 +126,7 @@ export const LESSONS = {
     steps: [
       { text: '目の前の家に入る。どこかのタンスに敵が隠れている（家の外からは探せない）', done: (S) => S.inside },
       { text: 'タンスの前で搜索ボタン（PC は F）を押して、中を探す。見つけると引きずり出して、床に倒す', done: (S) => S.searched >= 1 },
-      { text: '床に倒れて無防備な敵に、攻擊ボタン（「致命」に変わる）で致命の一撃', done: (S) => S.fatals >= 1 },
+      { text: '床に倒れて無防備な敵に、攻擊ボタン（赤く光る）で致命の一撃', done: (S) => S.fatals >= 1 },
     ],
   },
   searchBed: {
@@ -113,7 +136,7 @@ export const LESSONS = {
     steps: [
       { text: '目の前の家に入る。ベッドの下に敵が隠れている（よく見ると、掛け布の陰に体が見える）', done: (S) => S.inside },
       { text: 'ベッドの前で搜索ボタン（PC は F）を押して、下を探す。見つけると引きずり出して、床に倒す', done: (S) => S.searched >= 1 },
-      { text: '床に倒れて無防備な敵に、攻擊ボタン（「致命」に変わる）で致命の一撃', done: (S) => S.fatals >= 1 },
+      { text: '床に倒れて無防備な敵に、攻擊ボタン（赤く光る）で致命の一撃', done: (S) => S.fatals >= 1 },
     ],
   },
   ambush: {
@@ -141,7 +164,7 @@ export const LESSONS = {
     steps: [
       { text: '目の前の家に入る', done: (S) => S.inside },
       { text: 'タンスかベッドの前で潛伏ボタン（PC は E）を押して隠れる。隠れると、外の敵が家に入ってくる', done: (S) => S.hid },
-      { text: '敵がすぐ前で背中を見せたら（攻擊ボタンが「背刺」に変わる）、攻擊ボタン（PC は J）で飛び出して背刺', done: (S) => S.backstabs >= 1 },
+      { text: '敵がすぐ前で背中を見せたら、特殊ボタン（「背刺」に変わる。PC は B）で飛び出して背刺', done: (S) => S.backstabs >= 1 },
     ],
   },
   cover: {
@@ -169,7 +192,7 @@ export const LESSONS = {
     },
     steps: [
       { text: '壁の近くで壁潛ボタン（PC は E）を押して、壁に背を付ける', done: (S) => S.covered },
-      { text: '敵が前を通り過ぎて背中を見せたら（攻擊ボタンが「背刺」に変わる）、攻擊ボタン（PC は J）で飛び出して背刺', done: (S) => S.backstabs >= 1 },
+      { text: '敵が前を通り過ぎて背中を見せたら、特殊ボタン（「背刺」に変わる。PC は B）で飛び出して背刺', done: (S) => S.backstabs >= 1 },
     ],
   },
   // 必殺技（利用者の指示 2026-11-25）：試合では 1 回だけだが、教練では何度でも使える（me.ultFree）。1 回目は、どの英雄も仮の属性の衝撃波
@@ -185,53 +208,55 @@ export const LESSONS = {
       { text: '必殺技を、2 人以上に当てる', done: (S) => S.ultHits >= 2 },   // 前は「衝撃波で吹き飛ばす」（1 回目の仮の技）。英雄ごとの技は吹き飛ばさない物もある
     ],
   },
-  // 操（③-2。2026-11-28）：試合では刻の報酬で「操」を選ぶと使える（纏の次）。教練では初めから使え、待ち時間が短い（4 秒）
+  // 特殊（2026-12-28 の 2 回目。前は操）：スティックの向きで 4 つ（真ん中・前・後ろ・横）。教練では待ち時間が短い（me.spFree。kits.js の SPECIAL.free 秒）
   control: {
-    name: '操', char: null, desc: '操ボタンで、英雄の属性を操る技を出す（試合では、刻の報酬で纏の次に「操」を選ぶと使える）',
+    name: '特殊', char: null, desc: '特殊ボタンは、スティックの向きで 4 つの技を出す（真ん中は属性を操る技。天啓聖者は治癒）。必殺技の後の衣の間は、特式に替わる',
     bots: [{ char: 'sword', role: 'dummy' }, { char: 'blunt', role: 'dummy' }, { char: 'archer', role: 'dummy' }],
     setup({ me, bots }) {
-      me.ctrl = { cool: 0 }; me.ctrlFree = true;
+      me.spFree = true;
       place(bots[0], me, 3, 0); place(bots[1], me, 4.5, 25); place(bots[2], me, 5, -25);
     },
     steps: [
-      { text: '操ボタン（PC は B）で技を出す（天啓聖者は、神罰雷などの攻める奇跡を当てる）', done: (S) => S.controls >= 1 || S.holyMarks >= 1 },
-      { text: '待ち時間が明けたら、もう一度出す', done: (S) => S.controls >= 2 || S.holyMarks >= 2 },
+      { text: 'スティックを倒さずに特殊ボタン（PC は B）で、真ん中の技を出す', done: (S) => S.specials[0] >= 1 },
+      { text: 'スティックを前に倒して特殊ボタンで、前の技を出す', done: (S) => S.specials[1] >= 1 },
+      { text: 'スティックを後ろ・横に倒して、残りの技も試す（まだ無い技は「まだ無い」と出る）', done: (S) => S.tried[2] && S.tried[3] },
     ],
   },
+  // 防禦（2026-12-28 の 2 回目から英雄の全員。前は蒼溟聖騎の楯だけ）：楯の無い英雄は武器で受ける（3 割通る）。ジャストガード・ジャスト回避
   shield: {
-    name: '防禦', char: 'shield', desc: '楯で攻撃を受け止め、楯擊で返す（蒼溟聖騎）',
+    name: '防禦', char: null, desc: '防禦で攻撃を受け止める（楯の無い英雄は武器で受け、3 割通る）。当たる直前に構えるとジャストガード、当たる直前に避けるとジャスト回避',
     bots: [{ char: 'sword', role: 'attacker' }],   // 紫電劍聖（雙劍）。前は長劍を持たせた（2026-12-01 から武器は英雄ごとに 1 つ）
     setup({ me, bots }) { place(bots[0], me, 8, 0); },   // 8 m 前（まっすぐ 5 m 歩いてもぶつからない）
     steps: [
-      { text: '左手ボタン（防禦。PC は K）を押したまま、敵の攻撃を楯で 3 回受ける', done: (S) => S.guarded >= 3 },
-      { text: '楯擊ボタン（PC は U）で、敵に楯擊を当てる', done: (S) => S.shieldHits >= 1 },
+      { text: '防禦ボタン（PC は K）を押したまま、敵の攻撃を 3 回受ける', done: (S) => S.guarded >= 3 },
+      { text: '攻撃が当たる直前に防禦を構えて、ジャストガードで弾き返す', done: (S) => S.justGuards >= 1 },
+      { text: 'ジャストガードの後すぐに攻擊・強擊・副のどれかを押して、強い技（強化版）を出す', done: (S) => S.justMoves >= 1 },
+      { text: '攻撃が当たる直前に迴避（PC はスペース）して、ジャスト回避（相手が遅くなる）', done: (S) => S.justDodges >= 1 },
     ],
   },
-  // 奇跡（2026-11-17。利用者の指示：祓魔僧の奇跡）：試合では刻の褒美で覚えるが、教練では初めから 4 つ覚えている
+  // 奇跡（2026-11-17。利用者の指示：祓魔僧の奇跡。2026-12-28 の 2 回目から特殊ボタンの向きで唱える：治癒＝真ん中・聖火彈＝前・神罰雷＝後ろ・光壁＝副の 3 段目）
   miracle: {
-    name: '奇跡', char: 'cleric', desc: '左手の護符で奇跡を唱える。替ボタンで唱える奇跡を替える（天啓聖者）',
+    name: '奇跡', char: 'cleric', desc: '天啓聖者の奇跡は特殊ボタン。スティックの向きで治癒（真ん中）・聖火彈（前）・神罰雷（後ろ）。光壁は副の 3 段目（天啓聖者）',
     bots: [{ char: 'polearm', role: 'dummy' }],
     setup({ me, bots }) {
-      me.miracle = { owned: [], sel: 0, cool: {} };   // 試合では初めから全部の奇跡を使えるが、教練では 4 つ（替える順番を手順に合わせる）
-      for (const id of ['flame', 'heal', 'wall', 'revive']) learnMiracle(me, id);
-      selectMiracle(me, 'flame');
-      place(bots[0], me, 3, 0);
+      me.spFree = true;
+      me.stats.hp = Math.round(me.stats.maxHp * 0.6);   // 治癒が効くように
+      place(bots[0], me, 6, 0);
     },
     steps: [
-      { text: '奇跡ボタン（PC は K）で「淨炎」を唱え、鎚矛に清めの炎をまとわせる', done: (S) => S.miracles.flame },
-      { text: '炎をまとった鎚矛で案山子を打ち、燃やす', done: (S) => S.ignited >= 1 },
-      { text: '替ボタン（PC は H）で「治癒」に替えて唱える', done: (S) => S.miracles.heal },
-      { text: '「光壁」に替えて唱え、前に光の壁を張る', done: (S) => S.miracles.wall },
+      { text: 'スティックを倒さずに特殊ボタン（PC は B）で「治癒」を唱える', done: (S) => S.miracles.heal },
+      { text: 'スティックを前に倒して特殊ボタンで「聖火彈」を唱え、案山子に当てる（捕捉ボタンで捕まえると当てやすい）', done: (S) => S.strikeHits.fireball >= 1 },
+      { text: 'スティックを後ろに倒して特殊ボタンで「神罰雷」を唱え、案山子に当てる', done: (S) => S.strikeHits.thunder >= 1 },
+      { text: '副ボタン（PC は U）を 3 回続けて押し、3 段目で「光壁」を張る', done: (S) => S.miracles.wall },
     ],
   },
-  // 奇跡・攻（2026-11-17。奇跡の 2 回目）：天光柱・聖火彈・神罰雷で、離れた案山子を攻める
+  // 奇跡・攻（2026-11-17。奇跡の 2 回目。2026-12-28 の 2 回目から特式＝必殺技の後の光輪の間：蘇生＝真ん中・淨炎＝前・天光柱＝後ろ）
   miracleStrike: {
-    name: '奇跡・攻', char: 'cleric', desc: '天光柱・聖火彈・神罰雷で、離れた敵を攻める（天啓聖者）',
+    name: '奇跡・特式', char: 'cleric', desc: '必殺技の後の光輪の間（30 秒）は、特殊が特式に替わる：蘇生（真ん中）・淨炎（前）・天光柱（後ろ）（天啓聖者。教練では初めから光輪）',
     bots: [{ char: 'polearm', role: 'dummy' }, { char: 'shield', role: 'dummy' }, { char: 'blunt', role: 'dummy' }],
     setup({ me, bots, isFree, insideHouse, heightAt, spawn }) {
-      me.miracle = { owned: [], sel: 0, cool: {} };   // 教練では攻める奇跡の 3 つだけ
-      for (const id of ['pillar', 'fireball', 'thunder']) learnMiracle(me, id);
-      selectMiracle(me, 'pillar');
+      me.spFree = true;
+      me.aura = { kind: 'holy', left: 1e6, time: 30 };   // 教練では光輪が消えない
       // 開けた所を探す：前 18 m・左右 3 m に、木・岩・家が無く、地面の高さがほぼ同じ所（火の玉と雷の槍が、途中の物に当たらないように）
       const open = (x, z, h0) => (!isFree || isFree(x, z, 0.9)) && !(insideHouse && insideHouse(x, z)) && (!heightAt || Math.abs(heightAt(x, z) - h0) < 1.0);
       const lane = (x, z, yaw) => {
@@ -249,9 +274,9 @@ export const LESSONS = {
       place(bots[0], me, 10, 0); place(bots[1], me, 13, 12); place(bots[2], me, 15, -10);
     },
     steps: [
-      { text: '奇跡ボタン（PC は K）で「天光柱」を唱え、降ってくる光の柱を案山子に当てる', done: (S) => S.strikeHits.pillar >= 1 },
-      { text: '替ボタン（PC は H）で「聖火彈」に替えて唱え、火の玉を案山子に当てる', done: (S) => S.strikeHits.fireball >= 1 },
-      { text: '「神罰雷」に替えて、案山子を狙って雷の槍を投げ、当てる', done: (S) => S.strikeHits.thunder >= 1 },
+      { text: 'スティックを前に倒して特殊ボタン（PC は B）で「淨炎」を唱え、鎚矛に清めの炎をまとわせる', done: (S) => S.miracles.flame },
+      { text: '炎をまとった鎚矛で案山子を打ち、燃やす', done: (S) => S.ignited >= 1 },
+      { text: 'スティックを後ろに倒して特殊ボタンで「天光柱」を唱え、光の柱を案山子に当てる（捕捉ボタンで捕まえると当てやすい）', done: (S) => S.strikeHits.pillar >= 1 },
     ],
   },
   // 耕屍を操作する（2026-12-05。利用者の指示「チュートリアルで、キャラかクリーチャーかを選び、操作できる」）：大廳の教練で「魔物」を選ぶと出る。
@@ -456,7 +481,7 @@ export const LESSONS = {
   },
 };
 /** 大廳に並べる順（creature の教練は、大廳で「魔物」を選んだ時だけ出る） */
-export const LESSON_ORDER = ['basic', 'fatal', 'backstab', 'search', 'searchBed', 'ambush', 'cover', 'ult', 'control', 'shield', 'miracle', 'miracleStrike', 'farmer', 'preacher', 'thrall', 'thicket', 'cage', 'hatchet', 'headsman', 'forkman', 'torchman'];
+export const LESSON_ORDER = ['basic', 'combo', 'fatal', 'backstab', 'search', 'searchBed', 'ambush', 'cover', 'ult', 'control', 'shield', 'miracle', 'miracleStrike', 'farmer', 'preacher', 'thrall', 'thicket', 'cage', 'hatchet', 'headsman', 'forkman', 'torchman'];
 
 /** 相手を、自分の向きから右へ ang 度の向きに d m、さらに右へ side m ずらして置き、こちらを向かせる */
 function place(f, me, d, ang = 0, side = 0) {
@@ -534,9 +559,11 @@ export function createTutorBot(f, role, me, { real = false } = {}) {
  * @param {object} lesson LESSONS の 1 つ
  * @param {{ me, combat, cover, match, hiding }} o
  */
-export function createTutorState(lesson, { me, combat, cover, match }) {
+export function createTutorState(lesson, { me, combat, cover, match, bots = null }) {
   const S = { moved: 0, turned: 0, sprinted: false, hits: 0, dodges: 0, inside: false, searched: 0, kills: 0, covered: false, hid: false,
     fatals: 0, backstabs: 0, guardBreaks: 0, backReady: false, guarded: 0, ult: false, ultHits: 0, shieldHits: 0, controls: 0, holyMarks: 0,
+    kitTop: { n: -1, h: -1, s: -1 }, kitHits: { n: 0, h: 0, s: 0 }, skipped: false, combos: 0, specials: [0, 0, 0, 0], tried: [false, false, false, false],   // 英雄の技（2026-12-28 の 2 回目）
+    justGuards: 0, justMoves: 0, justDodges: 0,
     miracles: {}, ignited: 0, strikeHits: { pillar: 0, fireball: 0, thunder: 0 },
     blown: 0, slammed: 0, hooked: 0, bleeds: 0,     // 耕屍の教練：吹き飛ばした・叩きつけた・引き倒した・出血させた
     pushes: 0, zealous: false, summons: 0, curseHits: 0, chains: 0, cursedKills: 0,   // 誦屍の教練：押し返した・狂信になった・呼んだ・呪詛が当たった・連鎖させた・呪い殺した
@@ -558,6 +585,29 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
     if (target === me && guarded) S.guarded++;
   });
   combat.on('ult', ({ fighter }) => { if (fighter === me) S.ult = true; });
+  // 英雄の技（2026-12-28 の 2 回目。game/hero-moves.js）
+  let prevMove = null;
+  combat.on('kitMove', ({ fighter, kind, step }) => {
+    if (fighter !== me) return;
+    S.kitTop[kind] = Math.max(S.kitTop[kind] ?? -1, step);
+    if (kind === 'n' && step === 2 && prevMove?.kind === 'h') S.skipped = true;   // 攻 → 強（2 段目扱い）→ 攻の 3 段目
+    prevMove = { kind, step };
+  });
+  combat.on('hit', ({ attacker, target, kind }) => {
+    if (attacker !== me || target === me) return;
+    if (kind === 'arrow' && me.char === 'archer') S.kitHits.h++;   // 天翔弓聖の強擊は弓（矢は放った後に当たる）
+    else if (me.action?.kit && me.action.kind === 'attack') S.kitHits[me.action.kit]++;
+  });
+  combat.on('comboFinish', ({ fighter, combo }) => {
+    if (fighter !== me) return;
+    const c = KITS[me.char]?.combos.find((e) => e.name === combo);
+    if (c && c.seq !== 'nnnnn') S.combos++;
+  });
+  combat.on('special', ({ fighter, slot }) => { if (fighter === me) { S.specials[slot]++; S.tried[slot] = true; } });
+  combat.on('specialDenied', ({ fighter, slot }) => { if (fighter === me) S.tried[slot] = true; });
+  combat.on('justGuard', ({ fighter }) => { if (fighter === me) S.justGuards++; });
+  combat.on('justMove', ({ fighter }) => { if (fighter === me) S.justMoves++; });
+  combat.on('justDodge', ({ fighter }) => { if (fighter === me) S.justDodges++; });   // fighter：避けた人
   combat.on('ctrlFx', ({ fighter, phase }) => { if (fighter === me && phase !== 'end') S.controls++; });   // 操の技が効いた
   combat.on('buildup', ({ el, by }) => { if (by === me && el === 'holy' && me.ctrl && me.char === 'cleric') S.holyMarks++; });   // 祓魔僧の聖化：眩を溜めた
   combat.on('shieldStrike', ({ fighter, hits }) => { if (fighter === me && hits) S.shieldHits++; });   // 楯擊・楯押が当たった
@@ -649,7 +699,15 @@ export function createTutorState(lesson, { me, combat, cover, match }) {
       if (insideHouse && insideHouse(me.x, me.z)) S.inside = true;
       if (me.hidden) S.hid = true;
       if (me.zeal > 0) S.zealous = true;   // 讀經で狂信になった（誦屍）
-      if (!S.backReady && combat.criticalTarget?.(me)?.type === 'back') S.backReady = true;   // 背後を取った（攻擊ボタンが「背刺」）
+      if (!S.backReady && combat.criticalTarget?.(me)?.type === 'back') S.backReady = true;   // 背後を取った（魔物は攻擊ボタンが「背刺」）
+      // 英雄（2026-12-28 の 2 回目。背刺は特殊攻撃だけ）：背中を見せている敵の 8 m 以内に入った
+      if (!S.backReady && KITS[me.char] && !me.creature) {
+        for (const t of bots || []) {
+          if (!t.alive || t === me) continue;
+          const d = Math.hypot(t.x - me.x, t.z - me.z);
+          if (d < 8 && Math.abs(wrap(yawTo(t, me.x, me.z) - t.yaw)) > 110) S.backReady = true;
+        }
+      }
       // 教練では自分は倒れない：体力が 3 割を切ったら戻す
       if (me.alive && me.stats.hp < me.stats.maxHp * 0.3) me.stats.hp = me.stats.maxHp;
       let moved = false;

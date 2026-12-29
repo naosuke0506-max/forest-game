@@ -26,6 +26,9 @@ export function techStrike(weaponId, tech, i, charge = 0) {
 export function interruptTech(f) {
   f._press = null;
   f._queued = false;
+  // 英雄の連擊（2026-12-28 の 2 回目。game/chains.js）：ひるむ・回避・防禦で、段は 1 段目へ戻り、先に押しておいた段も忘れる
+  f._queue = null;
+  if (f._chain) { f._chain.last = {}; f._chain.gap = {}; f._chain.seq = []; f._chain.until = -1; }
 }
 
 /** 技を 1 つ始める。paid：スタミナはもう払った（溜攻撃 1 は溜め始めに払う） */

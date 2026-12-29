@@ -46,8 +46,7 @@ export function createTrainingPanel({ me, onAction }) {
           ${opt('data-self="fill"', '滿', '今すぐ満タン')}
           ${opt('data-self="full" aria-pressed="false"', '常滿', 'いつも満タン')}
           ${beastMe ? '' : opt('data-self="enchant" aria-pressed="false"', '纏', `${el}を纏う`)}
-          ${beastMe || me.char === 'cleric' ? '' : opt('data-self="control" aria-pressed="false"', '操', '操の技')}
-          ${!beastMe && me.char === 'cleric' ? opt('data-self="control" aria-pressed="false"', '操', '奇跡が強まる') : ''}
+          ${beastMe ? '' : opt('data-self="control" aria-pressed="false"', '速', '特殊の待ち時間を短く')}
         </div></section>
       <section class="tr-sec"><h4>${ruby('連鎖')}<small class="sub">続けて当てた数</small></h4>
         <div class="tr-best"><span>最高 <b id="train-best">0</b> 連</span>${opt('data-act="reset"', '消', '最高を 0 に')}</div></section>

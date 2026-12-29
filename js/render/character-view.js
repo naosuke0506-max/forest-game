@@ -10,6 +10,7 @@ import { stanceShape } from '../game/stance.js';
 import { createWeaponModel, createShieldModel, createArrowModel } from './weapons.js';
 import { COVER_SPEED } from '../game/cover.js';
 import { ATTACK_KINDS } from '../game/movement.js';
+import { KITS, JUST } from '../game/kits.js';
 import { BUILD } from '../version.js';
 import { CHARACTERS } from '../game/data.js';
 import { loadCape, createCape } from './cape.js';
@@ -399,7 +400,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     if (spinePath && body.anim.addLayer) {
       upper = body.anim.addLayer('upper', 0, { [spinePath]: { children: true } }, pc.ANIM_LAYER_OVERWRITE);
       for (const [name, c] of Object.entries(clipMeta)) {
-        if (!(name === 'guard' || name === 'draw' || name === 'door' || /(^|_)(idle|walk|run)$/.test(name))) continue;
+        if (!(name === 'guard' || name === 'draw' || name === 'door' || name === KITS[fighter.char]?.guardClip || /(^|_)(idle|walk|run)$/.test(name))) continue;   // guardClip：楯も guard の動きも無い英雄の構え
         const track = tracks.get(name);
         if (track) body.anim.assignAnimation(name, track, 'upper', 1, c.loop);
       }
@@ -440,9 +441,13 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   // snap：動き終わりに体の位置と向きが移った（滑斬・引きずり出されて起き上がるなど。fighter.snapPose）。次の動きへは混ぜずにすぐ移る（移った所で姿が合っている）
   let snap = false;
   let rideDropped = null;   // 鎖童の騎頸で、肩から落ちた所から流し直した行動（combat.js の ride の drop）
+  // 動きの速さ（2026-12-28 の 2 回目）：決めた速さ（baseSpeed）に、ジャスト回避された人のスロー（JUST.slow）と、
+  // ジャストガードの後の強化版の速さ（action.rate）を掛ける（毎フレーム、変わったら掛け直す）
+  let baseSpeed = 1, rateK = 1;
+  const setSpeed = (v) => { baseSpeed = v; body.anim.speed = v * rateK; };
   const play = (name, speed = 1, blend = BLEND) => {
     if (!has(name)) return;
-    body.anim.speed = speed;
+    setSpeed(speed);
     if (name !== current) {
       body.anim.baseLayer.transition(name, snap ? 0 : blend);
       current = name;
@@ -452,7 +457,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   // 同じ動きを最初から流し直す（攻撃が続いたとき・ひるみが重なったとき）
   const restart = (name, speed = 1, from = 0) => {
     if (!has(name)) return;
-    body.anim.speed = speed;
+    setSpeed(speed);
     body.anim.baseLayer.transition(name, snap ? 0 : 0.08, from);   // from：動きのこの秒から流す（致命攻撃の続きなど）
     current = name;
     snap = false;
@@ -460,7 +465,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   /** 動きの at 秒の姿で止める（床に仰向けで無防備な間など） */
   const holdAt = (name, at, blend = 0.12) => {
     if (!has(name)) return;
-    body.anim.speed = 0;
+    setSpeed(0);
     body.anim.baseLayer.transition(name, snap ? 0 : blend, at);
     current = name;
     snap = false;
@@ -864,6 +869,8 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
         weaponHolder.setLocalScale(k, k, k);
       }
       if (stopLeft > 0) stopLeft = Math.max(0, stopLeft - dt);
+      const k = (fighter.slowed > 0 ? JUST.slow : 1) * (fighter.action?.rate || 1);
+      if (k !== rateK && !paused && body.anim) { rateK = k; body.anim.speed = baseSpeed * k; }
       if (body.anim && body.anim.playing !== !(stopLeft > 0)) body.anim.playing = !(stopLeft > 0);
       if (paused) { updateCape(0); return; }   // 時間が止まっている（刻が変わった直後）：姿もそのまま（マントも止める。鎖も止める）
       if (directed) { updateCape(dt); return; }  // 圖鑑：選んだ動きをそのまま流す（時刻は圖鑑が動かす。マントはその動きに合わせて揺らす）
@@ -985,7 +992,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       const want = (directed && weaponOfClip(directed)) || fighter.weapon;
       if (want !== shownWeapon) showWeapon(want);
       if (!directed) { current = ''; return; }
-      body.anim.speed = 1;
+      setSpeed(1);
       body.anim.baseLayer.transition(directed, 0.12, 0);
       current = directed;
     },
@@ -1114,19 +1121,19 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
           body.anim.baseLayer.transition('stagger', 0.12, dur * 0.42);
           current = 'stagger#hold';
         }
-        body.anim.speed = 0;
+        setSpeed(0);
         body.anim.baseLayer.activeStateCurrentTime = dur * (0.42 + 0.025 * Math.sin(performance.now() * 0.045));
         lastAction = fighter.action;
         paraHeld = true;
         return;
       }
-      if (paraHeld) { paraHeld = false; body.anim.speed = 1; current = ''; }
+      if (paraHeld) { paraHeld = false; setSpeed(1); current = ''; }
       // 隠れている：隠れる動きの最後の姿（タンスの中に立つ・ベッドの下に伏せる）のまま。隠れる動きを見ていなかった（初めから
       // 隠れていた）ときは、その動きの最後へ飛ぶ
       if (hid) {
         const inClip = (HIDE_ACTS[hid.kind] || HIDE_ACTS.wardrobe).inClip;
         if (current !== inClip && has(inClip)) {
-          body.anim.speed = 1;
+          setSpeed(1);
           body.anim.baseLayer.transition(inClip, 0, 0.999);
           current = inClip;
         }
@@ -1223,7 +1230,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       // 引きずり出されて床に仰向け（無防備）：引きずり出される動きの hold 秒の姿で止める（引きずり出される動きの続きなら、そこまで流してから止める）
       if (a?.kind === 'downed') {
         if (a !== lastAction) { lastAction = a; if (current !== a.clip) holdAt(a.clip, a.hold, 0); }
-        if (current === a.clip && body.anim.speed > 0 && body.anim.baseLayer.activeStateCurrentTime >= a.hold) body.anim.speed = 0;
+        if (current === a.clip && body.anim.speed > 0 && body.anim.baseLayer.activeStateCurrentTime >= a.hold) setSpeed(0);
         return;
       }
       // 致命攻撃・背刺をされる：攻める人が寄る間と、刺される時刻を合わせて待つ間（delay）は、今の姿（床に倒れていればその姿）のまま。
@@ -1235,7 +1242,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
             lastPhase = 'wait';
             if (a.down) { if (current !== a.down.clip) holdAt(a.down.clip, a.down.hold, 0); }
             // 崩し・よろめきの途中（無防備）なら、その姿のまま、ゆっくり流して待つ（構え直して見えないように）
-            else if (/^(guard_break|stagger|hit_h)/.test(current || '')) body.anim.speed = 0.3;
+            else if (/^(guard_break|stagger|hit_h)/.test(current || '')) setSpeed(0.3);
             else play(loco('idle'), 1, 0.15);
           } else {
             lastPhase = 'go';
@@ -1254,7 +1261,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
         else if (!P.pre && a.t >= ultAt) {
           ultPhase = 'go';
           const L = clip(P.clip)?.duration ?? 1;
-          body.anim.speed = Math.max(0.8, Math.min(1.6, (L - P.hit) / Math.max(0.2, ultTime - ultAt)));   // 放った後は、残りの時間に合わせる
+          setSpeed(Math.max(0.8, Math.min(1.6, (L - P.hit) / Math.max(0.2, ultTime - ultAt))));   // 放った後は、残りの時間に合わせる
         }
       }
       // 劍騎士「雷霆一閃」：体に戻って構えた所から、踏み込んで斬る動き（雙劍は前の奧義の交差滑斬、長劍は ls_flash）
@@ -1290,6 +1297,10 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
           // 技（片手劍・長劍・鎚矛・戰鎚・長柄鎚・短劍）：動きを作った速さのまま流す（data.js の TECHNIQUES の time が動きの長さ）
           const name = a.tech.clip;
           if (has(name)) restart(name, clip(name).duration / a.tech.time);
+        } else if (a.kind === 'leap') {
+          // 飛びかかる（2026-12-28 の 2 回目。game/hero-moves.js）：構えの動き（技の表の lead）を跳ぶ長さに合わせて流す。無ければ全速力の脚
+          const name = a.clip && has(a.clip) ? a.clip : has('sprint') ? 'sprint' : null;
+          if (name) restart(name, a.clip ? clip(name).duration / Math.max(0.2, a.time) : 1.4);
         } else if (a.kind === 'shield') {
           // 楯の技（楯擊・楯押）：動きを作った速さのまま
           const name = a.skill.clip;
@@ -1303,7 +1314,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
           const out = set?.charge.clip;
           if (set?.charge2.hold && has(set.charge2.hold)) play(set.charge2.hold, 1, 0.15);
           else if (out && current !== out && has(out)) {
-            body.anim.speed = 1;
+            setSpeed(1);
             body.anim.baseLayer.transition(out, 0.15, clip(out).duration * 0.98);
             current = out;
           }
@@ -1375,7 +1386,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
           play(L.name, L.rate, 0.15);
           if (setUpper('draw', 0.1)) upper.activeStateCurrentTime = at;
         } else if (current !== 'draw') {
-          body.anim.speed = dur / WEAPONS[fighter.weapon].drawTime;
+          setSpeed(dur / WEAPONS[fighter.weapon].drawTime);
           body.anim.baseLayer.transition('draw', 0.15, at);
           current = 'draw';
         }
@@ -1385,12 +1396,14 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       lastAction = null;
 
       // 防禦：止まっていれば全身の構え。歩いている間は、脚は歩き・後ろ歩き・横歩き、上半身は構え（足が止まったまま滑らない）
-      if (fighter.guarding && has('guard')) {
+      // 楯の無い英雄も武器で構える（2026-12-28 の 2 回目）。guard の動きが無い天翔弓聖は、技の表の guardClip（短劍の溜めの構え）
+      const gClip = has('guard') ? 'guard' : KITS[fighter.char]?.guardClip;
+      if (fighter.guarding && gClip && has(gClip)) {
         if (vel > 0.25 && upper && fighter.stance === 'stand') {
           const L = legs(sc, false);
           play(L.name, L.rate, 0.15);
-          setUpper('guard');
-        } else play('guard', 1);
+          setUpper(gClip);
+        } else play(gClip, 1);
         return;
       }
 

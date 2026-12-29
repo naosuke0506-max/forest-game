@@ -868,9 +868,9 @@ small.sub { display: block; margin: 4px 0 0; font-size: 12px; font-weight: 400; 
   font: 600 11px/1 var(--serif); letter-spacing: .08em; color: #f3dc9a; text-shadow: 0 1px 2px #000, 0 0 4px #000; }
 .act-btn.dodge { right: calc(37px + var(--safe-r)); bottom: calc(205px + var(--safe-b)); width: 80px; height: 80px; --lb: 14px;
   --c1: #74c48c; --c2: #2c7646; --c3: #0d2c18; }
-/* 必殺（必殺技。2026-11-25）：攻擊の左上（内の弧。前の技能ボタンの所）。英雄の属性の色（--c1〜--c3・--uc は match-session.js が入れる）と紋。
+/* 必殺（必殺技。2026-11-25。2026-12-28 の 2 回目から外の弧の上＝迴避の左上。内の弧は強擊に譲った）。英雄の属性の色（--c1〜--c3・--uc は match-session.js が入れる）と紋。
    使える間は英雄の色にゆっくり脈打ち、輪の上を光が回る。右上に残りの回数。使い切ると暗い。必殺技の間は明るく光る */
-.act-btn.ult { right: calc(151px + var(--safe-r)); bottom: calc(172px + var(--safe-b)); width: 76px; height: 76px; --lb: 13px;
+.act-btn.ult { right: calc(131px + var(--safe-r)); bottom: calc(297px + var(--safe-b)); width: 76px; height: 76px; --lb: 13px;
   --c1: #e0c070; --c2: #8a6a26; --c3: #2a1e08; --uc: #ffd970; color: #fff; }
 .act-btn.ult .ab-icon { width: 60%; height: 60%; filter: drop-shadow(0 0 4px var(--c3)) drop-shadow(0 2px 2px rgba(0, 0, 0, .8)); }
 .act-btn.ult .ab-count { position: absolute; right: -6px; top: -6px; z-index: 3; min-width: 22px; height: 22px; padding: 0 5px; box-sizing: border-box;
@@ -890,21 +890,41 @@ small.sub { display: block; margin: 4px 0 0; font-size: 12px; font-weight: 400; 
 .act-btn.sprint { right: calc(25px + var(--safe-r)); bottom: calc(323px + var(--safe-b)); width: 68px; height: 68px;
   --c1: #dcba60; --c2: #8a661f; --c3: #2e2008; }
 .act-btn.sprint.armed { filter: brightness(1.25); }
-/* 操（属性を操る技。2026-11-28）：攻擊の外の弧の左（楯擊・替の左、角燈の上）。属性の色（--c1〜--c3 は js が書く）。
-   待ち時間の間は影（--cd）と残りの秒、使っている間は明るく光る */
-.act-btn.ctrl { right: calc(368px + var(--safe-r)); bottom: calc(180px + var(--safe-b)); width: 68px; height: 68px; --lb: 12px;
+/* 特殊（英雄。2026-12-28 の 2 回目。前は操）：外の弧（強擊の左上）。属性の色（--c1〜--c3 は js が書く）。
+   スティックの向きの技の名前（札）と、向きの印（.ab-dir：中・前・後・横）。待ち時間の間は影（--cd）と残りの秒、使っている間は明るく光る。
+   衣の間（特式）は金の縁、まだ無い技（.planned）は暗い */
+.act-btn.ctrl { right: calc(238px + var(--safe-r)); bottom: calc(225px + var(--safe-b)); width: 68px; height: 68px; --lb: 12px;
   --c1: #9ab0c8; --c2: #3e5468; --c3: #121c26; }
 .act-btn.ctrl.ready .ab-icon { filter: drop-shadow(0 0 5px var(--uc, #fff)); }
+.act-btn.ctrl .ab-dir { position: absolute; left: 50%; top: -15px; transform: translateX(-50%); white-space: nowrap; z-index: 3;
+  font: 600 11px/1 var(--serif); letter-spacing: .1em; color: #f3dc9a; text-shadow: 0 1px 2px #000, 0 0 4px #000; }
+.act-btn.ctrl.planned { filter: saturate(.2) brightness(.6); }
+.act-btn.ctrl.ex { --halo: 0 0 0 3px rgba(255, 220, 140, .85), 0 0 14px 4px rgba(255, 210, 120, .5); }
 .act-btn.ctrl.on { filter: brightness(1.35); animation: none; box-shadow: 0 0 24px calc(var(--ring) + 6px) var(--uc, #fff), var(--sh-base), var(--halo); }
-/* 姿勢（しゃがむ・伏せる）：外の弧のいちばん下（左手の左）。しゃがむ・伏せている間は明るい */
-.act-btn.stance { right: calc(293px + var(--safe-r)); bottom: calc(83px + var(--safe-b)); width: 66px; height: 66px; --lb: 12px;
+/* 姿勢（しゃがむ・伏せる）：外の弧のいちばん下（防禦の左下）。しゃがむ・伏せている間は明るい */
+.act-btn.stance { right: calc(297px + var(--safe-r)); bottom: calc(17px + var(--safe-b)); width: 66px; height: 66px; --lb: 12px;
   --c1: #9aa290; --c2: #485040; --c3: #171b14; }
 .act-btn.stance.low { --c1: #c8d2b4; --c2: #6c7a58; --c3: #252c1c; --sh-glow: 0 0 16px calc(var(--ring) + 3px) rgba(243, 220, 154, .5); }
 /* 潛伏・壁潛・出る・離壁：隠れ場所・壁の近くで出る。目に留まるよう、ゆっくり脈打つ */
-.act-btn.use { right: calc(217px + var(--safe-r)); bottom: calc(255px + var(--safe-b)); width: 76px; height: 76px;
+.act-btn.use { right: calc(342px + var(--safe-r)); bottom: calc(202px + var(--safe-b)); width: 76px; height: 76px;
   --c1: #b49c66; --c2: #524224; --c3: #1a140a; animation: btnPulse 1.6s ease-in-out infinite; }
-.act-btn.shield { right: calc(279px + var(--safe-r)); bottom: calc(170px + var(--safe-b)); width: 68px; height: 68px; --lb: 12px;
+/* 副（英雄の 3 つ目の連擊。2026-12-28 の 2 回目。前は楯擊だけ）：外の弧のいちばん左（防禦の左上）。楯は青、ほかは鋼 */
+.act-btn.shield { right: calc(272px + var(--safe-r)); bottom: calc(109px + var(--safe-b)); width: 68px; height: 68px; --lb: 12px;
   --c1: #7ba2e0; --c2: #2f5098; --c3: #101c3c; }
+.act-btn.shield.steel { --c1: #a9b3bd; --c2: #4c5866; --c3: #161c24; }
+/* 強擊（英雄。2026-12-28 の 2 回目）：内の弧（攻擊の左上・前の必殺の所）。銅。溜めている間は明るく光る */
+.act-btn.heavy { right: calc(164px + var(--safe-r)); bottom: calc(161px + var(--safe-b)); width: 72px; height: 72px; --lb: 13px;
+  --c1: #e0924a; --c2: #8a4416; --c3: #2c1206; }
+.act-btn.heavy.on { filter: brightness(1.3); }
+/* 連擊の段の点（攻擊ボタンの真下。真ん中に置くと三人称で自分の体に隠れ、攻擊ボタンの上は迴避の札と重なった）：今の連擊の種類の段の数だけ並び、済んだ段は塗る。次に出る段は輪が光る。
+   コントローラーの間（ボタンが隠れる）は画面の下の真ん中 */
+.steps { position: absolute; right: calc(92px + var(--safe-r)); bottom: calc(4px + var(--safe-b)); transform: translateX(50%); display: flex; gap: 5px; pointer-events: none; z-index: 4;
+  padding: 3px 7px; border-radius: 9px; background: rgba(10, 8, 5, .45); transition: opacity .25s; }
+.steps i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid rgba(217, 180, 95, .75); box-sizing: border-box; }
+.steps i.done { background: radial-gradient(circle at 35% 30%, #fff0c0, var(--kc, #e0a050)); border-color: #f3dc9a; }
+.steps i.next { box-shadow: 0 0 6px 2px rgba(255, 220, 140, .8); }
+.steps.n { --kc: #e05a40; } .steps.h { --kc: #e0924a; } .steps.s { --kc: #7ba2e0; }
+.steps.fade { opacity: 0; }
 .act-btn.search { right: calc(310px + var(--safe-r)); bottom: calc(301px + var(--safe-b)); width: 70px; height: 70px; --lb: 12px;
   --c1: #968cc0; --c2: #403666; --c3: #151126; }
 /* 扉：家の扉の近くにいる間だけ出る（開ける・閉める）。木の色 */
@@ -1056,6 +1076,14 @@ canvas.heat { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 12;
   background: radial-gradient(ellipse at 50% 50%, rgba(255, 255, 255, .55), rgba(235, 245, 255, .25) 55%, rgba(255, 255, 255, 0) 80%); }
 .perfect.on { animation: perfectFlash .45s ease-out; }
 @keyframes perfectFlash { 0% { opacity: 0; } 12% { opacity: 1; } 100% { opacity: 0; } }
+/* ジャスト回避（2026-12-28 の 2 回目）：攻めた相手がスローの間、世界の色が抜けて少し暗くなる（#app は 3D の画面。画面の部品はそのまま） */
+#app { transition: filter .2s ease-out; }
+body.just-slow #app { filter: saturate(.22) contrast(1.1) brightness(.9); }
+.perfect.slow { background: radial-gradient(ellipse at 50% 50%, rgba(255, 255, 255, 0) 45%, rgba(60, 110, 170, .35) 80%, rgba(10, 20, 40, .7)); }
+/* ジャストガード：金の閃き */
+.perfect.jg { background: radial-gradient(ellipse at 50% 55%, rgba(255, 236, 170, .6), rgba(240, 190, 90, .25) 45%, rgba(255, 255, 255, 0) 75%); }
+/* コンボの締め：縁が属性の色で光る（--el） */
+.perfect.fin { background: radial-gradient(ellipse at 50% 50%, rgba(255, 255, 255, 0) 50%, var(--el, rgba(255, 220, 150, .5)) 100%); }
 .hurt { position: absolute; inset: 0; pointer-events: none; opacity: 0; box-shadow: inset 0 0 120px 30px rgba(200, 20, 10, .75); transition: opacity .25s; }
 .spectate {
   position: absolute; left: 50%; transform: translateX(-50%); top: calc(70px + var(--safe-t));
@@ -1173,6 +1201,7 @@ canvas.heat { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 12;
 /* コントローラーで遊ぶ間（2026-12-03。js/input/gamepad.js が body に .pad を付ける。画面に触れると外れる）：
    風景が広く見えるよう、試合の画面のボタンと移動スティックを隠し、右下に小さな札だけを出す（js/ui/pad-hud.js） */
 body.pad #hud .act-btn, body.pad #hud .icon-btn, body.pad #stick { display: none !important; }
+body.pad #hud .steps { right: auto; left: 50%; bottom: calc(22px + var(--safe-b)); transform: translateX(-50%); }
 /* 選ぶ画面で、十字キーで選んでいる部品（○ で押す） */
 .pad-focus { outline: 2px solid var(--gold-hi) !important; outline-offset: 3px; box-shadow: 0 0 0 5px rgba(217, 180, 95, .28), 0 0 18px rgba(243, 220, 154, .45) !important; }
 .padbar { position: absolute; right: calc(18px + var(--safe-r)); bottom: calc(18px + var(--safe-b)); display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
