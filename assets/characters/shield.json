@@ -278,6 +278,56 @@
    "loop": false,
    "speed": 0.0
   },
+  "sh2_whip": {
+   "duration": 1.0,
+   "loop": false,
+   "speed": 0.0
+  },
+  "sh2_dive_in": {
+   "duration": 0.4,
+   "loop": false,
+   "speed": 0.0
+  },
+  "sh2_dive_out": {
+   "duration": 0.8667,
+   "loop": false,
+   "speed": 0.0
+  },
+  "sh2_mirror": {
+   "duration": 1.3,
+   "loop": false,
+   "speed": 0.0
+  },
+  "sh2_surf": {
+   "duration": 1.0,
+   "loop": false,
+   "speed": 0.0
+  },
+  "sh2_dragon": {
+   "duration": 1.6,
+   "loop": false,
+   "speed": 0.0
+  },
+  "sh2_sphere_in": {
+   "duration": 0.4667,
+   "loop": false,
+   "speed": 0.0
+  },
+  "sh2_sphere_hold": {
+   "duration": 1.0,
+   "loop": true,
+   "speed": 0.0
+  },
+  "sh2_sphere_out": {
+   "duration": 0.8,
+   "loop": false,
+   "speed": 0.0
+  },
+  "sh2_tide": {
+   "duration": 1.8,
+   "loop": false,
+   "speed": 0.0
+  },
   "hit_l_f": {
    "duration": 0.4667,
    "loop": false,
