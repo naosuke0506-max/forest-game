@@ -94,6 +94,71 @@ function waveMesh(device) {
 }
 
 /**
+ * 円盤（半径 1。蒼溟聖騎の特殊・特式。2026-12-29）。vertical：縦（XY の面。水鏡）、ちがえば横（XZ の面。水たまり）。
+ * 縁が少し濃く、外の端は透ける（頂点の a）。筋の絵は外へ流れる向き（v が半径）
+ */
+function discMesh(device, vertical) {
+  const N = 40, R = [0, 0.4, 0.72, 0.9, 1.0], A = [0.5, 0.55, 0.72, 0.95, 0];
+  const pos = [], uv = [], col = [], idx = [];
+  for (let j = 0; j < R.length; j++) {
+    for (let i = 0; i <= N; i++) {
+      const t = (i / N) * Math.PI * 2, c = Math.cos(t) * R[j], s = Math.sin(t) * R[j];
+      if (vertical) pos.push(c, s, 0); else pos.push(c, 0, s);
+      uv.push(i / N * 4, R[j] * 1.5); col.push(1, 1, 1, A[j]);
+    }
+  }
+  for (let j = 0; j < R.length - 1; j++) for (let i = 0; i < N; i++) {
+    const a = j * (N + 1) + i, b = a + N + 1;
+    idx.push(a, b, a + 1, a + 1, b, b + 1);
+  }
+  const m = new pc.Mesh(device);
+  m.setPositions(pos); m.setUvs(0, uv); m.setColors(col); m.setIndices(idx);
+  m.update(pc.PRIMITIVE_TRIANGLES);
+  return m;
+}
+/** 球（半径 1。天水鏡）。筋は斜めに貼る */
+function sphereMesh(device) {
+  const NU = 28, NV = 14, pos = [], uv = [], col = [], idx = [];
+  for (let j = 0; j <= NV; j++) {
+    const v = j / NV, th = v * Math.PI, y = Math.cos(th), r = Math.sin(th);
+    for (let i = 0; i <= NU; i++) {
+      const t = (i / NU) * Math.PI * 2;
+      pos.push(Math.cos(t) * r, y, Math.sin(t) * r); uv.push(i / NU * 4 + v * 1.2, v * 2); col.push(1, 1, 1, 0.75 + 0.25 * r);
+    }
+  }
+  for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+    const a = j * (NU + 1) + i, b = a + NU + 1;
+    idx.push(a, b, a + 1, a + 1, b, b + 1);
+  }
+  const m = new pc.Mesh(device);
+  m.setPositions(pos); m.setUvs(0, uv); m.setColors(col); m.setIndices(idx);
+  m.update(pc.PRIMITIVE_TRIANGLES);
+  return m;
+}
+/**
+ * 波頭（大海流）：横 x −1〜1・高さ 1・前は −z。後ろはゆるく上り、頂から前へ巻いて落ちる（前の面は少しえぐれる）。両端は低く透ける
+ */
+function crestMesh(device) {
+  const N = 24, P = [[1.0, 0, 0], [0.6, 0.35, 0.55], [0.2, 0.75, 0.85], [-0.15, 1.0, 0.95], [-0.38, 0.96, 0.9], [-0.55, 0.72, 0.75], [-0.6, 0.38, 0.55], [-0.52, 0, 0]];
+  const pos = [], uv = [], col = [], idx = [];
+  for (let j = 0; j < P.length; j++) {
+    const [z, y, a] = P[j];
+    for (let i = 0; i <= N; i++) {
+      const x = -1 + (2 * i) / N, e = 1 - Math.pow(Math.abs(x), 4);
+      pos.push(x, y * (0.45 + 0.55 * e), z); uv.push(i / N * 3, j / (P.length - 1) * 1.5); col.push(1, 1, 1, a * Math.min(1, e * 1.6));
+    }
+  }
+  for (let j = 0; j < P.length - 1; j++) for (let i = 0; i < N; i++) {
+    const a = j * (N + 1) + i, b = a + N + 1;
+    idx.push(a, b, a + 1, a + 1, b, b + 1);
+  }
+  const m = new pc.Mesh(device);
+  m.setPositions(pos); m.setUvs(0, uv); m.setColors(col); m.setIndices(idx);
+  m.update(pc.PRIMITIVE_TRIANGLES);
+  return m;
+}
+
+/**
  * @param {pc.AppBase} app
  * @param {{ combat, fighters, views: Map, camera: pc.Entity, fx: object, me?: object, firstPerson?: () => boolean }} o fx：render/ult-fx.js
  */
@@ -520,6 +585,325 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
     fx.glow(x, y, z, 1.2, 0.18, [0.85, 1, 0.9]);
     for (let i = 0; i < 12; i++) burstSpark(x, y, z, i % 2 ? WIND : [1, 1, 1], 5);
   });
+
+  // ===================== 蒼溟聖騎の特殊・特式（4 回目。2026-12-29。game/hero-arts.js の行動 art と知らせ 'waterArt'） =====================
+  //   潜潮・深淵潜＝沈む所と出る所の水たまりと水柱・泳ぐ間の水の背びれと引き波／水鏡＝体の前の縦の水の円盤と縁の光・はね返すと閃光／
+  //   奔流＝足もとの水と後ろへ残る水の筋・横へ散るしぶき／水龍鞭＝剣から伸びる太い水の龍（螺旋の筋・頭の光）／天水鏡＝体を包む水の球 → 弾けて広がる／
+  //   大海流＝乗る波（前へ巻く波頭）と後ろの水の筋 → 叩きつけた所の波の輪。
+  //   描画命令：水たまり・円盤・球・波頭は出ている間だけ 1 つずつ（同じ時に出るのは数個）。筋は線、しぶきは render/ult-fx.js の粒
+  const SEA = [0.32, 0.6, 0.86], FOAM = [0.78, 0.93, 1];
+  const artPools = Array.from({ length: 6 }, () => makeEnt(discMesh(device, false), waterMat([0.34, 0.62, 0.9], 0.85), 'art-pool'));
+  const artMirrors = Array.from({ length: 2 }, () => makeEnt(discMesh(device, true), waterMat([0.55, 0.85, 1.0], 0.7), 'art-mirror'));
+  const sphereM = sphereMesh(device);
+  const artSpheres = Array.from({ length: 3 }, () => makeEnt(sphereM, waterMat([0.5, 0.82, 1.0], 0.55), 'art-sphere'));
+  const crestM = crestMesh(device);
+  const artCrests = Array.from({ length: 2 }, () => makeEnt(crestM, waterMat([0.45, 0.78, 1.0], 0.9), 'art-crest'));
+  const take = (list) => { const it = list.find((x) => !x.busy); if (it) { it.busy = true; it.e.enabled = true; } return it; };
+  const give = (it) => { if (it) { it.busy = false; it.e.enabled = false; } };
+  const puddles = [];              // { it, x, y, z, R, t, life }：沈む所・出る所の水たまり
+  const pinned = new Map();        // 人 → { pool, mirror, sphere, crest }：技の間だけ体に付いて動く物
+  const trails = new Map();        // 人 → { pts: [{ x, y, z, t }], w, n }：奔流・大海流の後ろに残る水の筋
+  const dragons = [];              // { f, t, dir, reach, n }：水龍鞭のひと振り
+  const flashes = new Map();       // 人 → 秒：水鏡・天水鏡ではね返した光
+  const spheresOut = [];           // { it, x, y, z, R0, R1, t, life }：弾けて広がる水の球
+  const pin = (f) => { let p = pinned.get(f); if (!p) { p = {}; pinned.set(f, p); } return p; };
+  function unpin(f) {
+    const p = pinned.get(f);
+    if (!p) return;
+    for (const k of ['pool', 'mirror', 'sphere', 'crest']) give(p[k]);
+    pinned.delete(f);
+  }
+  function puddle(x, y, z, R, life) {
+    const it = take(artPools);
+    if (it) puddles.push({ it, x, y, z, R, t: 0, life });
+  }
+  function splashUp(x, y, z, n, sp, h = 1) {
+    for (let i = 0; i < n; i++) {
+      const a = rnd() * Math.PI * 2, r = rnd() * 0.5, v = sp * (0.3 + rnd() * 0.7);
+      fx.spark(x + Math.cos(a) * r, y + 0.1, z + Math.sin(a) * r, Math.cos(a) * v * 0.45, (3 + rnd() * 5) * h, Math.sin(a) * v * 0.45, 0.5 + rnd() * 0.5,
+        0.05 + rnd() * 0.07, rnd() < 0.5 ? FOAM : SEA, { grav: 10, drag: 0.4 });
+    }
+  }
+  function splashAt(x, y, z, n, sp) {
+    fx.glow(x, y, z, 1.2, 0.2, [0.55, 0.85, 1]);
+    for (let i = 0; i < n; i++) {
+      const a = rnd() * Math.PI * 2, e = rnd() * 0.9, v = sp * (0.4 + rnd() * 0.6);
+      fx.spark(x, y, z, Math.cos(a) * v, 1 + e * v, Math.sin(a) * v, 0.45 + rnd() * 0.35, 0.04 + rnd() * 0.05, rnd() < 0.5 ? FOAM : SEA, { grav: 9, drag: 0.5 });
+    }
+  }
+  /** 水鏡・天水鏡の水の面の、はね返した所（攻めた人の方。わからなければ前） */
+  const facePoint = (f, by, R, h) => {
+    let ax = -Math.sin(f.yaw * DEGR), az = -Math.cos(f.yaw * DEGR);
+    if (by) { const dx = by.x - f.x, dz = by.z - f.z, l = Math.hypot(dx, dz); if (l > 0.1) { ax = dx / l; az = dz / l; } }
+    return [f.x + ax * R, yOf(f) + h, f.z + az * R, ax, az];
+  };
+  combat.on('waterArt', (e) => {
+    const f = e.fighter, y = e.y ?? yOf(f);
+    if (e.art === 'dive') {
+      if (e.phase === 'in') { puddle(e.x, y, e.z, 1.3, 1.1); splashUp(e.x, y, e.z, 26, 4, 0.8); fx.ring(e.x, y, e.z, 1.8, 0.4, WATER, 1.6); }
+      else if (e.phase === 'out') {
+        puddle(e.x, y, e.z, 1.5, 1.2); splashUp(e.x, y, e.z, 46, 6, 1.4);
+        fx.glow(e.x, y + 1.2, e.z, 2.6, 0.25, [0.55, 0.85, 1]); fx.ring(e.x, y, e.z, 2.2, 0.45, WATER, 1.8);
+      } else if (e.phase === 'stab' || e.phase === 'thrust') { const t = e.target; if (t) splashAt(t.x, yOf(t) + 1.1, t.z, 26, 5); }
+    } else if (e.art === 'mirror' || e.art === 'sphere') {
+      if (e.phase === 'open') fx.glow(e.x - Math.sin(f.yaw * DEGR) * 0.8, y + 1.15, e.z - Math.cos(f.yaw * DEGR) * 0.8, 1.6, 0.25, [0.6, 0.9, 1]);
+      else if (e.phase === 'in') { fx.ring(e.x, y, e.z, 2.2, 0.5, WATER, 1.4); splashUp(e.x, y, e.z, 20, 3, 0.6); }
+      else if (e.phase === 'parry') {
+        flashes.set(f, 0.3);
+        const [px, py, pz, ax, az] = facePoint(f, e.by, e.art === 'mirror' ? 0.85 : 1.75, e.art === 'mirror' ? 1.15 : 1.0);
+        fx.glow(px, py, pz, 2.4, 0.22, [0.75, 0.95, 1]);
+        for (let i = 0; i < 26; i++) {
+          const s = 3 + rnd() * 5;
+          fx.spark(px, py, pz, ax * s + (rnd() - 0.5) * 3, (rnd() - 0.3) * 4, az * s + (rnd() - 0.5) * 3, 0.4 + rnd() * 0.3, 0.04 + rnd() * 0.04, rnd() < 0.5 ? FOAM : [1, 1, 1], { grav: 7, drag: 0.5 });
+        }
+      } else if (e.phase === 'burst') {
+        const p = pinned.get(f);
+        if (p?.sphere) { spheresOut.push({ it: p.sphere, x: f.x, y: y + 0.95, z: f.z, R0: 1.75, R1: (e.radius || 4.5) + 0.3, t: 0, life: 0.4 }); p.sphere = null; }
+        const w = waves.find((it) => !it.busy);
+        if (w) { w.busy = true; w.e.enabled = true; active.push({ kind: 'wave', it: w, x: e.x, y, z: e.z, R: e.radius || 4.5, t: 0, life: 0.6 }); }
+        fx.ring(e.x, y, e.z, (e.radius || 4.5) + 0.4, 0.45, WATER, 2.2);
+        fx.glow(e.x, y + 1, e.z, 4.5, 0.3, [0.55, 0.85, 1]);
+        for (let i = 0; i < 60; i++) {
+          const a = rnd() * Math.PI * 2, s = 5 + rnd() * 7, h = rnd() * 1.6;
+          fx.spark(e.x + Math.cos(a) * 1.6, y + 0.3 + h, e.z + Math.sin(a) * 1.6, Math.cos(a) * s, 1 + rnd() * 4, Math.sin(a) * s, 0.5 + rnd() * 0.4, 0.05 + rnd() * 0.06, rnd() < 0.5 ? FOAM : SEA, { grav: 9, drag: 0.5 });
+        }
+      }
+    } else if (e.art === 'surf') {
+      if (e.phase === 'start') { fx.ring(e.x, y, e.z, 1.6, 0.35, WATER, 1.4); splashUp(e.x, y, e.z, 16, 3, 0.6); }
+      else if (e.phase === 'hit' && e.target) splashAt(e.x, y + 1, e.z, 24, 5);
+    } else if (e.art === 'dragon') {
+      if (e.phase === 'lash') dragons.push({ f, t: 0, dir: e.dir ?? f.yaw, reach: e.reach || 10, n: e.n || 0 });
+      else if (e.phase === 'hit' && e.target) splashAt(e.x, y + 1.1, e.z, 30, 6);
+    } else if (e.art === 'tide') {
+      if (e.phase === 'call') { fx.ring(e.x, y, e.z, 2.4, 0.5, WATER, 1.6); splashUp(e.x, y, e.z, 30, 4, 0.9); }
+      else if (e.phase === 'swallow' && e.target) splashAt(e.x, y + 1.2, e.z, 30, 6);
+      else if (e.phase === 'slam') {
+        const R = e.radius || 3.5;
+        const w = waves.find((it) => !it.busy);
+        if (w) { w.busy = true; w.e.enabled = true; active.push({ kind: 'wave', it: w, x: e.x, y, z: e.z, R: R + 1, t: 0, life: 0.75 }); }
+        puddle(e.x, y, e.z, R, 1.4);
+        fx.ring(e.x, y, e.z, R + 0.6, 0.5, WATER, 2.4);
+        fx.glow(e.x, y + 1, e.z, 5, 0.3, [0.55, 0.85, 1]);
+        splashUp(e.x, y, e.z, 70, 9, 1.5);
+      }
+    }
+  });
+  combat.on('shotReturned', ({ x, y, z }) => splashAt(x, y, z, 14, 4));
+
+  /** 毎フレーム：技の間の体に付いた物・残る筋・水龍・水たまり */
+  function updateArts(dt) {
+    for (const f of fighters) {
+      const a = f.action;
+      if (!f.alive || f.hidden || a?.kind !== 'art') { if (pinned.has(f)) unpin(f); continue; }
+      const p = pin(f), y = yOf(f), fp = f === me && firstPerson();
+      const yaw = a.dir ?? f.yaw, fx0 = -Math.sin(yaw * DEGR), fz0 = -Math.cos(yaw * DEGR), rx = Math.cos(yaw * DEGR), rz = -Math.sin(yaw * DEGR);
+      // ---- 潜潮・深淵潜：泳ぐ間は体の上に水たまりと背びれ・引き波 ----
+      if (a.art === 'dive' && a.phase === 'swim') {
+        if (!p.pool) p.pool = take(artPools);
+        if (p.pool) {
+          p.pool.e.setPosition(f.x, y + 0.04, f.z); p.pool.e.setLocalScale(1.0, 1, 1.35); p.pool.e.setEulerAngles(0, yaw, 0);
+          p.pool.mat.emissiveMapOffset.set(0, -time * 1.6); p.pool.mat.opacityMapOffset.set(0, -time * 1.6); p.pool.mat.opacity = 0.8; p.pool.mat.update();
+        }
+        // 背びれ（前後に弧を描く白い水）
+        let qx = f.x - fx0 * 0.7, qz = f.z - fz0 * 0.7, qy = y + 0.05;
+        for (let k = 1; k <= 6; k++) {
+          const s = -0.7 + (1.4 * k) / 6, h = 0.45 * (1 - (s * s) / 0.49);
+          const nx = f.x + fx0 * s, nz = f.z + fz0 * s, ny = y + 0.05 + h;
+          segment(qx, qy, qz, nx, ny, nz, 0.16, 0.5, 0.75, 0.9); segment(qx, qy, qz, nx, ny, nz, 0.06, 0.9, 0.95, 1);
+          qx = nx; qy = ny; qz = nz;
+        }
+        // 引き波（後ろへ V の字）
+        for (const sd of [-1, 1]) {
+          let ax = f.x - fx0 * 0.4, az = f.z - fz0 * 0.4;
+          for (let k = 1; k <= 4; k++) {
+            const bx = f.x - fx0 * (0.4 + k * 0.7) + rx * sd * k * 0.45, bz = f.z - fz0 * (0.4 + k * 0.7) + rz * sd * k * 0.45, c = 0.55 * (1 - k / 5);
+            segment(ax, y + 0.06, az, bx, y + 0.06, bz, 0.12, c * 0.7, c * 0.9, c); ax = bx; az = bz;
+          }
+        }
+        if (rnd() < 0.8) fx.spark(f.x + fx0 * 0.6, y + 0.15, f.z + fz0 * 0.6, fx0 * 2 + (rnd() - 0.5) * 2, 1.5 + rnd() * 2, fz0 * 2 + (rnd() - 0.5) * 2, 0.4, 0.04 + rnd() * 0.04, FOAM, { grav: 9, drag: 0.5 });
+      } else if (p.pool && a.art === 'dive') { give(p.pool); p.pool = null; }
+      // 沈む・出る間のしぶき（体のまわりの輪）
+      if (a.art === 'dive' && (a.phase === 'in' || (a.phase === 'out' && a.t < 0.3)) && rnd() < 0.7) {
+        const th = rnd() * Math.PI * 2;
+        fx.spark(f.x + Math.cos(th) * 0.6, y + 0.1, f.z + Math.sin(th) * 0.6, Math.cos(th) * 1.5, 2 + rnd() * 3, Math.sin(th) * 1.5, 0.45, 0.05, FOAM, { grav: 9, drag: 0.5 });
+      }
+      // ---- 水鏡：体の前の縦の水の円盤 ----
+      if (a.art === 'mirror') {
+        const k = Math.min(1, Math.max(0, (a.t - 0.05) / 0.12)) * Math.min(1, Math.max(0, (1.2 - a.t) / 0.15));
+        if (!p.mirror && k > 0) p.mirror = take(artMirrors);
+        if (p.mirror) {
+          const R = 1.1 * Math.sqrt(k), cx = f.x - Math.sin(f.yaw * DEGR) * 0.8, cz = f.z - Math.cos(f.yaw * DEGR) * 0.8, cy = y + 1.15;
+          p.mirror.e.setPosition(cx, cy, cz); p.mirror.e.setLocalScale(R || 0.01, R || 0.01, 1); p.mirror.e.setEulerAngles(0, f.yaw, 0);
+          p.mirror.mat.emissiveMapOffset.set(time * 0.3, -time * 0.9); p.mirror.mat.opacityMapOffset.set(time * 0.3, -time * 0.9);
+          const fl = flashes.get(f) || 0;
+          p.mirror.mat.opacity = (fp ? 0.22 : 0.7) * k + fl; p.mirror.mat.emissiveIntensity = 1.2 + fl * 4; p.mirror.mat.update();
+          // 縁の光（回る）
+          const fr = Math.cos(f.yaw * DEGR), fz1 = -Math.sin(f.yaw * DEGR);
+          const W = (fp ? 0.04 : 0.09) * (1 + fl * 3), c = 0.6 * k + fl;
+          for (let i = 0; i < 24; i++) {
+            const t0 = (i / 24) * Math.PI * 2 + time * 2, t1 = ((i + 1) / 24) * Math.PI * 2 + time * 2;
+            segment(cx + fr * Math.cos(t0) * R, cy + Math.sin(t0) * R, cz + fz1 * Math.cos(t0) * R, cx + fr * Math.cos(t1) * R, cy + Math.sin(t1) * R, cz + fz1 * Math.cos(t1) * R,
+              W, c * 0.6, c * 0.9, c);
+          }
+          if (k > 0.5 && rnd() < 0.5) { const th = rnd() * Math.PI * 2; fx.spark(cx + fr * Math.cos(th) * R, cy + Math.sin(th) * R, cz + fz1 * Math.cos(th) * R, 0, -1, 0, 0.5, 0.035, FOAM, { grav: 6 }); }
+          if (k <= 0) { give(p.mirror); p.mirror = null; }
+        }
+      }
+      // ---- 奔流：足もとの水・後ろの筋・横へ散るしぶき ----
+      if (a.art === 'surf' && a.t >= 0.05 && a.t <= 0.92) {
+        if (!p.pool) p.pool = take(artPools);
+        if (p.pool) {
+          p.pool.e.setPosition(f.x + fx0 * 0.2, y + 0.04, f.z + fz0 * 0.2); p.pool.e.setLocalScale(1.0, 1, 1.7); p.pool.e.setEulerAngles(0, yaw, 0);
+          p.pool.mat.emissiveMapOffset.set(0, time * 2.4); p.pool.mat.opacityMapOffset.set(0, time * 2.4); p.pool.mat.opacity = 0.85; p.pool.mat.update();
+        }
+        trail(f, y, 1.0, 3);
+        for (const sd of [-1, 1]) for (let n = 0; n < 2; n++) {
+          fx.spark(f.x + rx * sd * 0.5, y + 0.15, f.z + rz * sd * 0.5, rx * sd * (2 + rnd() * 3) + fx0 * 2, 2 + rnd() * 3, rz * sd * (2 + rnd() * 3) + fz0 * 2, 0.45 + rnd() * 0.3,
+            0.05 + rnd() * 0.05, rnd() < 0.5 ? FOAM : SEA, { grav: 10, drag: 0.4 });
+        }
+        // 前の波頭（膝の高さの弧）
+        let ax = f.x + fx0 * 0.7 - rx * 0.8, az = f.z + fz0 * 0.7 - rz * 0.8, ay = y + 0.1;
+        for (let k = 1; k <= 6; k++) {
+          const s = -0.8 + (1.6 * k) / 6, h = 0.1 + 0.45 * (1 - (s * s) / 0.64);
+          const bx = f.x + fx0 * (0.7 + 0.25 * (1 - (s * s) / 0.64)) + rx * s, bz = f.z + fz0 * (0.7 + 0.25 * (1 - (s * s) / 0.64)) + rz * s, by = y + h;
+          segment(ax, ay, az, bx, by, bz, 0.22, 0.3, 0.55, 0.75); segment(ax, ay, az, bx, by, bz, 0.08, 0.85, 0.95, 1);
+          ax = bx; ay = by; az = bz;
+        }
+      } else if (a.art === 'surf' && p.pool) { give(p.pool); p.pool = null; }
+      // ---- 水龍鞭：振る前に剣へ水が集まる ----
+      if (a.art === 'dragon' && a.t < 0.44) {
+        const v = views.get(f), head = v?.weaponHead?.(tmp, (BLADE[f.weapon] || 0.75) * 0.9);
+        if (head) for (let n = 0; n < 2; n++) {
+          const th = rnd() * Math.PI * 2, r = 1.2 + rnd() * 0.8, sx = head.x + Math.cos(th) * r, sz = head.z + Math.sin(th) * r, sy = head.y + (rnd() - 0.5) * 1.2;
+          fx.spark(sx, sy, sz, (head.x - sx) * 3, (head.y - sy) * 3, (head.z - sz) * 3, 0.3, 0.05, rnd() < 0.5 ? FOAM : SEA, { drag: 0.1 });
+        }
+      }
+      // ---- 天水鏡：体を包む水の球 ----
+      if (a.art === 'sphere' && (a.phase === 'in' || a.phase === 'hold' || (a.phase === 'out' && a.t < 0.12))) {
+        if (!p.sphere) p.sphere = take(artSpheres);
+        if (p.sphere) {
+          const R = a.phase === 'in' ? lerp(0.3, 1.75, ease(a.t / (a.dur || 0.47))) : a.phase === 'hold' ? 1.75 + Math.sin(time * 6) * 0.05 : 1.75 * (1 - 0.15 * a.t / 0.12);
+          const fl = flashes.get(f) || 0;
+          p.sphere.e.setPosition(f.x, y + 0.95, f.z); p.sphere.e.setLocalScale(R, R * 0.92, R); p.sphere.e.setEulerAngles(8, time * 50, 0);
+          p.sphere.mat.emissiveMapOffset.set(time * 0.4, -time * 0.7); p.sphere.mat.opacityMapOffset.set(time * 0.4, -time * 0.7);
+          p.sphere.mat.opacity = (fp ? 0.2 : 0.55) + fl * 1.5; p.sphere.mat.emissiveIntensity = 1.2 + fl * 4; p.sphere.mat.update();
+          // 球の面を回る水の筋
+          if (!fp) for (let n = 0; n < 6; n++) {
+            const lat = -0.6 + ((n * 37) % 10) / 10 * 1.2, rr = R * Math.cos(lat), yy = y + 0.95 + R * 0.92 * Math.sin(lat), a0 = time * (2.2 + n * 0.3) + n * 1.1;
+            let ax = f.x + Math.cos(a0) * rr, az = f.z + Math.sin(a0) * rr;
+            for (let j = 1; j <= 3; j++) {
+              const a1 = a0 + j * 0.25, bx = f.x + Math.cos(a1) * rr, bz = f.z + Math.sin(a1) * rr, c = 0.35 + 0.15 * j;
+              segment(ax, yy, az, bx, yy, bz, 0.07, c * 0.6, c * 0.9, c); ax = bx; az = bz;
+            }
+          }
+          if (rnd() < 0.5) { const th = rnd() * Math.PI * 2; fx.spark(f.x + Math.cos(th) * R * 0.9, y + 0.1, f.z + Math.sin(th) * R * 0.9, 0, 1.5 + rnd(), 0, 0.5, 0.04, FOAM, { grav: 6 }); }
+        }
+      } else if (a.art === 'sphere' && p.sphere) { give(p.sphere); p.sphere = null; }
+      // ---- 大海流：乗る波の形・前へ散る波しぶき・後ろの筋 ----
+      if (a.art === 'tide') {
+        const t = a.t, rise = Math.min(1, t / 0.34), fall = t > 1.46 ? Math.max(0, 1 - (t - 1.46) / 0.25) : 1;
+        const H = (t < 0.34 ? 1.1 * ease(rise) : (f.lift || 0) + 0.95) * fall;
+        if (!p.crest && fall > 0) p.crest = take(artCrests);
+        if (p.crest) {
+          const L = 2.6, Wd = 2.3;
+          // 波頭の頂（形の z = −0.15）が乗る人の足もとに来るよう、形の元を後ろへ
+          p.crest.e.setPosition(f.x - fx0 * 0.15 * L, y - 0.02, f.z - fz0 * 0.15 * L);
+          p.crest.e.setLocalScale(Wd, Math.max(0.01, H), L); p.crest.e.setEulerAngles(0, yaw, 0);
+          p.crest.mat.emissiveMapOffset.set(time * 0.2, time * 1.6); p.crest.mat.opacityMapOffset.set(time * 0.2, time * 1.6);
+          p.crest.mat.opacity = 0.9 * Math.min(1, fall * 1.5); p.crest.mat.update();
+          if (fall <= 0) { give(p.crest); p.crest = null; }
+          // 波頭の白いしぶき（頂の線から前へ）
+          if (H > 0.3) for (let n = 0; n < 4; n++) {
+            const s = (rnd() * 2 - 1) * Wd * 0.85, px = f.x + rx * s + fx0 * 0.3, pz = f.z + rz * s + fz0 * 0.3;
+            fx.spark(px, y + H * 0.95, pz, fx0 * (3 + rnd() * 3), 1 + rnd() * 2.5, fz0 * (3 + rnd() * 3), 0.45 + rnd() * 0.3, 0.06 + rnd() * 0.06,
+              rnd() < 0.6 ? FOAM : SEA, { grav: 9, drag: 0.4 });
+          }
+        }
+        if (t > 0.2 && t < 1.46) trail(f, y, 3.6, 5);
+      }
+    }
+    for (const f of pinned.keys()) if (!f.alive || f.action?.kind !== 'art') unpin(f);
+    // ---- 残る水の筋 ----
+    for (const [f, T] of trails) {
+      const pts = T.pts;
+      while (pts.length && time - pts[0].t > 0.7) pts.shift();
+      if (pts.length < 2) { if (!pts.length) trails.delete(f); continue; }
+      for (let i = 1; i < pts.length; i++) {
+        const P = pts[i - 1], Q = pts[i], age = time - Q.t, c = Math.max(0, 1 - age / 0.7);
+        const dx = Q.x - P.x, dz = Q.z - P.z, l = Math.hypot(dx, dz) || 1, sx = -dz / l, sz = dx / l;
+        for (let j = 0; j < T.n; j++) {
+          const o = T.n === 1 ? 0 : (j / (T.n - 1) - 0.5) * T.w * (1 + age * 0.6);
+          const cc = c * (j === (T.n >> 1) ? 0.75 : 0.5);
+          segment(P.x + sx * o, P.y + 0.05, P.z + sz * o, Q.x + sx * o, Q.y + 0.05, Q.z + sz * o, 0.16 + age * 0.2, cc * 0.5, cc * 0.8, cc);
+        }
+      }
+    }
+    // ---- 水龍鞭：剣の先から伸びて、50° を払う太い水の龍 ----
+    for (let i = dragons.length - 1; i >= 0; i--) {
+      const D = dragons[i], f = D.f;
+      D.t += dt;
+      const SW = 0.18, LIFE = 0.55;
+      if (D.t >= LIFE || !f.alive) { dragons.splice(i, 1); continue; }
+      const u = Math.min(1, D.t / SW), fade = D.t < SW ? 1 : 1 - (D.t - SW) / (LIFE - SW);
+      const v = views.get(f), head = v?.weaponHead?.(tmp, (BLADE[f.weapon] || 0.75) * 0.95);
+      const bx = head ? head.x : f.x, by = head ? head.y : yOf(f) + 1.2, bz = head ? head.z : f.z;
+      const sd = D.n % 2 ? -1 : 1, ARC = 70;
+      const base = D.dir - sd * ARC / 2 + sd * ARC * ease(u);
+      const reach = D.reach * (D.t < SW ? 0.55 + 0.45 * u : 1 - 0.4 * (1 - fade));
+      const N = 18;
+      let px = bx, py = by, pz = bz;
+      for (let k = 1; k <= N; k++) {
+        const sN = k / N, ang = (base - sd * 22 * sN * (D.t < SW ? 1 : 0.35)) * DEGR;
+        const d = 0.4 + sN * reach, sag = Math.sin(sN * Math.PI) * 0.35 + Math.sin(time * 24 + k * 0.8) * 0.08;
+        const qx = f.x - Math.sin(ang) * d, qz = f.z - Math.cos(ang) * d, qy = lerp(by, yOf(f) + 1.1, sN) - sag;
+        const w = lerp(0.8, 0.3, sN) * (0.55 + 0.45 * fade);
+        segment(px, py, pz, qx, qy, qz, w * 1.8, 0.1 * fade, 0.26 * fade, 0.42 * fade);
+        segment(px, py, pz, qx, qy, qz, w, WATER[0] * 1.15 * fade, WATER[1] * 1.15 * fade, WATER[2] * 1.25 * fade);
+        segment(px, py, pz, qx, qy, qz, w * 0.35, fade, fade, fade);
+        // 体に巻く螺旋の筋（2 本）
+        for (const ph of [0, Math.PI]) {
+          const s0 = (k - 1) / N, a0 = s0 * 14 + time * 18 + ph, a1 = sN * 14 + time * 18 + ph, r0 = w * 0.75, r1 = w * 0.75;
+          const ox0 = Math.cos(a0) * r0, oy0 = Math.sin(a0) * r0, ox1 = Math.cos(a1) * r1, oy1 = Math.sin(a1) * r1;
+          const sx = Math.cos(ang), sz = -Math.sin(ang);
+          segment(px + sx * ox0, py + oy0, pz + sz * ox0, qx + sx * ox1, qy + oy1, qz + sz * ox1, 0.07, 0.75 * fade, 0.92 * fade, fade);
+        }
+        if (rnd() < 0.45 * fade) fx.spark(qx, qy, qz, (rnd() - 0.5) * 2, 0.5 + rnd() * 2, (rnd() - 0.5) * 2, 0.45 + rnd() * 0.3, 0.05 + rnd() * 0.04, FOAM, { grav: 9, drag: 0.6 });
+        px = qx; py = qy; pz = qz;
+      }
+      // 龍の頭（光と、開いた顎の 2 本の筋）
+      fx.glow(px, py, pz, 1.8 * fade, 1e-3, [0.45, 0.8, 1]);
+      const ha = (base - sd * 22) * DEGR, hx = -Math.sin(ha), hz = -Math.cos(ha);
+      for (const s of [-1, 1]) segment(px, py, pz, px + hx * 0.7 + Math.cos(ha) * s * 0.25, py + s * 0.3, pz + hz * 0.7 - Math.sin(ha) * s * 0.25, 0.12, 0.7 * fade, 0.9 * fade, fade);
+    }
+    // ---- 弾けて広がる水の球 ----
+    for (let i = spheresOut.length - 1; i >= 0; i--) {
+      const S = spheresOut[i];
+      S.t += dt;
+      const u = Math.min(1, S.t / S.life), R = lerp(S.R0, S.R1, 1 - (1 - u) * (1 - u));
+      S.it.e.setPosition(S.x, S.y, S.z); S.it.e.setLocalScale(R, R * 0.7, R);
+      S.it.mat.opacity = 0.6 * (1 - u); S.it.mat.emissiveIntensity = 1.6; S.it.mat.update();
+      if (u >= 1) { give(S.it); spheresOut.splice(i, 1); }
+    }
+    // ---- 水たまり（広がって、薄れる） ----
+    for (let i = puddles.length - 1; i >= 0; i--) {
+      const P = puddles[i];
+      P.t += dt;
+      const u = P.t / P.life, R = P.R * (0.4 + 0.6 * ease(Math.min(1, P.t / 0.25))) * (1 + u * 0.2);
+      P.it.e.setPosition(P.x, P.y + 0.03, P.z); P.it.e.setLocalScale(R, 1, R); P.it.e.setEulerAngles(0, 0, 0);
+      P.it.mat.emissiveMapOffset.set(0, -time * 0.8); P.it.mat.opacityMapOffset.set(0, -time * 0.8);
+      P.it.mat.opacity = 0.85 * (1 - Math.pow(Math.min(1, u), 2)); P.it.mat.update();
+      if (u >= 1) { give(P.it); puddles.splice(i, 1); }
+    }
+    for (const [f, s] of flashes) { const n = s - dt; if (n <= 0) flashes.delete(f); else flashes.set(f, n); }
+  }
+  /** 奔流・大海流の後ろに残す筋の点（0.06 秒ごと） */
+  function trail(f, y, w, n) {
+    let T = trails.get(f);
+    if (!T) { T = { pts: [], w, n }; trails.set(f, T); }
+    T.w = w; T.n = n;
+    const last = T.pts[T.pts.length - 1];
+    if (!last || time - last.t > 0.06) T.pts.push({ x: f.x, y, z: f.z, t: time });
+  }
 
   function burstSpark(x, y, z, c, sp) {
     const a = rnd() * Math.PI * 2, e = (rnd() - 0.3) * 1.2, v = sp * (0.4 + rnd() * 0.6);
@@ -986,6 +1370,9 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         }
       }
 
+      // ---- 蒼溟聖騎の特殊・特式 ----
+      updateArts(dt);
+
       // ---- 線を描く ----
       for (let i = lineUsed; i < LINES; i++) { const o = i * 12; for (let k = 0; k < 12; k++) lq.pos[o + k] = k % 3 === 1 ? -9999 : 0; }
       lineE.enabled = lineUsed > 0;
@@ -1017,6 +1404,8 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       fx.glow(x, y, z, 2.5, 0.3, [0.85, 1, 0.9]);
     },
     get stats() { return { lines: lineUsed, chips: chips.filter((c) => c.life > 0).length, active: active.length, veils: veilOf.size, spikes: spikes.length, fire: fireActs.length, gates: gates.length,
-      whips: whips.length, blasts: blasts.length, gales: galeTubes.filter((g) => g.busy).length }; },
+      whips: whips.length, blasts: blasts.length, gales: galeTubes.filter((g) => g.busy).length,
+      arts: { pools: artPools.filter((x) => x.busy).length, mirrors: artMirrors.filter((x) => x.busy).length, spheres: artSpheres.filter((x) => x.busy).length,
+        crests: artCrests.filter((x) => x.busy).length, dragons: dragons.length, trails: trails.size } }; },
   };
 }

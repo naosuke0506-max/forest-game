@@ -840,7 +840,8 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   // カメラから遠い（cape.js の SIM.far より先）マントは揺らさず、背骨に付いた形のまま（軽くするため）
   function updateCape(dt) {
     if (!capeView) return;
-    const show = !firstPerson && !fighter.hidden;
+    // 潜潮・深淵潜で水に沈んでいる間（体が地面より下）は出さない（2026-12-29：マントだけが地面に平らに残っていた）
+    const show = !firstPerson && !fighter.hidden && !(fighter.submerged || (fighter.lift || 0) < -0.6);
     capeView.setVisible(show);
     if (!show) return;
     const cam = app.systems.camera.cameras.find((c) => c.enabled && c.entity.enabled);

@@ -1135,7 +1135,8 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
       const loud = { flash: 1.6, bolt: 1.4, pierce: 0.9, stance: 0.9, dash: 1.5, auraStrike: 1.0, draw: 1.2, release: 1.9, wallBreak: 1.5, deflect: 0.8,
         rockRing: 1.4, bigSpike: 1.8, fireRise: 1.3, fireJump: 1.3, auraBurst: 0.9, gate: 1.6, spear: 0.8, holyImpact: 0.7, reflect: 0.8,
         ailWater: 0.9, ailEarth: 1.0, ailWind: 1.0, ailHoly: 0.8, enchant: 0.45, comboShock: 1.0, comboFan: 1.0,
-        whip: 1.0, step: 1.1, rockWall: 1.4, rockHit: 0.6, rockBreak: 1.2, blast: 1.4, gale: 1.2, galeDeflect: 0.6, ctrlNot: 0.35 }[kind] ?? 1;
+        whip: 1.0, step: 1.1, rockWall: 1.4, rockHit: 0.6, rockBreak: 1.2, blast: 1.4, gale: 1.2, galeDeflect: 0.6, ctrlNot: 0.35,
+        diveIn: 0.9, diveOut: 1.2, mirrorOpen: 0.7, waterParry: 0.9, surf: 1.0, dragonLash: 1.3, sphereIn: 0.9, sphereBurst: 1.4, tideCall: 1.2, tideSlam: 1.6 }[kind] ?? 1;
       const d = at(src, loud, { ref: 25, max: 200 });
       if (!d) return;
       const c = audio.ctx;
@@ -1281,6 +1282,57 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
       } else if (kind === 'reflect') {
         metal(d, { t: 0, base: 2200, ratios: [1, 1.5, 2.4], dur: 0.4, gain: 0.07 });
         noiseHit(d, { t: 0, dur: 0.15, type: 'bandpass', freq: 3500, freqEnd: 1200, q: 2, attack: 0.002, gain: 0.25 });
+      } else if (kind === 'diveIn') {
+        // 蒼溟聖騎の特殊・特式（2026-12-29。game/hero-arts.js）：潜る＝とぷんと沈む低い水音と泡
+        toneHit(d, { t: 0, dur: 0.35, f0: 220, f1: 70, type: 'sine', attack: 0.005, gain: 0.45 });
+        noiseHit(d, { t: 0, dur: 0.45, type: 'bandpass', freq: 900, freqEnd: 300, q: 1, attack: 0.01, gain: 0.5 });
+        for (let i = 0; i < 6; i++) toneHit(d, { t: 0.15 + R() * 0.4, dur: 0.05, f0: 500 + R() * 700, f1: 900 + R() * 900, type: 'sine', attack: 0.003, gain: 0.05 });
+      } else if (kind === 'diveOut') {
+        // 飛び出す：水柱が噴き上がる
+        verb(0.35);
+        noiseHit(d, { t: 0, dur: 0.7, type: 'bandpass', freq: 600, freqEnd: 2200, q: 0.8, attack: 0.005, gain: 0.7 });
+        toneHit(d, { t: 0, dur: 0.3, f0: 140, f1: 60, type: 'sine', attack: 0.003, gain: 0.4 });
+        for (let i = 0; i < 10; i++) noiseHit(d, { t: 0.2 + R() * 0.6, dur: 0.04, type: 'bandpass', freq: 1800 + R() * 1800, q: 2, attack: 0.003, gain: 0.07 });
+      } else if (kind === 'mirrorOpen') {
+        // 水鏡を張る：水の面が立ち上がるきらめき
+        noiseHit(d, { t: 0, dur: 0.35, type: 'bandpass', freq: 1500, freqEnd: 3200, q: 1.4, attack: 0.02, gain: 0.35 });
+        metal(d, { t: 0.05, base: 1650, ratios: [1, 1.5, 2.25], dur: 0.6, gain: 0.05 });
+      } else if (kind === 'waterParry') {
+        // はね返す：水の面が弾ける高い音と、澄んだ響き
+        verb(0.4);
+        noiseHit(d, { t: 0, dur: 0.06, type: 'highpass', freq: 2600, attack: 0.0005, gain: 0.6 });
+        noiseHit(d, { t: 0, dur: 0.4, type: 'bandpass', freq: 1400, freqEnd: 600, q: 1, attack: 0.005, gain: 0.5 });
+        metal(d, { t: 0, base: 1320, ratios: [1, 1.5, 2.01, 2.76], dur: 0.9, gain: 0.1 });
+      } else if (kind === 'surf') {
+        // 奔流：水が走る音
+        noiseHit(d, { t: 0, dur: 0.9, type: 'bandpass', freq: 700, freqEnd: 1600, q: 0.9, attack: 0.05, gain: 0.55 });
+        noiseHit(d, { t: 0.05, dur: 0.8, type: 'lowpass', freq: 900, freqEnd: 400, attack: 0.04, gain: 0.35 });
+      } else if (kind === 'dragonLash') {
+        // 水龍鞭：太い水がうなって打つ
+        verb(0.35);
+        noiseHit(d, { t: 0, dur: 0.32, type: 'bandpass', freq: 400, freqEnd: 1800, q: 1.1, attack: 0.01, gain: 0.6 });
+        noiseHit(d, { t: 0.14, dur: 0.08, type: 'highpass', freq: 2200, attack: 0.001, gain: 0.5 });
+        toneHit(d, { t: 0.12, dur: 0.35, f0: 160, f1: 60, type: 'sine', attack: 0.004, gain: 0.4 });
+        noiseHit(d, { t: 0.14, dur: 0.6, type: 'bandpass', freq: 1200, freqEnd: 450, q: 0.9, attack: 0.02, gain: 0.5 });
+      } else if (kind === 'sphereIn') {
+        // 天水鏡：水が渦を巻いて包む
+        noiseHit(d, { t: 0, dur: 0.6, type: 'bandpass', freq: 500, freqEnd: 1400, q: 1.2, attack: 0.1, gain: 0.5 });
+        metal(d, { t: 0.2, base: 990, ratios: [1, 1.5, 2.01], dur: 0.8, gain: 0.05 });
+      } else if (kind === 'sphereBurst') {
+        verb(0.5);
+        toneHit(d, { t: 0, dur: 0.7, f0: 110, f1: 40, type: 'sine', attack: 0.003, gain: 0.6 });
+        noiseHit(d, { t: 0, dur: 1.0, type: 'bandpass', freq: 1300, freqEnd: 450, q: 0.8, attack: 0.005, gain: 0.75 });
+        for (let i = 0; i < 12; i++) noiseHit(d, { t: 0.15 + R() * 0.7, dur: 0.04, type: 'bandpass', freq: 1800 + R() * 1800, q: 2, attack: 0.003, gain: 0.07 });
+      } else if (kind === 'tideCall') {
+        // 大海流：足もとから波が盛り上がる（うなる低い水の音）
+        noiseHit(d, { t: 0, dur: 1.4, type: 'lowpass', freq: 500, freqEnd: 1400, attack: 0.3, gain: 0.55 });
+        noiseHit(d, { t: 0.2, dur: 1.2, type: 'bandpass', freq: 800, freqEnd: 1500, q: 0.8, attack: 0.2, gain: 0.35 });
+      } else if (kind === 'tideSlam') {
+        verb(0.7);
+        toneHit(d, { t: 0, dur: 1.0, f0: 85, f1: 30, type: 'sine', attack: 0.003, gain: 0.8 });
+        noiseHit(d, { t: 0, dur: 1.3, type: 'bandpass', freq: 1100, freqEnd: 350, q: 0.7, attack: 0.004, gain: 0.85 });
+        noiseHit(d, { t: 0, dur: 0.12, type: 'highpass', freq: 2200, attack: 0.001, gain: 0.5 });
+        for (let i = 0; i < 16; i++) noiseHit(d, { t: 0.2 + R() * 0.9, dur: 0.04, type: 'bandpass', freq: 1600 + R() * 2000, q: 2, attack: 0.003, gain: 0.07 });
       }
     },
     /**
@@ -1440,6 +1492,15 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
     else if (e.kind === 'gale' && e.phase === 'start') sfx.ultHero('gale', f, { dur: e.life });
   });
   combat.on('galeDeflect', ({ x, y, z }) => sfx.ultHero('galeDeflect', null, { x, y, z }));
+  // 蒼溟聖騎の特殊・特式（2026-12-29。game/hero-arts.js）
+  combat.on('waterArt', ({ fighter: f, art, phase, x, y, z }) => {
+    const at = { x, y: (y ?? 0) + 0.8, z };
+    const k = {
+      dive: { in: 'diveIn', out: 'diveOut' }, mirror: { open: 'mirrorOpen', parry: 'waterParry' }, sphere: { in: 'sphereIn', parry: 'waterParry', burst: 'sphereBurst' },
+      surf: { start: 'surf' }, dragon: { lash: 'dragonLash' }, tide: { call: 'tideCall', slam: 'tideSlam' },
+    }[art]?.[phase];
+    if (k) sfx.ultHero(k, f, k === 'diveIn' || k === 'diveOut' || k === 'sphereBurst' || k === 'tideSlam' ? at : {});
+  });
   combat.on('controlDenied', ({ fighter }) => { if (fighter.isPlayer) sfx.ultHero('ctrlNot', fighter); });
   combat.on('ignite', ({ fighter }) => sfx.miracle('ignite', fighter));
   combat.on('miracleBroken', ({ fighter }) => sfx.miracle('broken', fighter));
