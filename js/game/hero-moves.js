@@ -32,7 +32,7 @@ export function moveGuard(t) {
  * @param {object} c 試合の計算の部品（combat.js が渡す）
  *   now() 試合の時計・emit・spend(f, n)・scale（攻撃のスタミナの倍率）・strike(f, stats)（近接の当たり＝meleeHit）・shove(f, dx, dz)・fighters・
  *   pick(f, reach)（寄せる相手を選ぶ）・hitRadius・critical・critGuard・ctrl（操の部品）・afflict・guardBreak・slamDown・launch・
- *   fire(f, w, power, opts)（矢）・stopTech(f)
+ *   fire(f, w, power, opts)（矢）・stopTech(f)・arts（体を運ぶ・沈む・映す特殊と特式。game/hero-arts.js）
  */
 export function createHeroMoves(c) {
   const { emit, now } = c;
@@ -282,7 +282,9 @@ export function createHeroMoves(c) {
      */
     control(f, io) {
       const a = f.action;
-      if (io.sp && special(f, io.slot)) return true;
+      // 体を運ぶ・沈む・映す技の間（game/hero-arts.js）：ボタンはその技が受ける（天水鏡はボタンで弾けさせる）
+      if (a?.kind === 'art') { if (io.n || io.h || io.s || io.sp) c.arts.input(f, a, io); return true; }
+      if (io.sp && special(f, io.slot, io.side)) return true;
       // 溜め：離したら放つ（押している間は溜める。溜めきった後も離すまで構える）
       if (a?.kind === 'charge' && a.kit) {
         if (!io.hHeld) { const T = a.move, ch = a.t < TECH.hold ? 0 : Math.min(1, a.t / T.charge.full); go(f, T, baseOf(a), ch); }
@@ -297,6 +299,7 @@ export function createHeroMoves(c) {
     /** 技の行動を進める（毎フレーム。a.t はもう進めてある）。弓を引く間・飛びかかる間も */
     update(f, a, dt) {
       if (a.kind === 'leap') { updateLeap(f, a); return; }
+      if (a.kind === 'art') { c.arts.update(f, a, dt); return; }
       if (a.kind === 'draw') {
         const bow = WEAPONS[f.weapon];
         if (a.loose && bow?.kind === 'bow' && a.t >= bow.minDraw) {
@@ -334,6 +337,7 @@ export function createHeroMoves(c) {
       if (f.sp) for (let i = 0; i < 4; i++) if (f.sp[i] > 0) f.sp[i] = Math.max(0, f.sp[i] - dt);
       if (f._leapLift && f.action?.kind !== 'leap') { f._leapLift = false; f.lift = 0; }
       if (f._jumpLift && !(f.action?.kind === 'attack' && f.action.jump)) { f._jumpLift = false; f.lift = 0; }   // 跳ぶ技が途切れた（ひるんだ・倒れた）
+      c.arts.tick(f);   // 沈む・波に乗る技が途切れた：体を戻す
     },
     /** 隠れている・壁裏から、特殊ボタンで背刺（致命の特殊の向きでなくても） */
     hiddenStab(f) {
@@ -347,7 +351,7 @@ export function createHeroMoves(c) {
   };
 
   /** 特殊（特式）を出す。出せなければ知らせる（何かを知らせたら true） */
-  function special(f, slot) {
+  function special(f, slot, side = 0) {
     const sp = specialOf(f, slot);
     if (!sp) return false;
     const a = f.action, t0 = now();
@@ -364,6 +368,9 @@ export function createHeroMoves(c) {
       if (!f.ctrl) f.ctrl = { cool: 0 };
       f.ctrl.cool = 0;
       c.ctrl.start(f);
+    } else if (sp.art) {
+      // 体を運ぶ・沈む・映す技（潜潮・水鏡・奔流・特式。game/hero-arts.js）。隠れている間の背刺は、combat.control が hiddenStab を先に見る
+      ok = !f.hidden && !f.cover && c.arts.start(f, sp, { side });
     } else if (sp.kind === 'fatal') {
       ok = fatalSpecial(f, sp);
     } else if (sp.kind === 'miracle') {

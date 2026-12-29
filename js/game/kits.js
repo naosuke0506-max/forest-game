@@ -43,6 +43,35 @@ export const AURA_TIME = 30;
 /** 背刺の特殊（致命の特殊）：reach 跳ぶ遠さ（m）、behind 相手の背中から何 m 後ろへ回るか、time 回り込む秒、aware 相手がこちらを向いていればただの重い一撃（相手の向きからこの角度の中）、
  *   dmg 重い一撃の倍率 */
 export const FATAL_SPECIAL = { reach: 8, behind: 1.1, time: 0.32, aware: 60, dmg: 2.2 };
+/**
+ * 体を運ぶ・沈む・映す特殊と特式（2026-12-29 の 4 回目。game/hero-arts.js）。秒は動きの始めから（動きは tools/characters/soumei_moves.py。
+ * 当たる時刻・高さ・進む長さは動作監督の画面で見てもらった物と同じ）。dmg は武器の傷に掛ける倍率。armor：その技の間の鎧（'super' ひるまない・'heavy' 弱い一撃ではひるまない）。
+ * 数は Claude の案（遊んで調整する）
+ *   dive 潜潮・深淵潜：沈む動き（clipIn・inTime。liftIn の高さへ沈む。hide[0] 秒から傷を受けない）→ 水の下を speed m/秒で相手の背中の behind m 後ろへ（swimMax 秒まで）→
+ *     飛び出す動き（clipOut・outTime。liftOut。hide[1] 秒まで傷を受けない）。thrust 秒で突く（最後の 1 人は背刺を入れられれば背刺、ほかは thrustReach m までの深い突き＝
+ *     背中側から back 倍・前から dmg 倍・濡を buildup・push m 押す）。深淵潜は next 秒で次の相手へ潜り直す
+ *   mirror 水鏡：open の秒の間、前 arc 度から来た攻撃をはね返す（近接の相手は recoil m よろめいて stun 秒動けず、濡を wet。矢と飛ぶ奇跡は撃った人へ返す）。
+ *     はね返したら、次の技が強化版（just 秒の間）
+ *   surf 奔流：スティックの横へ go[2] m（go[0]〜go[1] 秒）。その向きの aim 度の中・aimReach m の中に敵がいれば、その敵へ。通り道の width m の中の敵に dmg・濡を buildup・
+ *     横へ push m 押し流す（もう濡れていた敵は倒れる）
+ *   dragon 水龍鞭：hits の秒に、前 reach m・arc 度へ水の龍。当たると濡が満ちる。go で少し踏み込む
+ *   sphere 天水鏡：包む（clipIn）→ 保つ（hold 秒まで。minHold 秒の後はボタンで弾けさせる）→ 弾ける（clipOut。burst 秒にまわり radius m へ dmg・濡を buildup・push m 押す）。
+ *     包み始めの guardFrom 秒から弾けるまで、どの向きの攻撃もはね返す
+ *   tide 大海流：大波に乗って前へ go[2] m。lift の高さで波の上。ride の秒の間、前と下の width m の敵を呑み込み（dmg・濡を buildup・carry m 運ぶ）、
+ *     slam 秒にまわり slamR m へ叩きつける（slamDmg・濡が満ちる・倒れる）
+ */
+export const ARTS = {
+  dive: { clipIn: 'sh2_dive_in', inTime: 0.4, clipOut: 'sh2_dive_out', outTime: 0.8667, depth: -1.1, hide: [0.2, 0.1], speed: 14, swimMax: 0.8, behind: 0.9,
+    thrust: 0.24, thrustReach: 2.2, next: 0.5, dmg: 1.6, back: 2.4, buildup: 40, push: 1.0, stun: 0.6, reach: 8, armor: null,
+    liftIn: [[0.06, 0], [0.26, -0.35], [0.40, -1.1]], liftOut: [[0, -1.1], [0.12, -0.6], [0.24, 0.35], [0.34, 0.25], [0.46, 0]] },
+  mirror: { clip: 'sh2_mirror', time: 1.3, open: [0.09, 1.08], arc: 180, recoil: 1.2, stun: 0.9, wet: 25, just: 1.2, armor: 'heavy' },
+  surf: { clip: 'sh2_surf', time: 1.0, go: [0.08, 0.82, 10], aim: 50, aimReach: 14, width: 1.5, dmg: 0.9, push: 2.5, stun: 0.8, buildup: 35, armor: 'super' },
+  dragon: { clip: 'sh2_dragon', time: 1.6, hits: [0.44, 0.96], go: [0.24, 0.96, 1.4], reach: 10, arc: 50, dmg: 1.3, push: 1.5, armor: 'heavy' },
+  sphere: { clipIn: 'sh2_sphere_in', inTime: 0.4667, clipHold: 'sh2_sphere_hold', hold: 3, minHold: 0.5, clipOut: 'sh2_sphere_out', outTime: 0.8, burst: 0.12, guardFrom: 0.15,
+    radius: 4.5, dmg: 1.2, push: 3, stun: 0.9, buildup: 60, recoil: 1.6, wet: 25, just: 1.2, armor: 'super' },
+  tide: { clip: 'sh2_tide', time: 1.8, go: [0.30, 1.46, 14], aimReach: 16, ride: [0.34, 1.24], width: 2.0, carry: 3, dmg: 0.7, buildup: 50, slam: 1.46, slamR: 3.5, slamDmg: 1.6,
+    lift: [[0.30, 0], [0.42, 0.9], [0.56, 1.4], [1.24, 1.5], [1.34, 2.1], [1.40, 1.6], [1.46, 0]], armor: 'super' },
+};
 
 // 段を作る（足りない項目はふつうの値）
 const step = (o) => ({ dmg: 1, reach: 2.1, arc: 110, power: 'l', stamina: 12, leap: 0, ...o, chain: o.chain ?? Math.min(o.time - 0.1, (o.hits?.at(-1) ?? 0.3) + 0.2) });
@@ -78,17 +107,18 @@ export const KITS = {
       step({ name: '楯落', clip: 'sh2_s3', time: 1.4, hits: [0.8], dmg: 0.9, reach: 1.7, arc: 100, power: 'h', stamina: 18, leap: 3, chain: 1.0,
         jump: { at: [0.22, 0.8], h: 1.75, apex: 0.48, go: 1.5 }, fx: { topple: true, drain: 25 } }),
     ],
+    // 特殊・特式（2026-12-29 の 4 回目）：水鞭は操（game/controls.js）、ほかは game/hero-arts.js（art の名前で ARTS の数を使う）
     sp: [
       { name: '水鞭', kind: 'ctrl', cd: 14 },
-      { name: '潜潮', kind: 'fatal', cd: 20 },
-      { name: '水鏡', kind: 'planned', cd: 18 },
-      { name: '奔流', kind: 'planned', cd: 16 },
+      { name: '潜潮', kind: 'fatal', art: 'dive', chain: 1, cd: 20 },
+      { name: '水鏡', kind: 'art', art: 'mirror', cd: 18 },
+      { name: '奔流', kind: 'art', art: 'surf', cd: 16 },
     ],
     ex: [
-      { name: '水龍鞭', kind: 'planned' },
-      { name: '深淵潜', kind: 'fatal', cd: 12 },
-      { name: '天水鏡', kind: 'planned' },
-      { name: '大海流', kind: 'planned' },
+      { name: '水龍鞭', kind: 'art', art: 'dragon', cd: 7 },
+      { name: '深淵潜', kind: 'fatal', art: 'dive', chain: 3, reach: 12, cd: 12 },
+      { name: '天水鏡', kind: 'art', art: 'sphere', cd: 9 },
+      { name: '大海流', kind: 'art', art: 'tide', cd: 8 },
     ],
     combos: [
       { name: '崩陣', seq: 'nsnsn', fin: 'break', note: '海裂が防禦を砕き、相手は無防備に' },

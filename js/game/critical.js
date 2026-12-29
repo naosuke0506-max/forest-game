@@ -55,7 +55,8 @@ export function createCritical({ fighters, yOf, move, wound, ready = null, sight
     if (t.action?.kind === 'dodge') return null;   // 転がっている相手は捕まえられない
     if (Math.abs(yOf(t) - yOf(f)) > 1.0) return null;
     if (kin ? kin(f, t) : f.creature && t.creature) return null;   // クリーチャー同士（訓練場では、魔物の自分と相手の魔物は入れられる）
-    if (t.under) return null;   // 叢鬼が地中にいる（頭しか出ていない）
+    if (t.under || t.submerged) return null;   // 叢鬼が地中にいる（頭しか出ていない）・潜潮で水に沈んでいる
+    if (t.action?.kind === 'art' && t.action.art === 'sphere') return null;   // 天水鏡で水の球に包まれている
     if (!reachable(f, t)) return null;
     const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
     const facing = Math.abs(wrap(yawToward(f, t) - f.yaw)) <= CRITICAL.face / 2;

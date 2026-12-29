@@ -419,7 +419,7 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   const loco = (name) => { const st = WEAPONS[fighter.weapon]?.stance; return st && has(`${st}_${name}`) ? `${st}_${name}` : name; };
   // 姿勢の動き（tools/characters/make_motions.py）：しゃがみ（その場）・しゃがみ歩き・伏せる・伏せ・這う・起き上がる
   const stanceClips = ['crouch', 'crouch_walk', 'prone_down', 'prone', 'crawl', 'prone_up'].every(has);
-  let current = '', lastAction = null, lastPhase = '', swingIndex = 0, deathStarted = false;
+  let current = '', lastAction = null, lastPhase = '', swingIndex = 0, deathStarted = false, lastArtSeq = -1;
   let stopLeft = 0;                    // ヒットストップの残り（秒）
   let boltHidden = false;              // 稲妻の姿（雷霆一閃・雷の衣の回避と疾驅）：体と武器を隠している
   let bowScale = 1;                    // 大弓（颶風一矢）：長弓を大きくして持つ
@@ -1274,6 +1274,18 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       if (a?.kind === 'ride' && a === lastAction && a.drop != null && rideDropped !== a) {
         rideDropped = a;
         if (has(a.clip)) restart(a.clip, 1, a.drop + Math.max(0, a.t - a.off));
+      }
+      // 体を運ぶ・沈む・映す特殊と特式（game/hero-arts.js。2026-12-29）：段（phase）が替わるたびに、その段の動きを dur 秒に合わせて流す。
+      // 保つ動き（天水鏡の sh2_sphere_hold）は繰り返す。動きの無い段（潜潮の水の下を泳ぐ間）は、前の動きの最後の姿のまま
+      if (a?.kind === 'art') {
+        if (a !== lastAction || a.seq !== lastArtSeq) {
+          lastAction = a; lastArtSeq = a.seq;
+          if (a.clip && has(a.clip)) {
+            if (clip(a.clip)?.loop) play(a.clip, 1, 0.12);
+            else restart(a.clip, clip(a.clip).duration / Math.max(0.1, a.dur));
+          }
+        }
+        return;
       }
       if (a && a !== lastAction) {
         lastAction = a;

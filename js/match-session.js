@@ -473,7 +473,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
     const slot = specialSlot(myStick.x, myStick.y), sp = specialOf(me, slot);
     if (!sp) return;
     const cool = me.sp?.[slot] || 0, cd = me.spFree ? SPECIAL.free : (sp.cd ?? 15), sec = cool > 0 ? Math.ceil(cool) : 0;
-    const on = me.action?.kind === 'control' || me.action?.kind === 'miracle' || (me.action?.kind === 'leap' && me.action.mode !== 'kit');
+    const on = me.action?.kind === 'control' || me.action?.kind === 'miracle' || me.action?.kind === 'art' || (me.action?.kind === 'leap' && me.action.mode !== 'kit');
     setCd(ctrlBtn, cool > 0 ? cool / cd : 0);
     const key = `${slot}|${sp.name}|${sec}|${on}`;
     if (key === ctrlShown) return;
@@ -891,7 +891,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
    */
   const combatDriven = (f) => {
     const a = f.action, k = a?.kind;
-    if (SCRIPTED.has(k) || k === 'dodge' || k === 'ult' || k === 'control' || f.huggedBy) return true;   // huggedBy：叢鬼に抱えられている（2026-12-06）
+    if (SCRIPTED.has(k) || k === 'dodge' || k === 'ult' || k === 'control' || k === 'art' || f.huggedBy) return true;   // art：英雄の特殊・特式（潜る・滑る・波に乗る。game/hero-arts.js）   // huggedBy：叢鬼に抱えられている（2026-12-06）
     if (f.react && f.react.push > 0 && f.react.t <= f.react.time) return true;
     return (k === 'attack' && ((a.tech?.dash && a.t <= DASH.lungeTime + 0.05) || !!a.tech?.slide)) || clawLunge(f) || assistLunge(f);
   };
@@ -1828,7 +1828,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       // 操（雷步の稲妻）も同じ
       // 魔物（耕屍）の拘束攻撃の踏み込みも同じ（2026-12-05。写さないと、本物のページでは踏み込まずに空振りした）
       // 寄せの踏み込みも同じ（2026-12-28）
-      if (me.alive && (me.action?.kind === 'dodge' || me.action?.kind === 'ult' || me.action?.kind === 'control' || pushed || lunging || clawLunge(me) || assistLunge(me))) { player.position.x = me.x; player.position.z = me.z; player.position.y = me.y; }
+      if (me.alive && (me.action?.kind === 'dodge' || me.action?.kind === 'ult' || me.action?.kind === 'control' || me.action?.kind === 'art' || pushed || lunging || clawLunge(me) || assistLunge(me))) { player.position.x = me.x; player.position.z = me.z; player.position.y = me.y; }
       // 致命攻撃の動きなど：体の位置と向きを、プレイヤーの操作へ合わせる（動きが終わった時の、体の移った所と向きも）
       const scriptedNow = SCRIPTED.has(me.action?.kind);
       const viewBefore = player.viewYaw;

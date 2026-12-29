@@ -793,7 +793,7 @@ export const ELEMENT_STEPS = [
  *   祓魔僧：ボタンは増やさない（奇跡のボタンがあるため）。奇跡の待ち時間が cdCut だけ短く、攻める奇跡が当たると眩が buildup 溜まる
  */
 export const CONTROL = {
-  shield:  { name: '水鞭', el: 'water', clip: 'sh_whip', time: 1.0, at: 0.42, cd: 22, range: 6, arc: 70, damage: 14, buildup: 40, pull: 1.5 },
+  shield:  { name: '水鞭', el: 'water', clip: 'sh2_whip', time: 1.0, at: 0.42, cd: 22, range: 6, arc: 70, damage: 14, buildup: 40, pull: 1.5 },
   sword:   { name: '雷步', el: 'thunder', clip: null, time: 0.45, at: 0.06, cd: 18, dist: 6, travel: 0.18, width: 1.6, damage: 10, buildup: 30, trap: 2.4, trapDamage: 12, trapBuildup: 45 },   // 後ろへ退く。trap 元いた所に落ちる雷の半径
   polearm: { name: '岩壁', el: 'earth', clip: 'sp_wall', time: 0.9, at: 0.5, cd: 28, ahead: 2.2, width: 4, height: 2.2, life: 10, hp: 120 },
   // 打擊騎士は今ある叩きつけの動きを武器ごとに使う（[動き, 叩く秒, 動きの長さ]。鎚矛「地碎」・戰鎚「天墜」・長柄鎚「打落」）
