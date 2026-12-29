@@ -859,7 +859,9 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       for (const h of thrownTools) h.enabled = !fighter.axeOut;   // 斧屍：投げた手斧を拾うまで、手は空
       placeTalisman(paused || directed ? 0 : dt);   // 祓魔僧の護符（時間が止まっている間・圖鑑では揺らさない）
       // 稲妻の姿（雷霆一閃の稲妻・雷の衣の回避と疾驅）：体と武器を隠す（動きは進める。見た目は render/ult-fx.js の稲妻）
-      const bolt = !directed && (!!fighter.boltForm || (fighter.aura?.kind === 'thunder' && (fighter.action?.kind === 'dodge' || !!fighter.sprinting)));
+      const bolt = !directed && (!!fighter.boltForm || (fighter.aura?.kind === 'thunder' && (fighter.action?.kind === 'dodge' || !!fighter.sprinting))
+        // 潜潮・深淵潜で深く沈んでいる間も隠す（2026-12-29：頭の上に掲げた楯だけが地面から出て、落ちている物に見えた。水は render/ult-hero-fx.js）
+        || (!!fighter.submerged && (fighter.lift || 0) < -0.9));
       if (bolt !== boltHidden) { boltHidden = bolt; for (const r of root.findComponents('render')) r.enabled = !bolt; }
       // 大弓（颶風一矢）：長弓を ULT_SPECS.archer.bow 倍へ大きくして持ち、収めると戻す
       const bowWant = fighter.greatBow ? ULT_SPECS.archer.bow : 1;

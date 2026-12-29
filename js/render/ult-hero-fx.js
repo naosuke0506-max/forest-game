@@ -597,7 +597,18 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
   const sphereM = sphereMesh(device);
   const artSpheres = Array.from({ length: 3 }, () => makeEnt(sphereM, waterMat([0.5, 0.82, 1.0], 0.55), 'art-sphere'));
   const crestM = crestMesh(device);
-  const artCrests = Array.from({ length: 2 }, () => makeEnt(crestM, waterMat([0.45, 0.78, 1.0], 0.9), 'art-crest'));
+  const artCrests = Array.from({ length: 2 }, () => makeEnt(crestM, waterMat([0.6, 0.88, 1.0], 0.95), 'art-crest'));
+  // 波の体（筋の絵だけでは、筋のすき間が透けて波の形が見えなかった。2026-12-29）：頂点の a だけで透ける、深い青の面。筋の波頭の下に重ねる
+  const solidWater = (color, opacity) => {
+    const m = new pc.StandardMaterial();
+    m.useLighting = false; m.useSkybox = false; m.useFog = false;
+    m.diffuse = new pc.Color(0, 0, 0); m.emissive = new pc.Color(...color);
+    m.opacityVertexColor = true; m.opacityVertexColorChannel = 'a'; m.opacity = opacity;
+    m.blendType = pc.BLEND_NORMAL; m.depthWrite = false; m.cull = pc.CULLFACE_NONE;
+    m.update();
+    return m;
+  };
+  const artCrestBodies = Array.from({ length: 2 }, () => makeEnt(crestM, solidWater([0.1, 0.32, 0.55], 0.7), 'art-crest-body'));
   const take = (list) => { const it = list.find((x) => !x.busy); if (it) { it.busy = true; it.e.enabled = true; } return it; };
   const give = (it) => { if (it) { it.busy = false; it.e.enabled = false; } };
   const puddles = [];              // { it, x, y, z, R, t, life }：沈む所・出る所の水たまり
@@ -610,7 +621,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
   function unpin(f) {
     const p = pinned.get(f);
     if (!p) return;
-    for (const k of ['pool', 'mirror', 'sphere', 'crest']) give(p[k]);
+    for (const k of ['pool', 'mirror', 'sphere', 'crest', 'crestB']) give(p[k]);
     pinned.delete(f);
   }
   function puddle(x, y, z, R, life) {
@@ -709,15 +720,15 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         for (let k = 1; k <= 6; k++) {
           const s = -0.7 + (1.4 * k) / 6, h = 0.45 * (1 - (s * s) / 0.49);
           const nx = f.x + fx0 * s, nz = f.z + fz0 * s, ny = y + 0.05 + h;
-          segment(qx, qy, qz, nx, ny, nz, 0.16, 0.5, 0.75, 0.9); segment(qx, qy, qz, nx, ny, nz, 0.06, 0.9, 0.95, 1);
+          segment(qx, qy, qz, nx, ny, nz, 0.2, 0.12, 0.3, 0.45); segment(qx, qy, qz, nx, ny, nz, 0.06, 0.45, 0.55, 0.6);
           qx = nx; qy = ny; qz = nz;
         }
         // 引き波（後ろへ V の字）
         for (const sd of [-1, 1]) {
           let ax = f.x - fx0 * 0.4, az = f.z - fz0 * 0.4;
           for (let k = 1; k <= 4; k++) {
-            const bx = f.x - fx0 * (0.4 + k * 0.7) + rx * sd * k * 0.45, bz = f.z - fz0 * (0.4 + k * 0.7) + rz * sd * k * 0.45, c = 0.55 * (1 - k / 5);
-            segment(ax, y + 0.06, az, bx, y + 0.06, bz, 0.12, c * 0.7, c * 0.9, c); ax = bx; az = bz;
+            const bx = f.x - fx0 * (0.4 + k * 0.45) + rx * sd * k * 0.4, bz = f.z - fz0 * (0.4 + k * 0.45) + rz * sd * k * 0.4, c = 0.5 * (1 - k / 5);
+            segment(ax, y + 0.06, az, bx, y + 0.06, bz, 0.14 + k * 0.04, c * 0.25, c * 0.55, c * 0.8); ax = bx; az = bz;
           }
         }
         if (rnd() < 0.8) fx.spark(f.x + fx0 * 0.6, y + 0.15, f.z + fz0 * 0.6, fx0 * 2 + (rnd() - 0.5) * 2, 1.5 + rnd() * 2, fz0 * 2 + (rnd() - 0.5) * 2, 0.4, 0.04 + rnd() * 0.04, FOAM, { grav: 9, drag: 0.5 });
@@ -766,7 +777,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         for (let k = 1; k <= 6; k++) {
           const s = -0.8 + (1.6 * k) / 6, h = 0.1 + 0.45 * (1 - (s * s) / 0.64);
           const bx = f.x + fx0 * (0.7 + 0.25 * (1 - (s * s) / 0.64)) + rx * s, bz = f.z + fz0 * (0.7 + 0.25 * (1 - (s * s) / 0.64)) + rz * s, by = y + h;
-          segment(ax, ay, az, bx, by, bz, 0.22, 0.3, 0.55, 0.75); segment(ax, ay, az, bx, by, bz, 0.08, 0.85, 0.95, 1);
+          segment(ax, ay, az, bx, by, bz, 0.26, 0.1, 0.25, 0.4); segment(ax, ay, az, bx, by, bz, 0.07, 0.4, 0.5, 0.55);
           ax = bx; ay = by; az = bz;
         }
       } else if (a.art === 'surf' && p.pool) { give(p.pool); p.pool = null; }
@@ -803,15 +814,20 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       if (a.art === 'tide') {
         const t = a.t, rise = Math.min(1, t / 0.34), fall = t > 1.46 ? Math.max(0, 1 - (t - 1.46) / 0.25) : 1;
         const H = (t < 0.34 ? 1.1 * ease(rise) : (f.lift || 0) + 0.95) * fall;
-        if (!p.crest && fall > 0) p.crest = take(artCrests);
+        if (!p.crest && fall > 0) { p.crest = take(artCrests); p.crestB = take(artCrestBodies); }
         if (p.crest) {
           const L = 2.6, Wd = 2.3;
           // 波頭の頂（形の z = −0.15）が乗る人の足もとに来るよう、形の元を後ろへ
           p.crest.e.setPosition(f.x - fx0 * 0.15 * L, y - 0.02, f.z - fz0 * 0.15 * L);
-          p.crest.e.setLocalScale(Wd, Math.max(0.01, H), L); p.crest.e.setEulerAngles(0, yaw, 0);
+          p.crest.e.setLocalScale(Wd * 1.02, Math.max(0.01, H * 1.03), L * 1.02); p.crest.e.setEulerAngles(0, yaw, 0);
           p.crest.mat.emissiveMapOffset.set(time * 0.2, time * 1.6); p.crest.mat.opacityMapOffset.set(time * 0.2, time * 1.6);
-          p.crest.mat.opacity = 0.9 * Math.min(1, fall * 1.5); p.crest.mat.update();
-          if (fall <= 0) { give(p.crest); p.crest = null; }
+          p.crest.mat.opacity = 0.95 * Math.min(1, fall * 1.5); p.crest.mat.update();
+          if (p.crestB) {
+            p.crestB.e.setPosition(f.x - fx0 * 0.15 * L, y - 0.03, f.z - fz0 * 0.15 * L);
+            p.crestB.e.setLocalScale(Wd, Math.max(0.01, H), L); p.crestB.e.setEulerAngles(0, yaw, 0);
+            p.crestB.mat.opacity = 0.7 * Math.min(1, fall * 1.5); p.crestB.mat.update();
+          }
+          if (fall <= 0) { give(p.crest); give(p.crestB); p.crest = null; p.crestB = null; }
           // 波頭の白いしぶき（頂の線から前へ）
           if (H > 0.3) for (let n = 0; n < 4; n++) {
             const s = (rnd() * 2 - 1) * Wd * 0.85, px = f.x + rx * s + fx0 * 0.3, pz = f.z + rz * s + fz0 * 0.3;
@@ -826,16 +842,21 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
     // ---- 残る水の筋 ----
     for (const [f, T] of wakes) {
       const pts = T.pts;
-      while (pts.length && time - pts[0].t > 0.7) pts.shift();
+      while (pts.length && time - pts[0].t > 0.5) pts.shift();
       if (pts.length < 2) { if (!pts.length) wakes.delete(f); continue; }
       for (let i = 1; i < pts.length; i++) {
-        const P = pts[i - 1], Q = pts[i], age = time - Q.t, c = Math.max(0, 1 - age / 0.7);
+        const P = pts[i - 1], Q = pts[i], age = time - Q.t, ageP = time - P.t, c = Math.max(0, 1 - age / 0.5);
         const dx = Q.x - P.x, dz = Q.z - P.z, l = Math.hypot(dx, dz) || 1, sx = -dz / l, sz = dx / l;
         for (let j = 0; j < T.n; j++) {
-          const o = T.n === 1 ? 0 : (j / (T.n - 1) - 0.5) * T.w * (1 + age * 0.6);
-          const cc = c * (j === (T.n >> 1) ? 0.75 : 0.5);
-          segment(P.x + sx * o, P.y + 0.05, P.z + sz * o, Q.x + sx * o, Q.y + 0.05, Q.z + sz * o, 0.16 + age * 0.2, cc * 0.5, cc * 0.8, cc);
+          // 筋は広がりながら波打つ（まっすぐな白い線は、雪の上の板の跡に見えた）
+          const u = T.n === 1 ? 0 : j / (T.n - 1) - 0.5;
+          const oP = u * T.w * (1 + ageP * 1.2) + Math.sin(i * 1.3 + j * 2.1 + time * 9) * 0.12;
+          const oQ = u * T.w * (1 + age * 1.2) + Math.sin((i + 1) * 1.3 + j * 2.1 + time * 9) * 0.12;
+          const cc = c * (Math.abs(u) < 0.1 ? 0.5 : 0.36);
+          segment(P.x + sx * oP, P.y + 0.05, P.z + sz * oP, Q.x + sx * oQ, Q.y + 0.05, Q.z + sz * oQ, 0.22 + age * 0.5, cc * 0.22, cc * 0.5, cc * 0.8);
         }
+        // 筋のところどころの白い泡
+        if (rnd() < 0.25 * c) fx.spark(Q.x + sx * (rnd() - 0.5) * T.w, Q.y + 0.1, Q.z + sz * (rnd() - 0.5) * T.w, 0, 0.6 + rnd(), 0, 0.35, 0.05 + rnd() * 0.04, FOAM, { grav: 4 });
       }
     }
     // ---- 水龍鞭：剣の先から伸びて、50° を払う太い水の龍 ----
@@ -1406,6 +1427,6 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
     get stats() { return { lines: lineUsed, chips: chips.filter((c) => c.life > 0).length, active: active.length, veils: veilOf.size, spikes: spikes.length, fire: fireActs.length, gates: gates.length,
       whips: whips.length, blasts: blasts.length, gales: galeTubes.filter((g) => g.busy).length,
       arts: { pools: artPools.filter((x) => x.busy).length, mirrors: artMirrors.filter((x) => x.busy).length, spheres: artSpheres.filter((x) => x.busy).length,
-        crests: artCrests.filter((x) => x.busy).length, dragons: dragons.length, wakes: wakes.size } }; },
+        crests: artCrests.filter((x) => x.busy).length + artCrestBodies.filter((x) => x.busy).length, dragons: dragons.length, wakes: wakes.size } }; },
   };
 }
