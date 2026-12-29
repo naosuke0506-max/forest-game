@@ -110,6 +110,8 @@ export function createHeroMoves(c) {
   function go(f, T, base, charge) {
     const reach = nth(T.reach, 0) || 2;
     const leap = T.leap || 0;
+    // 動きの中で跳ぶ技（水玉・楯落。2026-12-29）：構えの飛びかかりはせず、動きの踏み切りから相手へ跳ぶ（jumpStep）
+    if (T.jump) { strike(f, T, base, charge, foeFor(f, Math.max(leap, 1) + reach + LEAP.pick)); return; }
     const t = leap > 0 ? foeFor(f, Math.max(leap, 1) + reach + LEAP.pick) : foeFor(f, reach + 1.5);
     if (t && leap > 0) {
       const d = Math.hypot(t.x - f.x, t.z - f.z), stop = c.hitRadius(t) + Math.max(0.8, reach * 0.7);
@@ -135,11 +137,14 @@ export function createHeroMoves(c) {
       const stop = c.hitRadius(t) + Math.max(0.8, reach * 0.7);
       const first = T.hits?.[0] ?? T.fx?.shots?.[0] ?? 0.3, snap = Math.min(0.14, first * 0.6);
       const turn = d > 0.25 ? Math.abs(wrap(Math.atan2(-dx, -dz) / DEG - f.yaw)) : 0;
-      const L = (T.leap || 0) < 0 ? 0 : Math.max(0, Math.min(Math.min(T.leap || 0, NEAR) + 0.3, d - stop));
+      const L = (T.leap || 0) < 0 || T.jump ? 0 : Math.max(0, Math.min(Math.min(T.leap || 0, NEAR) + 0.3, d - stop));
       assist = { t, stop, moved: 0, L, moveEnd: first * 0.9, snap, rate: Math.max(360, turn / Math.max(0.05, snap)), track: LEAP.track, until: T.hits?.at(-1) ?? first };
     }
     const t0 = now();
-    f.action = { ...baseOf(base), kind: 'attack', t: 0, hit: false, heavy: base.kit === 'h', name: T.name, n: 0, s: 0, charge, assist,
+    // 跳ぶ技：相手がいれば相手の手前まで（leap m まで）、いなければ前へ go m
+    // （跳ぶ技は相手のすぐ前＝体の太さ + near m に降りる。寄せの止まる所より近い）
+    const jump = T.jump ? { t: assist ? t : null, stop: assist ? c.hitRadius(t) + (T.jump.near ?? 1.0) : 0, max: assist ? Math.max(0, T.leap || 0) : T.jump.go || 0, moved: 0, done: 0 } : null;
+    f.action = { ...baseOf(base), kind: 'attack', t: 0, hit: false, heavy: base.kit === 'h', name: T.name, n: 0, s: 0, charge, assist, jump,
       rate: base.just ? JUST.boost.rate : 1, tech: T };
     // つなげる時刻を決め直す（溜め・飛びかかりの後なので、ここから）
     if (f._chain) f._chain.until = chainUntil(t0, T);
@@ -194,6 +199,34 @@ export function createHeroMoves(c) {
     const bow = WEAPONS[f.primary] || WEAPONS.longbow;
     const mul = (a.just ? JUST.boost.dmg : 1) * (a.finish?.fin === 'double' ? 2 : 1);
     for (let i = 0; i < n; i++) c.fire(f, bow, 1, { yaw: n > 1 ? (i / (n - 1) - 0.5) * spread : 0, mul });
+  }
+
+  /**
+   * 動きの中で跳ぶ（技の jump。2026-12-29。水玉・楯落）：踏み切りから着地まで、体を相手の手前へ運び（相手が動けば追う。leap m まで）、
+   * 見た目の高さ f.lift を「速く上がる → 頂で少し止まる → 速く落ちる」形で上げ下げする（当たり判定は地面のまま）
+   */
+  function jumpStep(f, a) {
+    const J = a.tech.jump, S = a.jump, t0 = J.at[0], t1 = J.at[1];
+    if (!S || a.t < t0) return;
+    const u = Math.min(1, (a.t - t0) / Math.max(0.05, t1 - t0)), ap = J.apex ?? 0.5;
+    const y = u < ap ? 1 - (1 - u / ap) ** 2 : 1 - ((u - ap) / (1 - ap)) ** 2;
+    f.lift = u < 1 ? J.h * Math.max(0, y) : 0;
+    f._jumpLift = u < 1;
+    a.moving = u < 1;   // 体を試合の計算が動かしている（自分の画面・マルチの子は、この間は計算の位置に合わせる）
+    const t = S.t, room = S.max - S.moved;
+    let k = 0, dx = 0, dz = 0;
+    if (t && t.alive && !t.hidden) {
+      dx = t.x - f.x; dz = t.z - f.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.05) { k = Math.max(0, d - S.stop) * (S.done >= 1 ? 0 : Math.min(1, (u - S.done) / (1 - S.done))); dx /= d; dz /= d; }
+    } else {
+      const r = f.yaw * DEG;
+      dx = -Math.sin(r); dz = -Math.cos(r);
+      k = S.max * (u - S.done);
+    }
+    S.done = u;
+    k = Math.min(k, room);
+    if (k > 0) { c.shove(f, dx * k, dz * k); S.moved += k; }
   }
 
   /** 体を動かす（相手の手前・後ろへ。壁は越えない） */
@@ -281,6 +314,7 @@ export function createHeroMoves(c) {
       if (a.kind !== 'attack') return;
       const T = a.tech, fx = T.fx || {};
       const hits = T.hits || [];
+      if (T.jump) jumpStep(f, a);
       while (a.n < hits.length && a.t >= hits[a.n]) { hitNow(f, a, a.n); a.n++; a.hit = true; }
       if (fx.shots) while (a.s < fx.shots.length && a.t >= fx.shots[a.s]) { shoot(f, a); a.s++; a.hit = true; }
       if (!hits.length && fx.cast && !a.hit && a.t >= 0.4) { a.hit = true; castFx(f, a, fx); }
@@ -299,6 +333,7 @@ export function createHeroMoves(c) {
     tick(f, dt) {
       if (f.sp) for (let i = 0; i < 4; i++) if (f.sp[i] > 0) f.sp[i] = Math.max(0, f.sp[i] - dt);
       if (f._leapLift && f.action?.kind !== 'leap') { f._leapLift = false; f.lift = 0; }
+      if (f._jumpLift && !(f.action?.kind === 'attack' && f.action.jump)) { f._jumpLift = false; f.lift = 0; }   // 跳ぶ技が途切れた（ひるんだ・倒れた）
     },
     /** 隠れている・壁裏から、特殊ボタンで背刺（致命の特殊の向きでなくても） */
     hiddenStab(f) {

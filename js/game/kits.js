@@ -13,6 +13,8 @@
 //     name 技の名前、clip 動き（今は仮）、time 長さ（秒）、hits 当たる時刻（秒。動きの始めから）、dmg 武器の傷に掛ける倍率（当たりごとの並びでもよい）、
 //     reach 間合い（m）、arc 当たる角度（度。360 はまわり全部）、power 威力（l 軽い / h 重い＝大きくひるむ）、stamina、chain 次の段へ移れる時刻（秒）、
 //     leap 相手へ跳ぶ遠さ（m。負は後ろへ跳ぶ）、
+//     jump 動きの中で跳ぶ（2026-12-29。蒼溟聖騎の水玉・楯落）：{ at: [踏み切り, 着地] 秒, h 頂の高さ m, apex 頂の時刻（at の間の割合）, go 相手がいない時に前へ進む m, near 相手の体からこの m 手前に降りる（1.0） }。
+//       その間は体を相手の手前まで運び（leap m まで）、f.lift で浮かせる（速く上がる → 頂で少し止まる → 速く落ちる）。跳ぶ技は、前の飛びかかり（lead の構え）をしない、
 //     charge 長く押すと溜める（in 溜めに入る動き・hold 溜めている動き・full 満ちるまでの秒・dmg [最小, 最大]）。溜めている間はひるまない、
 //     fx 効き目：el と buildup（属性の状態異常を溜める）・push（押し出す m）・pull（引き寄せる m）・launch（浮かせる m）・drain（防禦の上から削るスタミナ）・
 //       topple（よろめいている相手を崩して無防備に）・guard（[始め, 終わり] 秒の間は前からの攻撃を防禦の判定で受ける）・cast（奇跡を出す）・
@@ -46,30 +48,35 @@ export const FATAL_SPECIAL = { reach: 8, behind: 1.1, time: 0.32, aware: 60, dmg
 const step = (o) => ({ dmg: 1, reach: 2.1, arc: 110, power: 'l', stamina: 12, leap: 0, ...o, chain: o.chain ?? Math.min(o.time - 0.1, (o.hits?.at(-1) ?? 0.3) + 0.2) });
 
 /**
- * 6 人の技。動きは今の模型の動き（仮）。2 回目から 1 人ずつ新しい動きに替える。
+ * 6 人の技。2 回目から 1 人ずつ新しい動きに替える（蒼溟聖騎は 2026-12-29 に sh2_ へ替えた。ほかの 5 人はまだ今の模型の動き＝仮）。
  * sub：副ボタンの名前、guardClip：防禦の構えの動き（模型に guard が無い天翔弓聖だけ）、lead：跳ぶ間の動き（構え）
  */
 export const KITS = {
   // ===================== 蒼溟聖騎（片手劍・中楯・水）：楯で崩し、水で濡らし、波で囲みを払う =====================
   shield: {
-    sub: '楯擊', lead: 'oh_c1_in',
+    // 動きは tools/characters/soumei_moves.py（sh2_。2026-12-29。当たる時刻は動きの中で刃・楯が当たる所）
+    sub: '楯擊', lead: 'sh2_lead',
     n: [
-      step({ name: '躍斬', clip: 'oh_c1_out', time: 0.8, hits: [0.16], dmg: 1.3, reach: 2.3, arc: 110, power: 'h', stamina: 14, leap: 7, fx: { el: 'water', buildup: 12 } }),
-      step({ name: '追斬', clip: 'oh_rise', time: 0.73, hits: [0.24], dmg: 1.05, reach: 2.1, arc: 120, stamina: 12, leap: 1.5, fx: { el: 'water', buildup: 10 } }),
-      step({ name: '潮楯', clip: 'sb_bash', time: 0.73, hits: [0.3], dmg: 0.8, reach: 4, arc: 60, stamina: 12, fx: { el: 'water', buildup: 25, guard: [0, 0.42] } }),
-      step({ name: '渦斬', clip: 'oh_c2', time: 1.0, hits: [0.54], dmg: 1.1, reach: 2.3, arc: 360, stamina: 16, leap: 1, chain: 0.78, fx: { el: 'water', buildup: 15 } }),
-      step({ name: '海裂', clip: 'mc_c2', time: 1.2, hits: [0.32], dmg: 1.6, reach: 3.2, arc: 70, power: 'h', stamina: 18, leap: 1, chain: 0.9 }),
+      step({ name: '躍斬', clip: 'sh2_n1', time: 0.8, hits: [0.16], dmg: 1.3, reach: 2.3, arc: 110, power: 'h', stamina: 14, leap: 7, fx: { el: 'water', buildup: 12 } }),
+      step({ name: '追斬', clip: 'sh2_n2', time: 0.73, hits: [0.24], dmg: 1.05, reach: 2.1, arc: 120, stamina: 12, leap: 1.5, fx: { el: 'water', buildup: 10 } }),
+      step({ name: '潮楯', clip: 'sh2_n3', time: 0.73, hits: [0.3], dmg: 0.8, reach: 4, arc: 60, stamina: 12, fx: { el: 'water', buildup: 25, guard: [0, 0.42] } }),
+      step({ name: '渦斬', clip: 'sh2_n4', time: 1.0, hits: [0.42], dmg: 1.1, reach: 2.3, arc: 360, stamina: 16, leap: 1, chain: 0.8, fx: { el: 'water', buildup: 15 } }),
+      step({ name: '海裂', clip: 'sh2_n5', time: 1.2, hits: [0.32], dmg: 1.6, reach: 3.2, arc: 70, power: 'h', stamina: 18, leap: 1, chain: 0.9 }),
     ],
     h: [
-      step({ name: '水玉', clip: 'mc_c2', time: 1.2, hits: [0.32], dmg: 1.2, reach: 3.2, arc: 360, power: 'h', stamina: 20, chain: 0.85,
-        charge: { in: 'mc_c1_in', hold: 'mc_c1_hold', full: 1.0, dmg: [1.0, 1.8] }, fx: { push: 2.4, el: 'water', buildup: 20 } }),
-      step({ name: '水柱', clip: 'mc_cut3', time: 1.17, hits: [0.56], dmg: 1.3, reach: 2.6, arc: 60, power: 'h', stamina: 18, leap: 3, chain: 0.85, fx: { launch: 1.2, el: 'water', buildup: 30 } }),
-      step({ name: '大渦', clip: 'oh_c2', time: 1.67, hits: [0.54, 1.2], dmg: [0.9, 1.2], reach: 3.5, arc: 360, power: ['l', 'h'], stamina: 22, chain: 1.4, fx: { pull: 1.2, el: 'water', buildup: 35 } }),
+      // 水玉：溜めを離すと、敵へ跳びかかって楯の面を地面へ叩きつける（利用者の指示 2026-12-29「その場ではなく、敵目掛けて飛びかかり、地面に叩きつける」）
+      step({ name: '水玉', clip: 'sh2_h1_out', time: 1.4, hits: [0.62], dmg: 1.2, reach: 3.2, arc: 360, power: 'h', stamina: 20, leap: 6, chain: 1.0,
+        jump: { at: [0.1, 0.62], h: 1.2, apex: 0.54, go: 3 },
+        charge: { in: 'sh2_h1_in', hold: 'sh2_h1_hold', full: 1.0, dmg: [1.0, 1.8] }, fx: { push: 2.4, el: 'water', buildup: 20 } }),
+      step({ name: '水柱', clip: 'sh2_h2', time: 1.17, hits: [0.56], dmg: 1.3, reach: 2.6, arc: 60, power: 'h', stamina: 18, leap: 3, chain: 0.85, fx: { launch: 1.2, el: 'water', buildup: 30 } }),
+      step({ name: '大渦', clip: 'sh2_h3', time: 1.67, hits: [0.48, 1.06], dmg: [0.9, 1.2], reach: 3.5, arc: 360, power: ['l', 'h'], stamina: 22, chain: 1.3, fx: { pull: 1.2, el: 'water', buildup: 35 } }),
     ],
     s: [
-      step({ name: '楯擊', clip: 'sb_bash', time: 0.73, hits: [0.3], dmg: 0.5, reach: 1.6, arc: 100, power: 'h', stamina: 14, leap: 3, fx: { drain: 30 } }),
-      step({ name: '楯押', clip: 'sb_push', time: 0.73, hits: [0.3], dmg: 0, reach: 1.5, arc: 80, stamina: 14, leap: 1, fx: { push: 2, drain: 20 } }),
-      step({ name: '楯落', clip: 'sb_charge', time: 1.0, hits: [0.45], dmg: 0.9, reach: 1.7, arc: 100, power: 'h', stamina: 18, leap: 1.5, chain: 0.75, fx: { topple: true, drain: 25 } }),
+      step({ name: '楯擊', clip: 'sh2_s1', time: 0.73, hits: [0.3], dmg: 0.5, reach: 1.6, arc: 100, power: 'h', stamina: 14, leap: 3, fx: { drain: 30 } }),
+      step({ name: '楯押', clip: 'sh2_s2', time: 0.73, hits: [0.3], dmg: 0, reach: 1.5, arc: 80, stamina: 14, leap: 1, fx: { push: 2, drain: 20 } }),
+      // 楯落：高く跳んで落ち、楯の縁を地面へ叩きつける（利用者の指示 2026-12-29「高く飛んで落下するように」）
+      step({ name: '楯落', clip: 'sh2_s3', time: 1.4, hits: [0.8], dmg: 0.9, reach: 1.7, arc: 100, power: 'h', stamina: 18, leap: 3, chain: 1.0,
+        jump: { at: [0.22, 0.8], h: 1.75, apex: 0.48, go: 1.5 }, fx: { topple: true, drain: 25 } }),
     ],
     sp: [
       { name: '水鞭', kind: 'ctrl', cd: 14 },
