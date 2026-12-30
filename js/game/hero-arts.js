@@ -14,6 +14,13 @@
 //   投雷（throw）・霆投（throw2）：剣を雷にして投げ（f.bladeOut＝手から離れている剣。1 右・2 左。見た目は手に描かない）、刺さった敵へ稲妻で跳んで斬る
 //   千雷步（thousand）：稲妻になって（f.boltForm＝体を隠す・傷を受けない）、近くの敵 3 体の間を次々に抜けて斬り、離れた所で姿を現す
 //   迅雷背・紫電背（boltback）：稲妻で敵の背中へ回り、背刺。紫電背は刺したら稲妻のまま次の敵へ（最後の 1 人だけ背刺。前の人には深い突き）
+//   巖嶽槍王（2026-12-30 の 8 回目。docs/DESIGN.md の「8 回目：巖嶽槍王をゲームへ」）：
+//   地走（crack）：石突きで地を突き、前へ地割れを走らせる。割れ目の上の敵は足が止まる（pin）・重が溜まる
+//   越背・越嶽背（vault）：斧槍を支えに相手を跳び越え（宙で 180° 回る）、着地と同時に背中を突く。越嶽背は 2 人まで（最後の 1 人だけ背刺）
+//   投槍（spear）：斧槍を投げ（f.bladeOut＝手から離れている斧槍）、刺さった敵を岩の鎖で手もとへ引き寄せ、戻った斧槍を受け止める
+//   大地割（quake）：跳んで斧の刃を叩きつけ、まわりへ地割れ（重が満ちる）
+//   岩城（fort）：まわりを岩の壁の輪で囲む（game/controls.js の fortRing。人も矢も通さない）
+//   岩槍雨（sky）：斧槍を空へ投げると、狙った所へ岩の槍が雨のように降り、落ちてきた斧槍を受け止める
 import { WEAPONS } from './data.js';
 import { ARTS } from './kits.js';
 
@@ -44,7 +51,8 @@ const yawTo = (dx, dz) => Math.atan2(-dx, -dz) / DEG;
  * @param {object} c 試合の計算の部品（combat.js が hero-moves 経由で渡す）
  *   now・emit・shove(f, dx, dz)・fighters・hitRadius・pick(f, reach)・critical・critGuard・afflict・knock(t, fromX, fromZ, push, stun, time)・slamDown(f, t)・
  *   hurt(t, raw, f, opts)（傷を与えて、その結果 { amount, guarded, steady, just } か null）・clear(f, t)（間に家の壁が無い）・yOf・kin(f, t)・
- *   numb(t, by, secs, guarded)（雷でしびれる。楯で受けた・スーパーアーマーはしびれない）
+ *   numb(t, by, secs, guarded)（雷でしびれる。楯で受けた・スーパーアーマーはしびれない）・pin(t, by, secs)（足が止まる＝その秒動けない）・
+ *   floorAt(x, z, y)（その所の床の高さ）・fortRing(f, x, z, R, n, height, life, hp)（岩城の壁の輪を立てる＝game/controls.js）
  */
 export function createHeroArts(c) {
   const { emit } = c;
@@ -161,6 +169,31 @@ export function createHeroArts(c) {
       emit('thunderArt', { fighter: f, art: 'boltback', phase: 'start', x: f.x, y: c.yOf(f), z: f.z });
       return true;
     }
+    // ---- 巖嶽槍王（8 回目） ----
+    if (sp.art === 'crack' || sp.art === 'quake' || sp.art === 'fort') {
+      const t = c.pick(f, sp.art === 'crack' ? A.len : 6);
+      if (t && sp.art !== 'fort') f.yaw = yawTo(t.x - f.x, t.z - f.z);
+      f.action = { ...base, dir: f.yaw };
+      setPhase(f, f.action, 'go', A.clip, A.time);
+      emit('earthArt', { fighter: f, art: sp.art, phase: 'start', x: f.x, y: c.yOf(f), z: f.z, dir: f.yaw });
+      return true;
+    }
+    if (sp.art === 'vault') {
+      const t = c.pick(f, sp.reach ?? A.reach);
+      if (!t) return false;
+      f._focus = t;
+      f.action = { ...base, target: t, left: (sp.chain ?? 1) - 1, done: [] };
+      vaultTo(f, f.action, A, t);
+      return true;
+    }
+    if (sp.art === 'spear' || sp.art === 'sky') {
+      const t = c.pick(f, A.reach);
+      if (t) { f._focus = t; f.yaw = yawTo(t.x - f.x, t.z - f.z); }
+      f.action = { ...base, target: t, dir: f.yaw, fly: null, hooked: null };
+      setPhase(f, f.action, 'throw', A.clip, A.time);
+      emit('earthArt', { fighter: f, art: sp.art, phase: 'start', x: f.x, y: c.yOf(f), z: f.z, dir: f.yaw, target: t });
+      return true;
+    }
     if (sp.art === 'tide') {
       const t = c.pick(f, A.aimReach);
       if (t) f.yaw = yawTo(t.x - f.x, t.z - f.z);
@@ -188,6 +221,12 @@ export function createHeroArts(c) {
     if (a.art === 'throw' || a.art === 'throw2') return throwArt(f, a, A, dt);
     if (a.art === 'thousand') return thousand(f, a, A, dt);
     if (a.art === 'boltback') return boltback(f, a, A, dt);
+    if (a.art === 'crack') return crack(f, a, A, dt);
+    if (a.art === 'vault') return vault(f, a, A);
+    if (a.art === 'spear') return spear(f, a, A, dt);
+    if (a.art === 'quake') return quake(f, a, A, dt);
+    if (a.art === 'fort') return fort(f, a, A);
+    if (a.art === 'sky') return sky(f, a, A, dt);
   }
   function end(f) {
     f.action = null;
@@ -692,6 +731,328 @@ export function createHeroArts(c) {
     boltOff(f);
     setPhase(f, a, 'out', A.clipOut, A.outTime);
     emit('thunderArt', { fighter: f, art: a.art, phase: 'appear', x: f.x, y: c.yOf(f), z: f.z });
+  }
+
+  // ---------------- 巖嶽槍王（2026-12-30 の 8 回目） ----------------
+  /** 地の力で当てる（属性の傷・重を溜める）。当たったら damage の結果（null は当たらなかった） */
+  function quakeHit(f, t, mul, buildup, fromX, fromZ, power = 'h') {
+    const res = c.hurt(t, weaponDmg(f) * mul, f, { fromX, fromZ, power, physical: false });
+    if (!res || res.just || !t.alive) return res;
+    c.afflict(t, 'earth', buildup * (res.guarded ? 0.5 : 1), f);
+    return res;
+  }
+  /** 地の割れ目の点（床に沿わせる。見た目に渡す） */
+  function groundLine(x0, y0, z0, dx, dz, len, n = 10) {
+    const pts = [];
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + dx * (len * i) / n, z = z0 + dz * (len * i) / n;
+      pts.push({ x, y: c.floorAt ? c.floorAt(x, z, y0) : y0, z });
+    }
+    return pts;
+  }
+  /** 地走：at 秒に地を突くと、前へ地割れが走る（割れ目の先が通った敵に当たる） */
+  function crack(f, a, A, dt) {
+    f.yaw = a.dir;
+    if (!a.cracked && a.t >= A.at) {
+      a.cracked = true;
+      const [fx, fz] = fwd(a.dir), y = c.yOf(f);
+      a.x0 = f.x + fx * A.ahead; a.z0 = f.z + fz * A.ahead; a.y0 = y; a.dx = fx; a.dz = fz; a.front = 0;
+      emit('earthArt', { fighter: f, art: 'crack', phase: 'crack', x: a.x0, y, z: a.z0, dir: a.dir, len: A.len, speed: A.speed, pts: groundLine(a.x0, y, a.z0, fx, fz, A.len) });
+    }
+    if (a.cracked && a.front < A.len) {
+      a.front = Math.min(A.len, a.front + A.speed * dt);
+      for (const t of c.fighters) {
+        if (!foe(f, t) || a.struck.includes(t)) continue;
+        const px = t.x - a.x0, pz = t.z - a.z0, u = px * a.dx + pz * a.dz, side = Math.abs(px * a.dz - pz * a.dx);
+        if (u < -0.5 || u > a.front || side > A.width / 2 + c.hitRadius(t) || Math.abs(c.yOf(t) - a.y0) > 2 || !c.clear(f, t)) continue;
+        a.struck.push(t);
+        const res = quakeHit(f, t, A.dmg, A.buildup, a.x0 + a.dx * u, a.z0 + a.dz * u);
+        if (!res || res.just) continue;
+        a.hits++;
+        if (!res.guarded && !res.steady && t.alive) c.pin?.(t, f, A.pin);   // 足が止まる（楯で受けた・スーパーアーマーは止まらない）
+        emit('earthArt', { fighter: f, art: 'crack', phase: 'hit', x: t.x, y: c.yOf(t), z: t.z, target: t, pinned: !res.guarded && !res.steady });
+      }
+    }
+    if (a.t >= a.dur && (!a.cracked || a.front >= A.len)) end(f);
+  }
+
+  /** 越背：相手へ向かう（遠ければ構えで跳び寄る → 跳び越える） */
+  function vaultTo(f, a, A, t) {
+    a.target = t;
+    f._focus = t;
+    const d = Math.hypot(t.x - f.x, t.z - f.z), stop = c.hitRadius(t) + A.near;
+    a.sx = null;
+    if (d > stop + 0.4) {
+      setPhase(f, a, 'run', A.run, Math.min(A.runMax, Math.max(0.14, (d - stop) / A.runSpeed)));
+      a.went = 0; a.runFar = d - stop;
+    } else setPhase(f, a, 'vault', A.clip, A.time);
+    emit('earthArt', { fighter: f, art: 'vault', phase: 'start', x: f.x, y: c.yOf(f), z: f.z, target: t });
+  }
+  /** 越背・越嶽背：穂先を突いて跳び越え、宙で 180° 回って背中へ降り、突く（最後の 1 人は背刺） */
+  function vault(f, a, A) {
+    const t = a.target, ok = t && t.alive && !t.hidden && !t.submerged;
+    if (a.phase === 'run') {
+      // 構えで跳び寄る（相手の near m 手前まで。始めは速く、だんだん遅く）
+      if (!ok) { end(f); return; }
+      const u = Math.min(1, a.t / a.dur), e = 1 - (1 - u) * (1 - u);
+      const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz) || 1, stop = c.hitRadius(t) + A.near;
+      const k = Math.min(Math.max(0, d - stop), a.runFar * (e - a.went));
+      a.went = e; a.moving = true;
+      f.yaw = yawTo(dx, dz);
+      if (k > 0) c.shove(f, (dx / d) * k, (dz / d) * k);
+      f.lift = a.runFar > 2.5 ? Math.min(0.8, a.runFar * 0.12) * 4 * u * (1 - u) : 0;
+      f._artLift = true;
+      if (u >= 1) { f.lift = 0; setPhase(f, a, 'vault', A.clip, A.time); }
+      return;
+    }
+    if (a.phase === 'vault') {
+      if (!ok && !a.landed) { f.lift = 0; end(f); return; }
+      if (a.t < A.plant) { f.yaw = yawTo(t.x - f.x, t.z - f.z); a.moving = true; }
+      if (a.t >= A.plant && !a.landed) {
+        if (a.sx == null) {
+          // 跳び越える所：踏み切った時の相手の背中の向き（宙にいる間に相手が振り向いても、降りる所は逃げない）
+          a.sx = f.x; a.sz = f.z; a.backYaw = t.yaw; a.yaw0 = yawTo(t.x - f.x, t.z - f.z); a.went = 0;
+          emit('earthArt', { fighter: f, art: 'vault', phase: 'plant', x: f.x, y: c.yOf(f), z: f.z, target: t });
+        }
+        const u = Math.min(1, (a.t - A.plant) / Math.max(0.05, A.land - A.plant)), e = u * u * (3 - 2 * u);
+        const [bx, bz] = fwd(a.backYaw), back = c.hitRadius(t) + 0.7;
+        const gx = t.x - bx * back, gz = t.z - bz * back;
+        const px = a.sx + (gx - a.sx) * e, pz = a.sz + (gz - a.sz) * e;
+        c.shove(f, px - f.x, pz - f.z);
+        a.moving = true;
+        const ap = A.apex, y = u < ap ? 1 - (1 - u / ap) ** 2 : 1 - ((u - ap) / (1 - ap)) ** 2;
+        f.lift = u < 1 ? A.h * Math.max(0, y) : 0;
+        f._artLift = true;
+        // 宙で 180° 回る（turn の秒の間）
+        const tu = Math.max(0, Math.min(1, (a.t - A.turn[0]) / (A.turn[1] - A.turn[0]))), ts = tu * tu * (3 - 2 * tu);
+        f.yaw = tu < 1 ? a.yaw0 + 180 * ts : yawTo(t.x - f.x, t.z - f.z);
+        if (u < 1) return;
+        a.landed = true;
+        f.lift = 0;
+        f.yaw = yawTo(t.x - f.x, t.z - f.z);
+        a.done.push(t);
+        emit('earthArt', { fighter: f, art: 'vault', phase: 'land', x: f.x, y: c.yOf(f), z: f.z, target: t });
+        // 最後の 1 人：背後から入れられれば背刺（致命の特殊）
+        if (a.left <= 0 && ok) {
+          const type = c.critical.check(f, t);
+          if (type) {
+            f.action = null; f.lift = 0;
+            c.critical.start(f, t, type);
+            c.critGuard(f); c.critGuard(t);
+            emit('earthArt', { fighter: f, art: 'vault', phase: 'stab', x: f.x, y: c.yOf(f), z: f.z, target: t });
+            return;
+          }
+        }
+        // 深い突き：背中側からは深く。重を溜める
+        if (ok && Math.hypot(t.x - f.x, t.z - f.z) <= c.hitRadius(t) + 2.6 && Math.abs(c.yOf(t) - c.yOf(f)) <= 2) {
+          const behind = Math.abs(wrap(yawTo(f.x - t.x, f.z - t.z) - t.yaw)) > 90;
+          const res = c.hurt(t, weaponDmg(f) * (behind ? A.back : A.dmg), f, { fromX: f.x, fromZ: f.z, power: 'h' });
+          if (res && !res.just && t.alive) {
+            a.hits++;
+            c.afflict(t, 'earth', A.buildup * (res.guarded ? 0.5 : 1), f);
+            if (!res.steady && !res.guarded) c.knock(t, f.x, f.z, A.push, A.stun, 0.4);
+          }
+          emit('earthArt', { fighter: f, art: 'vault', phase: 'thrust', x: t.x, y: c.yOf(t), z: t.z, target: t, hit: !!res });
+        }
+        return;
+      }
+      // 越嶽背：次の敵へ跳び越え直す
+      if (a.landed && a.left > 0 && a.t >= A.next) {
+        const next = nextFoe(f, A.reach, a.done);
+        if (next) { a.left--; a.landed = false; vaultTo(f, a, A, next); return; }
+        a.left = 0;
+      }
+      if (a.t >= a.dur) end(f);
+    }
+  }
+
+  /** 飛ぶ斧槍を進める（相手を追う。当たると刺さる。reach m 先まで行って当たらなければ戻る）。止まったら true */
+  function flySpear(f, a, A, dt) {
+    const S = a.fly;
+    if (!S || S.state !== 'fly') return true;
+    const t = a.target, ok = t && t.alive && !t.hidden && !t.submerged;
+    const step = A.speed * dt;
+    if (ok) {
+      const gx = t.x, gy = c.yOf(t) + 1.15, gz = t.z, dx = gx - S.x, dy = gy - S.y, dz = gz - S.z, d = Math.hypot(dx, dy, dz) || 1;
+      if (d > step + c.hitRadius(t) * 0.6) { S.x += (dx / d) * step; S.y += (dy / d) * step; S.z += (dz / d) * step; S.went += step; }
+      else {
+        S.x = gx - (dx / d) * c.hitRadius(t) * 0.6; S.y = gy; S.z = gz - (dz / d) * c.hitRadius(t) * 0.6;
+        const res = c.hurt(t, weaponDmg(f) * A.dmg, f, { fromX: f.x, fromZ: f.z, power: 'h' });
+        if (res && !res.just && t.alive) {
+          a.hits++;
+          c.afflict(t, 'earth', A.buildup * (res.guarded ? 0.5 : 1), f);
+          if (!res.steady) a.hooked = t;   // 岩の鎖で引き寄せる（楯で受けても、鎖は楯に掛かる）
+          S.state = 'stuck';
+          emit('earthArt', { fighter: f, art: 'spear', phase: 'stick', x: S.x, y: S.y, z: S.z, target: t, guarded: !!res.guarded, hooked: !!a.hooked });
+          return true;
+        }
+        S.state = 'miss';   // 避けられた・弾かれた
+        emit('earthArt', { fighter: f, art: 'spear', phase: 'miss', x: S.x, y: S.y, z: S.z });
+        return true;
+      }
+    } else {
+      const [fx, fz] = fwd(a.dir);
+      S.x += fx * step; S.z += fz * step; S.went += step;
+    }
+    if (S.went >= A.reach) { S.state = 'miss'; emit('earthArt', { fighter: f, art: 'spear', phase: 'miss', x: S.x, y: S.y, z: S.z }); return true; }
+    return false;
+  }
+  /** 投槍：投げる → 刺さった敵を岩の鎖で引き寄せる → 戻った斧槍を受け止める */
+  function spear(f, a, A, dt) {
+    const t = a.target;
+    if (a.phase === 'throw') {
+      if (!a.fly && t && t.alive) f.yaw = yawTo(t.x - f.x, t.z - f.z);
+      if (!a.fly && a.t >= A.release) {
+        const [fx, fz] = fwd(f.yaw);
+        a.fly = { x: f.x + fx * 0.6, y: c.yOf(f) + 1.6, z: f.z + fz * 0.6, state: 'fly', went: 0 };
+        f.bladeOut = 1;
+        emit('earthArt', { fighter: f, art: 'spear', phase: 'throw', x: a.fly.x, y: a.fly.y, z: a.fly.z, dir: f.yaw, target: t, speed: A.speed });
+      }
+      const done = a.fly ? flySpear(f, a, A, dt) : false;
+      if (done && a.t >= a.dur) {
+        setPhase(f, a, 'pull', A.clipPull, A.pullTime);
+        const h = a.hooked;
+        a.from = { x: a.fly.x, y: a.fly.y, z: a.fly.z };
+        if (h && h.alive) {
+          a.dragFar = Math.max(0, Math.hypot(h.x - f.x, h.z - f.z) - c.hitRadius(h) - A.stop);
+          a.dragWent = 0;
+          c.pin?.(h, f, A.drag[1] + 0.25);   // 引かれている間は動けない
+        }
+        emit('earthArt', { fighter: f, art: 'spear', phase: 'pull', x: a.from.x, y: a.from.y, z: a.from.z, target: h || null, catchAt: A.catchAt });
+      }
+      return;
+    }
+    // 引く：刺さった敵を岩の鎖で手もとへ（drag の秒の間）
+    const h = a.hooked;
+    if (h && h.alive && a.dragFar > 0 && a.t >= A.drag[0]) {
+      const u = Math.min(1, (a.t - A.drag[0]) / (A.drag[1] - A.drag[0])), e = 1 - (1 - u) * (1 - u);
+      const k = a.dragFar * (e - a.dragWent);
+      a.dragWent = e;
+      if (k > 0) {
+        const dx = f.x - h.x, dz = f.z - h.z, d = Math.hypot(dx, dz) || 1;
+        c.shove(h, (dx / d) * k, (dz / d) * k);
+      }
+    }
+    // 引く勢いで少し下がる
+    if (A.back && a.t >= A.back[0]) {
+      const [t0, t1, m] = A.back, u = Math.min(1, (a.t - t0) / (t1 - t0)), e = 1 - (1 - u) * (1 - u), k = m * (e - (a.backDone || 0));
+      a.backDone = e; a.moving = u < 1;
+      if (k > 0) { const [fx, fz] = fwd(f.yaw); c.shove(f, -fx * k, -fz * k); }
+    }
+    if (f.bladeOut && a.t >= A.catchAt) {
+      f.bladeOut = 0;
+      emit('earthArt', { fighter: f, art: 'spear', phase: 'catch', x: f.x, y: c.yOf(f), z: f.z });
+    }
+    if (a.t >= a.dur) end(f);
+  }
+
+  /** 大地割：跳んで叩きつけ、まわりへ地割れが広がる（重が満ちる） */
+  function quake(f, a, A, dt) {
+    f.yaw = a.dir;
+    const [j0, j1] = A.jump;
+    if (!a.slammed) {
+      goStep(f, a, [j0, j1, A.go], a.dir);
+      if (a.t >= j0) {
+        const u = Math.min(1, (a.t - j0) / (j1 - j0)), ap = A.apex, y = u < ap ? 1 - (1 - u / ap) ** 2 : 1 - ((u - ap) / (1 - ap)) ** 2;
+        f.lift = u < 1 ? A.h * Math.max(0, y) : 0;
+        f._artLift = true;
+      }
+    }
+    if (!a.slammed && a.t >= A.at) {
+      a.slammed = true;
+      f.lift = 0;
+      a.x0 = f.x; a.z0 = f.z; a.y0 = c.yOf(f); a.front = 0;
+      // 割れ目：まわりへ 9 本（床に沿わせる）
+      const rays = [];
+      for (let k = 0; k < 9; k++) {
+        const th = a.dir * DEG + (k / 9) * Math.PI * 2, dx = -Math.sin(th), dz = -Math.cos(th);
+        rays.push(groundLine(a.x0, a.y0, a.z0, dx, dz, A.radius * (0.85 + 0.15 * ((k * 7) % 3) / 2), 8));
+      }
+      emit('earthArt', { fighter: f, art: 'quake', phase: 'slam', x: a.x0, y: a.y0, z: a.z0, radius: A.radius, speed: A.speed, rays });
+    }
+    if (a.slammed && a.front < A.radius) {
+      a.front = Math.min(A.radius, a.front + A.speed * dt);
+      for (const t of c.fighters) {
+        if (!foe(f, t) || a.struck.includes(t)) continue;
+        const d = Math.hypot(t.x - a.x0, t.z - a.z0);
+        if (d > a.front + c.hitRadius(t) || Math.abs(c.yOf(t) - a.y0) > 2.5 || !c.clear(f, t)) continue;
+        a.struck.push(t);
+        const res = quakeHit(f, t, A.dmg, A.buildup, a.x0, a.z0);
+        if (!res || res.just) continue;
+        a.hits++;
+        if (!res.guarded && !res.steady && t.alive) c.knock(t, a.x0, a.z0, A.push, A.stun, 0.5);
+        emit('earthArt', { fighter: f, art: 'quake', phase: 'hit', x: t.x, y: c.yOf(t), z: t.z, target: t });
+      }
+    }
+    if (a.t >= a.dur && (!a.slammed || a.front >= A.radius)) end(f);
+  }
+
+  /** 岩城：石突きを突き立てると、まわりを岩の壁の輪で囲む。輪の上にいた敵は岩の槍に打たれて内へ押される */
+  function fort(f, a, A) {
+    if (!a.raised && a.t >= A.at) {
+      a.raised = true;
+      const x = f.x, z = f.z, y = c.yOf(f);
+      const walls = c.fortRing ? c.fortRing(f, x, z, A.radius, A.segs, A.height, A.life, A.hp) : [];
+      for (const t of c.fighters) {
+        if (!foe(f, t)) continue;
+        const d = Math.hypot(t.x - x, t.z - z);
+        if (Math.abs(d - A.radius) > 0.6 + c.hitRadius(t) || Math.abs(c.yOf(t) - y) > 2.5) continue;
+        const res = quakeHit(f, t, A.dmg, 20, x, z, 'l');
+        if (!res || res.just) continue;
+        a.hits++;
+        // 内へ押す（外から押されたように＝押す元を輪の外に置く）
+        const k = (A.radius + 3) / Math.max(0.1, d);
+        if (!res.steady && t.alive) c.knock(t, x + (t.x - x) * k, z + (t.z - z) * k, 1.4, 0.4, 0.35);
+      }
+      emit('earthArt', { fighter: f, art: 'fort', phase: 'raise', x, y, z, radius: A.radius, life: A.life, walls });
+    }
+    if (a.t >= a.dur) end(f);
+  }
+
+  /** 岩槍雨：空へ投げ、狙った所へ岩の槍が降る → 落ちてきた斧槍を受け止める */
+  function sky(f, a, A, dt) {
+    const t = a.target;
+    if (!a.thrown && t && t.alive) f.yaw = yawTo(t.x - f.x, t.z - f.z);
+    if (!a.thrown && a.t >= A.release) {
+      a.thrown = true;
+      f.bladeOut = 1;
+      // 降らせる所：狙った敵の所（いなければ前 ahead m）
+      const [fx, fz] = fwd(f.yaw), ok = t && t.alive && !t.hidden;
+      a.cx = ok ? t.x : f.x + fx * A.ahead; a.cz = ok ? t.z : f.z + fz * A.ahead;
+      a.cy = c.floorAt ? c.floorAt(a.cx, a.cz, c.yOf(f)) : c.yOf(f);
+      a.drops = []; a.made = 0;
+      emit('earthArt', { fighter: f, art: 'sky', phase: 'throw', x: f.x, y: c.yOf(f) + 1.8, z: f.z, cx: a.cx, cy: a.cy, cz: a.cz, radius: A.radius, catchAt: A.catchAt });
+    }
+    if (a.thrown) {
+      // 降り始める岩の槍：rain の間に drops 本（狙った敵が動いたら、雨の真ん中も少し追う）
+      const ok = t && t.alive && !t.hidden;
+      if (ok && Math.hypot(t.x - a.cx, t.z - a.cz) < A.radius * 1.5) { a.cx += (t.x - a.cx) * Math.min(1, dt * 2); a.cz += (t.z - a.cz) * Math.min(1, dt * 2); }
+      const [r0, r1] = A.rain;
+      while (a.made < A.drops && a.t >= r0 + ((r1 - r0) * a.made) / A.drops) {
+        const i = a.made++;
+        // 初めと真ん中の 1 本は敵の所へ、ほかは輪の中へ散らす（黄金角で偏らないように）
+        let x, z;
+        if ((i === 0 || i === Math.floor(A.drops / 2)) && ok) { x = t.x; z = t.z; }
+        else { const th = i * 2.39996, r = A.radius * Math.sqrt((i + 0.5) / A.drops); x = a.cx + Math.cos(th) * r; z = a.cz + Math.sin(th) * r; }
+        const y = c.floorAt ? c.floorAt(x, z, a.cy) : a.cy;
+        a.drops.push({ x, y, z, at: a.t + A.fall, hit: false });
+        emit('earthArt', { fighter: f, art: 'sky', phase: 'drop', x, y, z, fall: A.fall });
+      }
+      for (const D of a.drops) {
+        if (D.hit || a.t < D.at) continue;
+        D.hit = true;
+        for (const o of c.fighters) {
+          if (!foe(f, o) || Math.hypot(o.x - D.x, o.z - D.z) > A.hitR + c.hitRadius(o) || Math.abs(c.yOf(o) - D.y) > 2.2) continue;
+          const res = quakeHit(f, o, A.dmg, A.buildup, D.x, D.z, 'l');
+          if (res && !res.just) a.hits++;
+        }
+      }
+    }
+    if (f.bladeOut && a.t >= A.catchAt) {
+      f.bladeOut = 0;
+      emit('earthArt', { fighter: f, art: 'sky', phase: 'catch', x: f.x, y: c.yOf(f), z: f.z });
+    }
+    if (a.t >= a.dur) end(f);
   }
 
   // ---------------- はね返す ----------------

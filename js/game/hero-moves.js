@@ -148,7 +148,7 @@ export function createHeroMoves(c) {
       const J = T.jump;
       // 溜めるほど遠く（雷溜。charge.far＝[溜めない時, 溜めきった時] m）
       const far = T.charge?.far ? lerp(T.charge.far[0], T.charge.far[1], charge || 0) : null;
-      jump = { t: assist ? t : null, stop: assist ? c.hitRadius(t) + (J.near ?? 1.0) : 0, max: assist ? Math.max(0, T.leap || 0) : far ?? (J.go || 0), moved: 0, done: 0 };
+      jump = { t: assist ? t : null, stop: assist ? c.hitRadius(t) + (J.near ?? 1.0) : 0, max: assist ? Math.max(0, Math.min(T.leap || 0, far ?? Infinity)) : far ?? (J.go || 0), moved: 0, done: 0 };   // 岩突：相手へも溜めた分の遠さまで
       if (J.pass && assist) {
         // 突き抜ける（雷溜。2026-12-29 の 6 回目）：相手の手前で止まらず、始めの向きのまま相手の体の pass m 先までまっすぐ
         const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz) || 1;
@@ -181,6 +181,7 @@ export function createHeroMoves(c) {
     const stats = {
       damage: w.damage * mul, reach: nth(T.reach, n) * (fin === 'wide' ? 1.5 : 1), arc: fin === 'wide' ? 360 : nth(T.arc, n),
       guardPierce: w.guardPierce || 0, power: a.just ? 'h' : nth(T.power, n) || 'l', drain: fx.drain, push: fx.push, pushStun: 0.35, pushTime: 0.5,
+      face: fin === 'wide' ? 0 : nth(T.face ?? 0, n),   // 当たる向き（石突の後ろ突きは 180）
       onHit(t, res) {
         if (!res || res.broke || res.just) return;
         landed++;
@@ -198,6 +199,8 @@ export function createHeroMoves(c) {
       },
     };
     c.strike(f, stats);
+    // 岩の槍（地穿・千岩。2026-12-30）：当たりと同じ所に見た目を出す（arc 360 はまわりに、ほかは前へ走る）
+    if (fx.spikes) emit('earthArt', { fighter: f, art: 'spikes', phase: 'rise', x: f.x, y: f.y ?? 0, z: f.z, dir: f.yaw, reach: stats.reach, arc: stats.arc, wide: fin === 'wide' });
     if (fx.cast) castFx(f, a, fx);
     if (a.finish && last) emit('comboFinish', { fighter: f, combo: a.finish.name, fin: a.finish.fin, landed });
   }

@@ -795,7 +795,8 @@ export const ELEMENT_STEPS = [
 export const CONTROL = {
   shield:  { name: '水鞭', el: 'water', clip: 'sh2_whip', time: 1.0, at: 0.42, cd: 22, range: 6, arc: 70, damage: 14, buildup: 40, pull: 1.5 },
   sword:   { name: '雷步', el: 'thunder', clip: null, time: 0.45, at: 0.06, cd: 18, dist: 6, travel: 0.18, width: 1.6, damage: 10, buildup: 30, trap: 2.4, trapDamage: 12, trapBuildup: 45 },   // 後ろへ退く。trap 元いた所に落ちる雷の半径
-  polearm: { name: '岩壁', el: 'earth', clip: 'sp_wall', time: 0.9, at: 0.5, cd: 28, ahead: 2.2, width: 4, height: 2.2, life: 10, hp: 120 },
+  // 岩壁の動きは gk2_wall（2026-12-30 の 8 回目。後ろへ跳び退き（back＝[始め, 終わり, m]）、前の地面をすくい上げる。前の sp_wall は残している）
+  polearm: { name: '岩壁', el: 'earth', clip: 'gk2_wall', time: 1.07, at: 0.42, back: [0, 0.24, 1.4], cd: 28, ahead: 2.2, width: 4, height: 2.2, life: 10, hp: 120 },
   // 打擊騎士は今ある叩きつけの動きを武器ごとに使う（[動き, 叩く秒, 動きの長さ]。鎚矛「地碎」・戰鎚「天墜」・長柄鎚「打落」）
   blunt:   { name: '爆炎', el: 'fire', clip: { mace: ['mc_c2', 0.32, 1.0], warhammer: ['wh_cut3', 0.92, 1.45], lucerne: ['lc_cut1', 0.38, 0.85] }, cd: 22,
              ahead: 3, radius: 2.8, damage: 16, buildup: 40, push: 1.6, fires: 3 },

@@ -1197,6 +1197,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     pick: (f, reach) => assistPick(f, { reach }), critical, critGuard, afflict, knock, slamDown: (f, t) => slamDown(f, t),
     hurt: (t, raw, f, opts) => { damage(t, raw, f, opts); return lastHit; },
     numb: (t, by, secs, guarded) => jolt(t, by, guarded, secs),
+    pin, floorAt, fortRing: ctrl.fortRing,   // 巖嶽槍王（2026-12-30）：地走で足を止める・割れ目を床に沿わせる・岩城の壁の輪
     clear: (f, t) => !sight || !sight.blocked([f.x, yOf(f) + 1.1, f.z], [t.x, yOf(t) + 1.1, t.z], { wallsOnly: true }),
   });
   const heroMoves = createHeroMoves({
@@ -1913,7 +1914,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
       if (d > w.reach + hitRadius(t)) continue;
       if (Math.abs(yOf(t) - fy) > 1.6) continue;
-      if (d > 0.6 && angleTo(f.yaw, dx, dz) > w.arc / 2) continue;
+      if (d > 0.6 && angleTo(f.yaw + (w.face || 0), dx, dz) > w.arc / 2) continue;   // face：当たる向き（巖嶽槍王の石突は真後ろ）
       // 耕屍の鍬（クリーチャー。data.js の CREATURES の drain）：楯・防禦で受けた相手は、鍬で引っ掛けられてスタミナを大きく削られる（尽きると崩れる）
       if (w.drain && t.guarding && angleTo(t.yaw, f.x - t.x, f.z - t.z) <= COMBAT.guardArc / 2) { spendStamina(t, w.drain); emit('hooked', { fighter: f, target: t }); }
       // impact：ひるませる強さ（耕屍の強攻撃はヘビーアーマーでもひるむ）・grab：楯では受けられない（耕屍の拘束攻撃）

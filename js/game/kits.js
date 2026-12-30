@@ -11,14 +11,14 @@
 //     combos（4 つ）：決まった順で最後まで出すと、最後の一撃に締めの効き目が付く
 //   段の書き方：
 //     name 技の名前、clip 動き（今は仮）、time 長さ（秒）、hits 当たる時刻（秒。動きの始めから）、dmg 武器の傷に掛ける倍率（当たりごとの並びでもよい）、
-//     reach 間合い（m）、arc 当たる角度（度。360 はまわり全部）、power 威力（l 軽い / h 重い＝大きくひるむ）、stamina、chain 次の段へ移れる時刻（秒）、
+//     reach 間合い（m）、arc 当たる角度（度。360 はまわり全部）、face 当たる向き（体の前からの度。180 は真後ろ＝石突）、power 威力（l 軽い / h 重い＝大きくひるむ）、stamina、chain 次の段へ移れる時刻（秒）、
 //     leap 相手へ跳ぶ遠さ（m。負は後ろへ跳ぶ）、
 //     jump 動きの中で跳ぶ（2026-12-29。蒼溟聖騎の水玉・楯落）：{ at: [踏み切り, 着地] 秒, h 頂の高さ m, apex 頂の時刻（at の間の割合）, go 相手がいない時に前へ進む m, near 相手の体からこの m 手前に降りる（1.0） }。
 //       その間は体を相手の手前まで運び（leap m まで）、f.lift で浮かせる（速く上がる → 頂で少し止まる → 速く落ちる）。跳ぶ技は、前の飛びかかり（lead の構え）をしない、
 //     charge 長く押すと溜める（in 溜めに入る動き・hold 溜めている動き・full 満ちるまでの秒・dmg [最小, 最大]）。溜めている間はひるまない、
 //     fx 効き目：el と buildup（属性の状態異常を溜める）・push（押し出す m）・pull（引き寄せる m）・launch（浮かせる m）・drain（防禦の上から削るスタミナ）・
 //       topple（よろめいている相手を崩して無防備に）・guard（[始め, 終わり] 秒の間は前からの攻撃を防禦の判定で受ける）・cast（奇跡を出す）・
-//       shots（矢を放つ時刻の並び）・spread（矢を広げる角度）・hop（当たった後に後ろへ跳ぶ m）
+//       shots（矢を放つ時刻の並び）・spread（矢を広げる角度）・hop（当たった後に後ろへ跳ぶ m）・spikes（岩の槍の見た目を出す。地穿・千岩）
 //   数は Claude の案（遊んで調整する）。名前は docs/DESIGN.md の表のまま
 
 /** 段の数え方とつなぐ時間（game/chains.js）：window 次の段へつながる時刻（chain）から、続けて押せる秒。after 動きの終わりからも、最低この秒は続けられる */
@@ -68,6 +68,17 @@ export const FATAL_SPECIAL = { reach: 8, behind: 1.1, time: 0.32, aware: 60, dmg
  *     通り道の width m の中の敵に dmg・雷を buildup・しびれ。最後は away m 先に着いて、稲妻から姿を現す（clipOut）
  *   boltback 迅雷背・紫電背：稲妻で reach m の中の敵の背中の behind m 後ろへ（dash m/秒）。最後の 1 人は背刺を入れられれば背刺、ほかは突き（stab の動き。
  *     背中側から dmg 倍・雷を buildup）。紫電背は刺したら次の敵へ（chain 人まで）
+ *   巖嶽槍王（2026-12-30 の 8 回目。動きは tools/characters/gangaku_moves.py の gk2_）：
+ *   crack 地走：at 秒に石突きで地を突くと、体の ahead m 前から地割れが speed m/秒で len m 走る。割れ目の width m の中の敵に dmg（属性の傷）・重を buildup・pin 秒足が止まる
+ *   vault 越背・越嶽背：遠ければ run の構えで相手の near m 手前まで跳ぶ（runSpeed m/秒・runMax 秒まで）→ plant 秒に穂先を突いて跳び越え（h m・頂は apex）、
+ *     turn の秒の間に宙で 180° 回り、land 秒に相手の背中の behind m 後ろへ着くと同時に突く（最後の 1 人は背刺を入れられれば背刺、ほかは背中側から back 倍・前から dmg 倍の突き）。
+ *     越嶽背は next 秒で次の相手へ（chain 人まで）
+ *   spear 投槍：release 秒に投げる（reach m の中の敵へ、speed m/秒で追う。当たると dmg・重を buildup）→ 引く動き（clipPull・pullTime）の drag 秒の間に、
+ *     刺さった敵を岩の鎖で体の stop m 前まで引き寄せ、catchAt 秒に戻った斧槍を受け止める（back＝[始め, 終わり, m] 後ろへ下がる）。当たらなければ reach m 先から戻る
+ *   quake 大地割：jump 秒の間に跳んで（h m・前へ go m）、at 秒に叩きつけると、まわり radius m へ地割れが speed m/秒で広がる。dmg・重が満ちる（buildup）・push m 押す
+ *   fort 岩城：at 秒に、まわり radius m を segs 枚の岩の壁で囲む（height m・life 秒。1 枚の丈夫さ hp。人も矢も通さない）。輪の上にいた敵に dmg
+ *   sky 岩槍雨：release 秒に空へ投げ、rain の秒の間に、狙った所（reach m の中の敵。いなければ前 ahead m）の半径 radius m へ drops 本の岩の槍が降る
+ *     （降り始めてから fall 秒で地に着く。着いた所の hitR m の敵に dmg・重を buildup）。catchAt 秒に落ちてきた斧槍を受け止める
  */
 export const ARTS = {
   dive: { clipIn: 'sh2_dive_in', inTime: 0.4, clipOut: 'sh2_dive_out', outTime: 0.8667, depth: -1.1, hide: [0.2, 0.1], speed: 14, swimMax: 0.8, behind: 0.9,
@@ -90,13 +101,23 @@ export const ARTS = {
   thousand: { reach: 6, hop: 8, count: 3, speed: 36, pass: 1.4, width: 1.6, dmg: 0.9, buildup: 30, numb: 0.45, away: 3, clipOut: 'sd2_flash', outTime: 0.6667, armor: null },
   boltback: { reach: 8, dash: 40, behind: 1.1, stab: ['sd2_h1_out', 0.6, 0.15], dmg: 1.6, back: 2.2, buildup: 30, push: 0.8, stun: 0.5, next: 0.42,
     clipOut: 'sd2_flash', outTime: 0.6667, armor: null },
+  // 巖嶽槍王（8 回目）
+  crack: { clip: 'gk2_crack', time: 1.0, at: 0.34, ahead: 0.8, len: 10, speed: 24, width: 1.6, dmg: 0.8, buildup: 35, pin: 1.0, armor: 'heavy' },
+  vault: { clip: 'gk2_vault', time: 1.27, reach: 8, run: 'gk2_lead', runSpeed: 15, runMax: 0.42, near: 2.4, plant: 0.22, land: 0.62, h: 1.35, apex: 0.45,
+    turn: [0.30, 0.56], behind: 1.1, dmg: 1.6, back: 2.4, buildup: 30, push: 1.0, stun: 0.6, next: 0.95, armor: 'heavy' },
+  spear: { clip: 'gk2_throw', time: 0.9, release: 0.38, reach: 15, speed: 30, dmg: 1.3, buildup: 25, clipPull: 'gk2_pull', pullTime: 0.73, drag: [0.04, 0.36], stop: 1.8,
+    catchAt: 0.40, back: [0.10, 0.34, 0.4], armor: null },
+  quake: { clip: 'gk2_quake', time: 1.33, jump: [0.22, 0.63], h: 1.4, apex: 0.5, go: 1.8, at: 0.63, radius: 8, speed: 20, dmg: 1.3, buildup: 100, push: 1.6, stun: 0.8, armor: 'super' },
+  fort: { clip: 'gk2_fort', time: 1.4, at: 0.36, radius: 5, segs: 14, height: 2.6, life: 8, hp: 160, dmg: 0.5, armor: 'heavy' },
+  sky: { clip: 'gk2_sky', time: 1.3, release: 0.38, catchAt: 1.05, reach: 15, ahead: 8, radius: 4, drops: 12, rain: [0.60, 1.0], fall: 0.3, hitR: 1.1, dmg: 0.45, buildup: 14,
+    armor: 'heavy' },
 };
 
 // 段を作る（足りない項目はふつうの値）
 const step = (o) => ({ dmg: 1, reach: 2.1, arc: 110, power: 'l', stamina: 12, leap: 0, ...o, chain: o.chain ?? Math.min(o.time - 0.1, (o.hits?.at(-1) ?? 0.3) + 0.2) });
 
 /**
- * 6 人の技。2 回目から 1 人ずつ新しい動きに替える（蒼溟聖騎は 2026-12-29 に sh2_ へ替えた。ほかの 5 人はまだ今の模型の動き＝仮）。
+ * 6 人の技。2 回目から 1 人ずつ新しい動きに替える（蒼溟聖騎は 2026-12-29 に sh2_、紫電劍聖は同じ日に sd2_、巖嶽槍王は 2026-12-30 に gk2_ へ替えた。ほかの 3 人はまだ今の模型の動き＝仮）。
  * sub：副ボタンの名前、guardClip：防禦の構えの動き（模型に guard が無い天翔弓聖だけ）、lead：跳ぶ間の動き（構え）
  */
 export const KITS = {
@@ -199,37 +220,55 @@ export const KITS = {
     ],
   },
   // ===================== 巖嶽槍王（斧槍・地・重い）：長い柄で間合いを支配し、岩で足を止めて仕留める =====================
-  //   今の模型は槍の動き（a1〜a3・heavy）しか無いので、同じ動きを使い回す（2 回目で作る）
+  //   動きは tools/characters/gangaku_moves.py（gk2_。2026-12-30 の 8 回目。当たる時刻は斧の刃・穂先・石突き・足が前を通る所。作業用の場所の m22/quick.py の MEASURE で測った）。
+  //   跳ぶ高さ・進む長さは、動作監督の画面で見てもらった物と同じ
   polearm: {
-    sub: '柄擊', lead: null,
+    sub: '柄擊', lead: 'gk2_lead',
     n: [
-      step({ name: '跳穿', clip: 'heavy', time: 1.27, hits: [0.62], dmg: 1.4, reach: 3.1, arc: 50, power: 'h', stamina: 16, leap: 6, chain: 0.95, fx: { el: 'earth', buildup: 12 } }),
-      step({ name: '薙払', clip: 'a2', time: 0.53, hits: [0.22], dmg: 1.0, reach: 2.8, arc: 180, stamina: 12, leap: 1 }),
-      step({ name: '返突', clip: 'a3', time: 0.67, hits: [0.27], dmg: 1.1, reach: 4, arc: 34, stamina: 12, leap: 1.5 }),
-      step({ name: '車輪', clip: 'a1', time: 0.53, hits: [0.22], dmg: 1.0, reach: 3.0, arc: 360, stamina: 14 }),
-      step({ name: '地穿', clip: 'heavy', time: 1.27, hits: [0.62], dmg: 1.6, reach: 5, arc: 40, power: 'h', stamina: 18, chain: 1.0, fx: { launch: 1.0, el: 'earth', buildup: 25 } }),
+      // 跳穿：石突きを後ろの地に突いて跳び、宙で頭の上へ掲げ、着地と同時に前下へ突き下ろす（穂先が届く所＝相手の 1.8 m 手前へ降りる）
+      step({ name: '跳穿', clip: 'gk2_n1', time: 1.27, hits: [0.62], dmg: 1.4, reach: 3.1, arc: 50, power: 'h', stamina: 16, leap: 6, chain: 0.95,
+        jump: { at: [0.20, 0.62], h: 1.25, apex: 0.55, go: 2, near: 1.8 }, fx: { el: 'earth', buildup: 12 } }),
+      step({ name: '薙払', clip: 'gk2_n2', time: 0.87, hits: [0.26], dmg: 1.0, reach: 2.9, arc: 220, stamina: 12, leap: 1, chain: 0.52 }),
+      step({ name: '返突', clip: 'gk2_n3', time: 0.73, hits: [0.24], dmg: 1.1, reach: 4, arc: 34, stamina: 12, leap: 1.5, chain: 0.46 }),
+      // 車輪：右へ巻いて溜め、左へ一気に 1 回転（回る技の決まり「回る瞬間だけ速く」。0.30 秒で 1 回転）
+      step({ name: '車輪', clip: 'gk2_n4', time: 0.93, hits: [0.29, 0.50], dmg: [0.6, 0.7], reach: 3.0, arc: 360, stamina: 14, chain: 0.66 }),
+      // 地穿：前の地面へ突き立てると、前へ 8 m 岩の槍が走る（spikes：岩の槍の見た目）
+      step({ name: '地穿', clip: 'gk2_n5', time: 1.13, hits: [0.34], dmg: 1.6, reach: 8, arc: 26, power: 'h', stamina: 18, chain: 0.9,
+        fx: { launch: 1.0, el: 'earth', buildup: 25, spikes: true } }),
     ],
     h: [
-      step({ name: '岩突', clip: 'heavy', time: 1.27, hits: [0.62], dmg: 1.6, reach: 3.2, arc: 40, power: 'h', stamina: 20, leap: 5, chain: 1.0, fx: { drain: 35, el: 'earth', buildup: 20 } }),
-      step({ name: '大薙', clip: 'a2', time: 0.8, hits: [0.33], dmg: 1.3, reach: 3.0, arc: 300, power: 'h', stamina: 20, leap: 1, fx: { el: 'earth', buildup: 30 } }),
-      step({ name: '千岩', clip: 'sp_wall', time: 0.9, hits: [0.5], dmg: 1.4, reach: 4, arc: 360, power: 'h', stamina: 22, chain: 0.8, fx: { el: 'earth', buildup: 45 } }),
+      // 岩突：溜めて突進し、両手で突き込む（溜めるほど遠く＝charge.far。溜めなくても 5 m）
+      step({ name: '岩突', clip: 'gk2_h1_out', time: 0.93, hits: [0.26], dmg: 1.6, reach: 3.2, arc: 40, power: 'h', stamina: 20, leap: 8, chain: 0.55,
+        jump: { at: [0.05, 0.30], h: 0, apex: 0.5, go: 5, near: 1.7 },
+        charge: { in: 'gk2_h1_in', hold: 'gk2_h1_hold', full: 1.0, dmg: [1.4, 2.1], far: [5, 8] }, fx: { drain: 35, el: 'earth', buildup: 20 } }),
+      // 大薙：右の後ろの低い所へ溜め、左へ一気に 1 回転（0.27 秒）。腕も前へ振り抜く
+      step({ name: '大薙', clip: 'gk2_h2', time: 1.1, hits: [0.39, 0.56], dmg: [0.7, 0.9], reach: 3.1, arc: 360, power: ['l', 'h'], stamina: 20, leap: 1, chain: 0.8,
+        fx: { el: 'earth', buildup: 30 } }),
+      // 千岩：縦に持ち上げて小さく跳び、石突きを足もとへ叩きつけると、まわりから岩の槍
+      step({ name: '千岩', clip: 'gk2_h3', time: 1.13, hits: [0.40], dmg: 1.4, reach: 4, arc: 360, power: 'h', stamina: 22, chain: 0.85,
+        jump: { at: [0.10, 0.40], h: 0.4, apex: 0.55, go: 0 }, fx: { el: 'earth', buildup: 45, spikes: true } }),
     ],
     s: [
-      step({ name: '石突', clip: 'a1', time: 0.53, hits: [0.22], dmg: 0.7, reach: 2.4, arc: 360, stamina: 12, fx: { drain: 20 } }),
-      step({ name: '柄打', clip: 'a3', time: 0.67, hits: [0.27], dmg: 0.8, reach: 2.2, arc: 60, power: 'h', stamina: 12, leap: 1, fx: { launch: 1.0 } }),
-      step({ name: '棒跳', clip: 'heavy', time: 1.27, hits: [0.62], dmg: 1.0, reach: 2.2, arc: 80, power: 'h', stamina: 18, leap: 2, chain: 0.95, fx: { topple: true } }),
+      // 石突：振り向かずに石突きで真後ろを突き（face 180＝後ろ向きの当たり）、返して前を払う
+      step({ name: '石突', clip: 'gk2_s1', time: 0.87, hits: [0.22, 0.44], dmg: [0.7, 0.6], reach: [2.4, 2.8], arc: [120, 160], face: [180, 0], stamina: 12, chain: 0.6,
+        fx: { drain: 20 } }),
+      step({ name: '柄打', clip: 'gk2_s2', time: 0.8, hits: [0.27], dmg: 0.8, reach: 2.2, arc: 70, power: 'h', stamina: 12, leap: 1, chain: 0.52, fx: { launch: 1.0 } }),
+      // 棒跳：穂先を前の地面に突いて棒高跳びのように跳び、両足で踏みつける（相手のすぐ前へ降りる）
+      step({ name: '棒跳', clip: 'gk2_s3', time: 1.2, hits: [0.60], dmg: 1.0, reach: 2.0, arc: 90, power: 'h', stamina: 18, leap: 2.5, chain: 0.95,
+        jump: { at: [0.24, 0.62], h: 1.25, apex: 0.5, go: 2, near: 0.7 }, fx: { topple: true } }),
     ],
+    // 特殊・特式（2026-12-30 の 8 回目）：岩壁は操（game/controls.js）、ほかは game/hero-arts.js（art の名前で ARTS の数を使う）
     sp: [
-      { name: '地走', kind: 'planned', cd: 16 },   // 石突きで地を突き、前へ 10 m 地割れ（1 秒足が止まる）
-      { name: '越背', kind: 'fatal', cd: 20 },
-      { name: '岩壁', kind: 'ctrl', cd: 20 },
-      { name: '投槍', kind: 'planned', cd: 16 },   // 斧槍を投げて岩の鎖で戻す（当たった敵を引き寄せる）
+      { name: '地走', kind: 'art', art: 'crack', cd: 16 },             // 石突きで地を突き、前へ 10 m 地割れ（1 秒足が止まる・重が溜まる）
+      { name: '越背', kind: 'fatal', art: 'vault', chain: 1, cd: 20 },  // 斧槍を支えに相手を跳び越え、着地と同時に背中を突く
+      { name: '岩壁', kind: 'ctrl', cd: 20 },                          // 後ろへ跳び退き、前に岩の壁
+      { name: '投槍', kind: 'art', art: 'spear', cd: 16 },             // 斧槍を投げ、岩の鎖で手もとへ戻す（当たった敵を引き寄せる）
     ],
     ex: [
-      { name: '大地割', kind: 'planned' },
-      { name: '越嶽背', kind: 'fatal', cd: 12 },
-      { name: '岩城', kind: 'planned' },
-      { name: '岩槍雨', kind: 'planned' },
+      { name: '大地割', kind: 'art', art: 'quake', cd: 8 },            // 跳んで叩きつけ、まわり 8 m へ地割れ（重が満ちる）
+      { name: '越嶽背', kind: 'fatal', art: 'vault', chain: 2, cd: 12 }, // 続けて 2 体まで跳び越えて突く（最後の 1 人に背刺）
+      { name: '岩城', kind: 'art', art: 'fort', cd: 10 },              // まわり 5 m を岩の壁で囲み、中の敵と 1 対 1 に（8 秒）
+      { name: '岩槍雨', kind: 'art', art: 'sky', cd: 8 },              // 斧槍を空へ投げると、半径 4 m に岩の槍が雨のように降る
     ],
     combos: [
       { name: '千槍', seq: 'nnnnn', fin: 'wide', note: '地穿の岩の槍が遠くまで伸びる' },
