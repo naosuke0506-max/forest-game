@@ -21,6 +21,13 @@
 //   大地割（quake）：跳んで斧の刃を叩きつけ、まわりへ地割れ（重が満ちる）
 //   岩城（fort）：まわりを岩の壁の輪で囲む（game/controls.js の fortRing。人も矢も通さない）
 //   岩槍雨（sky）：斧槍を空へ投げると、狙った所へ岩の槍が雨のように降り、落ちてきた斧槍を受け止める
+//   紅焔鎚王（2026-12-30 の 10 回目）は咆焔・炎走・焔獄走・大爆炎・天焔（game/kits.js の ARTS の説明）
+//   天翔弓聖（2026-12-30 の 12 回目。docs/DESIGN.md の「12 回目：天翔弓聖をゲームへ」）：
+//   鷹眼・天眼（hawk）：こめかみに指を当てて見渡す（at 秒に鷹の目。天眼は見えた敵の弱い所を突く＝f.keenEye の間は傷 keen 倍）
+//   影矢・影連矢（shadow・shadow2）：弓で射て、刺さった相手の背後へ風になって移り（f.windForm＝体を隠す・傷を受けない）、短劍で刺す。最後の 1 人は背刺
+//   風翔（soar）：風で真上へ舞い上がり（f.aloft＝近接は届かない）、宙で引き絞って下へ射る
+//   龍卷（tornado）：その場に大きな竜巻を置く（技が終わっても life 秒残る＝step で進める）。中の敵を吸い込んで離さず、飛んで来た矢・奇跡はそらす
+//   凌雲（glide）：風に乗って 10 m まで舞い上がり、4 秒の間、宙をスティックの向きへ飛びながら下へ射続ける
 import { WEAPONS } from './data.js';
 import { ARTS } from './kits.js';
 
@@ -52,7 +59,8 @@ const yawTo = (dx, dz) => Math.atan2(-dx, -dz) / DEG;
  *   now・emit・shove(f, dx, dz)・fighters・hitRadius・pick(f, reach)・critical・critGuard・afflict・knock(t, fromX, fromZ, push, stun, time)・slamDown(f, t)・
  *   hurt(t, raw, f, opts)（傷を与えて、その結果 { amount, guarded, steady, just } か null）・clear(f, t)（間に家の壁が無い）・yOf・kin(f, t)・
  *   numb(t, by, secs, guarded)（雷でしびれる。楯で受けた・スーパーアーマーはしびれない）・pin(t, by, secs)（足が止まる＝その秒動けない）・
- *   floorAt(x, z, y)（その所の床の高さ）・fortRing(f, x, z, R, n, height, life, hp)（岩城の壁の輪を立てる＝game/controls.js）
+ *   floorAt(x, z, y)（その所の床の高さ）・fortRing(f, x, z, R, n, height, life, hp)（岩城の壁の輪を立てる＝game/controls.js）・
+ *   fire(f, w, power, opts)（矢を放つ。天翔弓聖）・launch(t, h, time)・kindle
  */
 export function createHeroArts(c) {
   const { emit } = c;
@@ -61,8 +69,15 @@ export function createHeroArts(c) {
   const foe = (f, t) => t !== f && t.alive && !t.hidden && !t.submerged && !(c.kin && c.kin(f, t));
 
   /** 行動を始める（phase ごとに動きを流し直す） */
-  function setPhase(f, a, phase, clip, dur) {
+  function setPhase(f, a, phase, clip, dur, from = null) {
     a.phase = phase; a.clip = clip; a.dur = dur; a.t = 0; a.seq = (a.seq || 0) + 1;
+    a.from = from;   // 動きのこの秒から流す（影矢：刺す所から。見た目は作った速さのまま）
+  }
+  /** 天翔弓聖：持ち替える（技の途中。hero-moves.js の switchTo と同じ知らせ） */
+  function arm(f, weapon) {
+    if (!weapon || f.weapon === weapon) return;
+    f.weapon = weapon;
+    emit('switch', { fighter: f, weapon });
   }
   /** 前へ go[2] m を go[0]〜go[1] 秒の間に進む（始めは速く、だんだん遅く）。dir は向き（度） */
   function goStep(f, a, go, dir) {
@@ -231,6 +246,43 @@ export function createHeroArts(c) {
       emit('waterArt', { fighter: f, art: 'tide', phase: 'call', x: f.x, y: c.yOf(f), z: f.z, dir: f.yaw });
       return true;
     }
+    // ---- 天翔弓聖（12 回目） ----
+    if (sp.art === 'hawk') {
+      f.action = { ...base, time: sp.time || 8, keen: sp.keen || 0, seen: false };
+      setPhase(f, f.action, 'go', A.clip, A.time);
+      return true;
+    }
+    if (sp.art === 'shadow' || sp.art === 'shadow2') {
+      const reach = sp.reach ?? A.reach;
+      const t1 = c.pick(f, reach);
+      if (!t1) return false;
+      const targets = [t1];
+      if (A.release.length > 1) targets.push(nextFoe(f, reach, [t1]) || t1);   // 影連矢：2 体目（いなければ同じ敵へ 2 本）
+      f._focus = t1;
+      f.yaw = yawTo(t1.x - f.x, t1.z - f.z);
+      arm(f, f.primary);
+      f.action = { ...base, targets, arrows: [], shot: 0, stab: 0, cur: null, swapped: false, x0: null };
+      setPhase(f, f.action, 'shoot', A.clip, A.time);
+      emit('windArt', { fighter: f, art: sp.art, phase: 'start', x: f.x, y: c.yOf(f), z: f.z });
+      return true;
+    }
+    if (sp.art === 'soar' || sp.art === 'glide') {
+      // 横へ倒して出す技：倒した横へ流れる（風翔は go m・凌雲は舞い上がる間に go m。そのあとはスティックで動ける）
+      const side = io.side < 0 ? -1 : 1;
+      arm(f, f.primary);
+      f.action = { ...base, dir: f.yaw - side * 90, side, shot: 0, mx: 0, my: 0, view: null };
+      if (sp.art === 'soar') setPhase(f, f.action, 'go', A.clip, A.time);
+      else setPhase(f, f.action, 'in', A.clipIn, A.inTime);
+      emit('windArt', { fighter: f, art: sp.art, phase: 'start', x: f.x, y: c.yOf(f), z: f.z, dir: f.action.dir });
+      return true;
+    }
+    if (sp.art === 'tornado') {
+      arm(f, f.primary);
+      f.action = { ...base, dir: f.yaw, placed: false };
+      setPhase(f, f.action, 'go', A.clip, A.time);
+      emit('windArt', { fighter: f, art: 'tornado', phase: 'start', x: f.x, y: c.yOf(f), z: f.z });
+      return true;
+    }
     return false;
   }
 
@@ -260,6 +312,11 @@ export function createHeroArts(c) {
     if (a.art === 'rush' || a.art === 'hell') return dash(f, a, A, dt);
     if (a.art === 'blast3') return blast3(f, a, A);
     if (a.art === 'pillar') return pillar(f, a, A, dt);
+    if (a.art === 'hawk') return hawk(f, a, A);
+    if (a.art === 'shadow' || a.art === 'shadow2') return shadow(f, a, A, dt);
+    if (a.art === 'soar') return soar(f, a, A);
+    if (a.art === 'glide') return glide(f, a, A, dt);
+    if (a.art === 'tornado') return tornado(f, a, A);
   }
   function end(f) {
     f.action = null;
@@ -267,6 +324,8 @@ export function createHeroArts(c) {
     f.submerged = false;
     if (f._artBolt) { f._artBolt = false; f.boltForm = false; }
     f.bladeOut = 0;
+    f.windForm = false;
+    f.aloft = false;
   }
 
   /** 潜潮・深淵潜 */
@@ -1209,8 +1268,9 @@ export function createHeroArts(c) {
     lines.push(L);
     return L;
   }
-  /** 毎フレーム（combat.js の update から 1 回）：炎の壁 */
+  /** 毎フレーム（combat.js の update から 1 回）：炎の壁・竜巻（龍卷） */
   function step(dt) {
+    if (twisters.length) twistStep(dt);
     for (let i = lines.length - 1; i >= 0; i--) {
       const L = lines[i], f = L.owner, W = L.W;
       L.left -= dt;
@@ -1300,6 +1360,233 @@ export function createHeroArts(c) {
     if (a.t >= a.dur && (!a.burst || a.front >= A.radius)) end(f);
   }
 
+  // ---------------- 天翔弓聖（2026-12-30 の 12 回目） ----------------
+  const bowDmg = (f) => WEAPONS[f.primary]?.damage || WEAPONS.longbow.damage;
+  /** 風で当てる（物理の傷・崩＝風を溜める） */
+  function windHit(f, t, raw, buildup, fromX, fromZ, power = 'l', kind = 'melee') {
+    const res = c.hurt(t, raw, f, { fromX, fromZ, power, kind });
+    if (!res || res.just || !t.alive) return res;
+    if (buildup) c.afflict(t, 'wind', buildup * (res.guarded ? 0.5 : 1), f);
+    return res;
+  }
+  /** 宙から矢を放つ（捕捉していれば、その相手へ。bot は狙っている相手へ。いなければ前の下へ down 度） */
+  function airShot(f, a, A, down) {
+    const lock = f._lock && foe(f, f._lock) && Math.hypot(f._lock.x - f.x, f._lock.z - f.z) <= A.reach ? f._lock : null;
+    const at = lock || (!f.human ? c.pick(f, A.reach) : null);
+    if (at) f.yaw = yawTo(at.x - f.x, at.z - f.z);
+    c.fire(f, WEAPONS[f.primary] || WEAPONS.longbow, 1, { mul: A.dmg, at: f.human ? null : at, el: 'wind', buildup: A.buildup, lift: f.lift || 0, pitch: -down, wind: true });
+    a.shot++;
+    emit('windArt', { fighter: f, art: a.art, phase: 'shot', x: f.x, y: c.yOf(f) + (f.lift || 0) + 1.5, z: f.z, dir: f.yaw });
+  }
+
+  /** 鷹眼・天眼：こめかみに指を当てて見渡す。at 秒に鷹の目が開く */
+  function hawk(f, a, A) {
+    if (!a.seen && a.t >= A.at) {
+      a.seen = true;
+      f.hawkEye = Math.max(f.hawkEye || 0, a.time);
+      if (a.keen) { f.keenEye = Math.max(f.keenEye || 0, a.time); f.keenMul = a.keen; }
+      emit('windArt', { fighter: f, art: 'hawk', phase: 'open', x: f.x, y: c.yOf(f), z: f.z, time: a.time, keen: a.keen });
+    }
+    if (a.t >= a.dur) end(f);
+  }
+
+  /** 風になる（体を隠す・傷を受けない。dashTo が傷を受けない秒を足す）・戻る */
+  function windOn(f) { f.windForm = true; }
+  function windOff(f) { f.windForm = false; }
+
+  /** 影矢・影連矢：射る → 飛ぶ矢 → 刺さった敵の背後へ風になって移る → 短劍で刺す（最後の 1 人は背刺） */
+  function shadow(f, a, A, dt) {
+    if (a.phase === 'shoot') {
+      const next = a.targets[Math.min(a.shot, a.targets.length - 1)];
+      if (next && next.alive && a.shot < A.release.length) f.yaw = yawTo(next.x - f.x, next.z - f.z);
+      while (a.shot < A.release.length && a.t >= A.release[a.shot]) {
+        const i = a.shot++, t = a.targets[i] || a.targets[0];
+        const [fx, fz] = fwd(f.yaw);
+        const b = { x: f.x + fx * 0.6, y: c.yOf(f) + 1.5, z: f.z + fz * 0.6, target: t, state: 'fly', t: 0, n: i };
+        a.arrows.push(b);
+        emit('windArt', { fighter: f, art: a.art, phase: 'shot', n: i, x: b.x, y: b.y, z: b.z, target: t });
+      }
+      if (!a.swapped && a.t >= A.swap) { a.swapped = true; arm(f, f.sidearm); }
+      flyArrows(f, a, A, dt);
+      if (a.swapped && a.shot >= A.release.length && a.arrows.every((b) => b.state !== 'fly')) nextStab(f, a, A);
+      return;
+    }
+    const b = a.cur, t = b?.target, ok = t && foe(f, t);
+    if (a.phase === 'dash') {
+      if (!ok) { windOff(f); a.stab++; nextStab(f, a, A); return; }
+      // 背中の向きは風になった時の向き（相手が振り向き続けても、回り込む所が逃げていかない）
+      if (a.x0 == null) { a.x0 = f.x; a.y0 = c.yOf(f); a.z0 = f.z; a.backYaw = t.yaw; }
+      const [bx, bz] = fwd(a.backYaw), back = c.hitRadius(t) + A.behind;
+      if (!dashTo(f, a, t.x - bx * back, t.z - bz * back, A.dash, dt)) return;
+      windOff(f);
+      f.yaw = yawTo(t.x - f.x, t.z - f.z);
+      emit('windArt', { fighter: f, art: a.art, phase: 'arrive', x0: a.x0, y0: a.y0, z0: a.z0, x: f.x, y: c.yOf(f), z: f.z, target: t, n: b.n });
+      a.x0 = null;
+      // 最後の 1 本：背後から入れられれば背刺（致命の特殊）
+      const last = !a.arrows.slice(a.stab + 1).some((o) => o.state === 'stuck' && foe(f, o.target));
+      if (last) {
+        const type = c.critical.check(f, t);
+        if (type) {
+          f.action = null; f.lift = 0;
+          c.critical.start(f, t, type);
+          c.critGuard(f); c.critGuard(t);
+          emit('windArt', { fighter: f, art: a.art, phase: 'stab', x: f.x, y: c.yOf(f), z: f.z, target: t });
+          return;
+        }
+      }
+      const [from, dur, at] = A.stabs[Math.min(a.stab, A.stabs.length - 1)];
+      setPhase(f, a, 'stab', A.clip, dur, from);
+      a.stabAt = at; a.stabbed = false;
+      return;
+    }
+    if (a.phase === 'stab') {
+      if (ok && a.t < a.stabAt) f.yaw = yawTo(t.x - f.x, t.z - f.z);
+      if (!a.stabbed && a.t >= a.stabAt) {
+        a.stabbed = true;
+        if (ok && Math.hypot(t.x - f.x, t.z - f.z) <= c.hitRadius(t) + A.stabReach && Math.abs(c.yOf(t) - c.yOf(f)) <= 2) {
+          // 深い突き：背中側からは深く（楯では受けられない向き）。崩を溜める
+          const behind = Math.abs(wrap(yawTo(f.x - t.x, f.z - t.z) - t.yaw)) > 90;
+          const res = windHit(f, t, weaponDmg(f) * (behind ? A.back : A.stabDmg), A.buildup, f.x, f.z, 'h');
+          if (res && !res.just && t.alive) { a.hits++; if (!res.steady && !res.guarded) c.knock(t, f.x, f.z, A.push, A.stun, 0.4); }
+          emit('windArt', { fighter: f, art: a.art, phase: 'thrust', x: t.x, y: c.yOf(t), z: t.z, target: t, hit: !!res });
+        }
+      }
+      if (a.t >= a.dur) { a.stab++; nextStab(f, a, A); }
+    }
+  }
+  /** 飛んでいる矢を進める（相手を追う。当たると刺さる。相手が消えた・1.2 秒たった矢は風に散る） */
+  function flyArrows(f, a, A, dt) {
+    for (const b of a.arrows) {
+      if (b.state !== 'fly') continue;
+      b.t += dt;
+      const t = b.target, ok = t && foe(f, t);
+      if (!ok || b.t > 1.2) { loseArrow(f, a, b); continue; }
+      const gx = t.x, gy = c.yOf(t) + 1.2, gz = t.z;
+      const dx = gx - b.x, dy = gy - b.y, dz = gz - b.z, d = Math.hypot(dx, dy, dz), step = A.speed * dt;
+      if (d > step + c.hitRadius(t) * 0.6) { b.x += (dx / d) * step; b.y += (dy / d) * step; b.z += (dz / d) * step; continue; }
+      b.x = gx - (dx / d) * c.hitRadius(t) * 0.6; b.y = gy; b.z = gz - (dz / d) * c.hitRadius(t) * 0.6;
+      const res = windHit(f, t, bowDmg(f) * A.dmg, A.buildup, f.x, f.z, 'l', 'arrow');
+      if (!res || res.just) { loseArrow(f, a, b); continue; }   // 避けられた・ジャストガードで弾かれた
+      b.state = 'stuck';
+      emit('windArt', { fighter: f, art: a.art, phase: 'stick', n: b.n, x: b.x, y: b.y, z: b.z, target: t, guarded: !!res.guarded });
+    }
+  }
+  function loseArrow(f, a, b) {
+    b.state = 'lost';
+    emit('windArt', { fighter: f, art: a.art, phase: 'lost', n: b.n, x: b.x, y: b.y, z: b.z });
+  }
+  /** 次に移る矢（刺さっている順）。もう無ければ終わり */
+  function nextStab(f, a, A) {
+    while (a.stab < a.arrows.length) {
+      const b = a.arrows[a.stab];
+      if (b.state === 'stuck' && foe(f, b.target)) {
+        a.cur = b;
+        a.x0 = null;
+        setPhase(f, a, 'dash', null, 99);
+        windOn(f);
+        f._focus = b.target;
+        emit('windArt', { fighter: f, art: a.art, phase: 'dash', x: f.x, y: c.yOf(f), z: f.z, target: b.target });
+        return;
+      }
+      a.stab++;
+    }
+    end(f);
+  }
+
+  /** 風翔：真上へ舞い上がり（倒した横へ go m 流れる）、頂で下へ射る */
+  function soar(f, a, A) {
+    goStep(f, a, A.go, a.dir);
+    f.lift = curveAt(A.lift, a.t);
+    f._artLift = true;
+    f.aloft = a.t >= A.high[0] && a.t < A.high[1];
+    if (!a.shot && a.t >= A.at) airShot(f, a, A, A.down);
+    if (a.t >= a.dur) end(f);
+  }
+
+  /** 凌雲：舞い上がる → hold 秒の間、宙をスティックの向きへ飛びながら射続ける → 降りる */
+  function glide(f, a, A, dt) {
+    f._artLift = true;
+    if (a.phase === 'in') {
+      f.lift = curveAt(A.liftIn, a.t);
+      f.aloft = f.lift > A.aloftAt;
+      goStep(f, a, A.go, a.dir);
+      if (a.t >= a.dur) setPhase(f, a, 'hold', A.clipHold, A.hold);
+      return;
+    }
+    if (a.phase === 'hold') {
+      f.lift = curveAt(A.liftHold, a.t);
+      f.aloft = true;
+      // スティックで宙を動く（向きは見ている向きから。倒していなければ、その場で浮く）
+      const m = Math.hypot(a.mx, a.my);
+      if (m > 0.2) {
+        const r = ((a.view ?? f.yaw) * Math.PI) / 180, k = (Math.min(1, m) * A.speed * dt) / m;
+        const fx = -Math.sin(r), fz = -Math.cos(r), rx = Math.cos(r), rz = -Math.sin(r);
+        c.shove(f, (fx * a.my + rx * a.mx) * k, (fz * a.my + rz * a.mx) * k);
+        a.moving = true;
+      } else a.moving = false;
+      // 0.25・0.75・1.25 … 秒に射る（宙の動きの 1 秒に 2 回）
+      while (a.shot < Math.floor((a.t + 0.25) / 0.5) && a.t < A.hold) airShot(f, a, A, A.down);
+      if (a.t >= A.hold) { setPhase(f, a, 'out', A.clipOut, A.outTime); a.moving = false; }
+      return;
+    }
+    f.lift = curveAt(A.liftOut, a.t);
+    f.aloft = f.lift > A.aloftAt;
+    if (a.t >= a.dur) end(f);
+  }
+
+  // 竜巻（龍卷）：その場に life 秒立つ。中の敵を芯へ吸い込み、芯の敵は離さない（every 秒ごとに傷・崩。浮かせて止める）
+  const twisters = [];
+  let twistSeq = 0;
+  /** 龍卷：右へ一気に回って天へ手を突き上げると（at 秒）、その場に竜巻が立つ */
+  function tornado(f, a, A) {
+    f.yaw = a.dir;
+    if (!a.placed && a.t >= A.at) {
+      a.placed = true;
+      const T = { owner: f, x: f.x, z: f.z, y: c.yOf(f), R: A.radius, left: A.life, next: 0.15, id: `${f.id ?? 'f'}:${++twistSeq}` };
+      twisters.push(T);
+      emit('windArt', { fighter: f, art: 'tornado', phase: 'rise', id: T.id, x: T.x, y: T.y, z: T.z, radius: T.R, life: T.left });
+    }
+    if (a.t >= a.dur) end(f);
+  }
+  function twistStep(dt) {
+    const A = ARTS.tornado;
+    for (let i = twisters.length - 1; i >= 0; i--) {
+      const T = twisters[i], f = T.owner;
+      T.left -= dt;
+      if (T.left <= 0 || !f.alive) {
+        twisters.splice(i, 1);
+        emit('windArt', { fighter: f, art: 'tornado', phase: 'end', id: T.id, x: T.x, y: T.y, z: T.z });
+        continue;
+      }
+      T.next -= dt;
+      const tick = T.next <= 0;
+      if (tick) T.next += A.every;
+      for (const t of c.fighters) {
+        if (!foe(f, t) || t.invuln > 0) continue;
+        const dx = t.x - T.x, dz = t.z - T.z, d = Math.hypot(dx, dz);
+        if (d > T.R + c.hitRadius(t) || Math.abs(c.yOf(t) - T.y) > 4) continue;
+        // 芯へ吸い込む（外ほど速く）
+        if (d > 0.35) { const k = Math.min(d - 0.3, A.pull * dt * (0.5 + (0.5 * d) / T.R)); c.shove(t, (-dx / d) * k, (-dz / d) * k); }
+        if (!tick) continue;
+        const res = windHit(f, t, weaponDmg(f) * A.dmg, A.buildup, T.x, T.z, 'l', 'gale');
+        if (res && !res.just && t.alive && !res.steady && d <= A.core + c.hitRadius(t)) {
+          c.pin(t, f, A.every + 0.15);          // 離さない（芯の中にいる間）
+          c.launch(t, A.lift, A.every + 0.1);    // 浮かせて回す（見た目）
+        }
+        if (res) emit('windArt', { fighter: f, art: 'tornado', phase: 'hit', id: T.id, x: t.x, y: c.yOf(t), z: t.z, target: t });
+      }
+    }
+  }
+  /** (x, y, z) が owner 以外の人の竜巻の中か。中なら、その竜巻（飛んで来た矢・奇跡をそらす。combat.js） */
+  function twisterAt(x, y, z, owner) {
+    for (const T of twisters) {
+      if (T.owner === owner || !T.owner.alive) continue;
+      if (y < T.y - 0.5 || y > T.y + 9) continue;
+      if (Math.hypot(x - T.x, z - T.z) <= T.R) return T;
+    }
+    return null;
+  }
+
   // ---------------- はね返す ----------------
   /**
    * t が今、(fromX, fromZ) から来た攻撃をはね返すか：'mirror'（水鏡。前から）・'sphere'（天水鏡。どの向きも）・null
@@ -1336,13 +1623,19 @@ export function createHeroArts(c) {
   }
 
   return {
-    start, update, reflects, parry, burns, step,
-    /** 今立っている炎の壁（試験・見た目の確かめ用） */
+    start, update, reflects, parry, burns, step, twisterAt,
+    /** 今立っている炎の壁・竜巻（試験・見た目の確かめ用） */
     lines: () => lines,
+    twisters: () => twisters,
     /** ボタンを押した（技の間。天水鏡を保っている間に押すと、弾けさせる）。押しを受けたら true */
     input(f, a, io) {
       if (a.art === 'sphere' && a.phase === 'hold' && (io.n || io.h || io.s || io.sp)) { a.release = true; return true; }
       return true;   // 技の間は、ほかのボタンを受けない
+    },
+    /** 技の間の移動スティック（毎フレーム。凌雲は宙をスティックの向きへ飛ぶ）。view：見ている向き（度） */
+    steer(f, a, io) {
+      if (a.art !== 'glide') return;
+      a.mx = io.mx || 0; a.my = io.my || 0; a.view = io.view ?? null;
     },
     /** 毎フレーム：雷獄の籠を進める。技が途切れた（ひるんだ・倒れた）ら、沈んだ体・浮いた体・稲妻の姿・投げた剣を戻す */
     tick(f, dt = 0) {
@@ -1352,6 +1645,8 @@ export function createHeroArts(c) {
       if (f._artLift) { f._artLift = false; f.lift = 0; }
       if (f._artBolt) { f._artBolt = false; f.boltForm = false; }
       if (f.bladeOut) f.bladeOut = 0;
+      if (f.windForm) f.windForm = false;
+      if (f.aloft) f.aloft = false;
     },
   };
 }

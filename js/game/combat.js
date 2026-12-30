@@ -116,6 +116,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     }
     if (target.invuln > 0) return;   // 蘇ったばかり（蘇生の奇跡）・必殺技の間：傷を受けない
     if (target.submerged) return;    // 潜潮・深淵潜で水に沈んでいる（game/hero-arts.js）：当たらない
+    if (target.windForm) return;     // 影矢・影連矢で風になって移っている（game/hero-arts.js）：当たらない
+    if (target.aloft && kind === 'melee' && attacker !== target) return;   // 風翔・凌雲で高く舞っている：近接は届かない（矢・奇跡は当たる）
     // 水鏡・天水鏡（2026-12-29。game/hero-arts.js）：開いている間に来た攻撃は、はね返す（近接は攻めた人がよろめく）。燃えている傷は通る
     if (kind !== 'burn' && attacker !== target) {
       const how = heroArts.reflects(target, fromX ?? attacker?.x ?? target.x, fromZ ?? attacker?.z ?? target.z);
@@ -126,6 +128,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       }
     }
     let amount = (raw * (attacker ? attacker.stats.attack : 1) * target.armor) / target.stats.defense;
+    if (attacker?.keenEye > 0 && attacker !== target) amount *= attacker.keenMul || 1.2;   // 天眼（天翔弓聖の特式）：見えた敵の弱い所を突く
     if (firm(target)) amount *= 1 - target.aura.cut;   // 水の衣（大海嘯の後）・岩の鎧（千岩槍獄の後）：受ける傷が半分
     // 叢鬼（2026-12-06）：地中にいる間と、飛び出す瞬間（emerge.cutTime 秒まで）は傷が減る（利用者の指示「その瞬間 50% カット」）
     const BU = target.creature ? CREATURES[target.creature]?.burrow : null;
@@ -979,12 +982,13 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (sp.kind === 'fireball') fireballBoom(sp); else emit('thunderHit', { x: ox, y: oy, z: oz, spell: sp, wall: true });
       return false;
     }
-    // 旋風（弓兵の操）：飛ぶ奇跡をそらす（横へ曲がり、もう追わない。旋風の人には当たらない）
-    const gv = !sp.galeBy && ctrl.galeAt(sp.x, sp.y, sp.z, owner);
+    // 旋風（弓兵の操）・龍卷の竜巻（天翔弓聖の特式）：飛ぶ奇跡をそらす（横へ曲がり、もう追わない。旋風の人には当たらない）
+    const tw = !sp.galeBy && heroArts.twisterAt(sp.x, sp.y, sp.z, owner);
+    const gv = !sp.galeBy && (ctrl.galeAt(sp.x, sp.y, sp.z, owner) || tw?.owner);
     if (gv) {
       sp.galeBy = gv;
       sp.target = null;
-      turnAside(sp, gv);
+      turnAside(sp, tw || gv);
       emit('galeDeflect', { fighter: gv, x: sp.x, y: sp.y, z: sp.z, spell: sp });
     }
     // 人に当たる：線分（前の位置 → 今の位置）と、体の円柱（聖火彈は少し太い）
@@ -1154,6 +1158,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
    */
   function updateAura(f, dt) {
     if (f.hawkEye > 0) f.hawkEye = Math.max(0, f.hawkEye - dt);
+    if (f.keenEye > 0) f.keenEye = Math.max(0, f.keenEye - dt);
     const A = f.aura;
     if (!A) return;
     A.left -= dt;
@@ -1198,6 +1203,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     hurt: (t, raw, f, opts) => { damage(t, raw, f, opts); return lastHit; },
     numb: (t, by, secs, guarded) => jolt(t, by, guarded, secs),
     pin, floorAt, fortRing: ctrl.fortRing,   // 巖嶽槍王（2026-12-30）：地走で足を止める・割れ目を床に沿わせる・岩城の壁の輪
+    fire: (f, w, power, opts) => fire(f, w, power, opts),   // 天翔弓聖（2026-12-30 の 12 回目）：風翔・凌雲の宙からの矢
     kindle: (spot, y, owner) => kindle(spot, y, owner), launch: (t, h) => launch(t, h),   // 紅焔鎚王（2026-12-30）：通った道・叩いた所の地面の火・かち上げ
     clear: (f, t) => !sight || !sight.blocked([f.x, yOf(f) + 1.1, f.z], [t.x, yOf(t) + 1.1, t.z], { wallsOnly: true }),
   });
@@ -2124,9 +2130,13 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     return false;
   }
 
-  /** 矢を放つ。power：引いた割合（0〜1） */
+  /**
+   * 矢を放つ。power：引いた割合（0〜1）。opts：yaw 横へ回す度・mul 傷の倍率・
+   *   天翔弓聖の技（2026-12-30 の 12 回目）：at この相手へ向ける（疾風の締め・bot の宙からの矢）・pitch 見る向きの代わりの上下の度（宙から前の下へ）・
+   *   lift 矢の出る所を上げる m（浮いた体の高さ）・el と buildup 当たると属性を溜める・wind 風の矢（見た目）
+   */
   function fire(f, w, power, opts = null) {
-    const yaw = f.yaw * DEG, pitch = (f.pitch || 0) * DEG;
+    const yaw = f.yaw * DEG, pitch = (opts?.pitch != null ? opts.pitch : f.pitch || 0) * DEG, up = opts?.lift || 0;
     // 貫く矢（f.pierceArrow が付いているときの 1 本）：人も木も壁も貫く（傷 2 倍・防禦できない。速く飛ぶ）。
     // 前は鷹目で使った。2 回目で弓兵の必殺技「颶風一矢」の大きな矢に使う
     const piercing = !!f.pierceArrow;
@@ -2136,9 +2146,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     let dir = [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
     // 捕捉している時（2026-12-28。利用者が選んだ）：相手の胸へ。走っている相手には着く頃に居る所、落ちる分は上へ足す。
     // 捕捉していなければ、今までどおり見ている向きへまっすぐ
-    const lockT = lockShot(f, ASSIST.bowRange);
+    const lockT = opts?.at && opts.at.alive && !opts.at.hidden ? opts.at : lockShot(f, ASSIST.bowRange);
     if (lockT) {
-      const sx = f.x + dir[0] * 0.5, sy = yOf(f) + 1.5, sz = f.z + dir[2] * 0.5;
+      const sx = f.x + dir[0] * 0.5, sy = yOf(f) + 1.5 + up, sz = f.z + dir[2] * 0.5;
       let q = shotPoint(lockT, 0), T = 0;
       for (let i = 0; i < 2; i++) { T = Math.hypot(q.x - sx, q.z - sz) / speed; q = shotPoint(lockT, T); }
       const ax = q.x - sx, az = q.z - sz, ay = q.y - sy + (piercing ? 0 : 0.5 * COMBAT.gravity * T * T), al = Math.hypot(ax, ay, az) || 1;
@@ -2151,13 +2161,14 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     }
     const p = {
       owner: f,
-      x: f.x + dir[0] * 0.5, y: yOf(f) + 1.5, z: f.z + dir[2] * 0.5,
+      x: f.x + dir[0] * 0.5, y: yOf(f) + 1.5 + up, z: f.z + dir[2] * 0.5,
       vx: dir[0] * speed, vy: dir[1] * speed, vz: dir[2] * speed,
+      el: opts?.el || null, buildup: opts?.buildup || 0, wind: !!opts?.wind,
       damage: w.damage * (0.35 + 0.65 * power) * (piercing ? H.damage : 1) * (opts?.mul ?? 1),
       power: piercing || power >= 0.9 ? 'h' : 'l',   // 引き切った矢は重い一撃
       life: piercing ? H.life : 5,
       pierce: piercing, struck: piercing ? new Set() : null,   // 貫く矢：当たった人（同じ人には 1 度だけ）
-      x0: f.x + dir[0] * 0.5, y0: yOf(f) + 1.5, z0: f.z + dir[2] * 0.5,   // 放った所（貫く矢が最初の一歩で通り抜けた壁にも穴を開ける）
+      x0: f.x + dir[0] * 0.5, y0: yOf(f) + 1.5 + up, z0: f.z + dir[2] * 0.5,   // 放った所（貫く矢が最初の一歩で通り抜けた壁にも穴を開ける）
       stuck: 0,               // 刺さってからの時間（見た目用。刺さった矢は少し残す）
       id: Math.random(),
     };
@@ -2214,10 +2225,11 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     }
     // 旋風（弓兵の操）：ふつうの矢はそらされて、誰にも当たらない（貫く矢・嵐の大矢はそらせない）
     if (!p.pierce && !p.deflected) {
-      const g = ctrl.galeAt(p.x, p.y, p.z, p.owner);
+      const tw = heroArts.twisterAt(p.x, p.y, p.z, p.owner);   // 龍卷の竜巻の中を通る矢も
+      const g = ctrl.galeAt(p.x, p.y, p.z, p.owner) || tw?.owner;
       if (g) {
         p.deflected = true;
-        turnAside(p, g);
+        turnAside(p, tw || g);
         p.vy = Math.abs(p.vy) * 0.3 + 2;
         emit('galeDeflect', { fighter: g, x: p.x, y: p.y, z: p.z, projectile: p });
         return true;
@@ -2266,6 +2278,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         }
         if (p.kind === 'axe') { axeHit(p, t, ox, oz); return true; }   // 斧屍の手斧：当たった後は足もとへ落ちて、拾われるのを待つ
         damage(t, p.damage, p.owner, { fromX: ox, fromZ: oz, kind: 'arrow', power: p.power });
+        // 天翔弓聖の三連・天翔射（2026-12-30 の 12 回目）：当たると属性（風＝崩）を溜める（楯で受けたら半分）
+        if (p.el && p.buildup && t.alive && lastHit && !lastHit.just) afflict(t, p.el, p.buildup * (lastHit.guarded ? 0.5 : 1), p.owner);
         enchantHit(t, p.owner, p.damage, ox, oz);   // 纏（属性強化）：矢にも属性
         emit('projectileHit', { projectile: p, target: t });
         return false;
@@ -2516,7 +2530,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (K) {
         // 英雄の技（game/hero-moves.js）：特殊（押した時のスティックの向きで 4 つ）・通常・強・副
         const slot = input.specialSlot ?? specialSlot(input.moveX || 0, input.moveY || 0);
-        heroMoves.control(f, { n: pressed, h: heavyPressed, hHeld: heavyHeld, s: subPressed, sp: ctrlPressed, slot, side: Math.sign(input.moveX || 0) });
+        heroMoves.control(f, { n: pressed, h: heavyPressed, hHeld: heavyHeld, s: subPressed, sp: ctrlPressed, slot, side: Math.sign(input.moveX || 0),
+          mx: input.moveX || 0, my: input.moveY || 0, view: input.viewYaw ?? null });
         // つなぎ：当てた攻撃の戻りは、防禦（押した時）で切れる
         if (leftPressed && cancelable(f)) { interruptTech(f); f.action = null; f._stop = 0; }
         const was = f.guarding;

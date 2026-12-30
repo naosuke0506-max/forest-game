@@ -5,6 +5,7 @@
 import { WEAPONS, TECH } from './data.js';
 import { kitOf, LEAP, JUST, SPECIAL, FATAL_SPECIAL, specialOf } from './kits.js';
 import { nextStep, noteStep, chainUntil, comboDone, resetChain } from './chains.js';
+import { curveAt } from './hero-arts.js';
 
 const DEG = Math.PI / 180;
 const nth = (v, i) => (Array.isArray(v) ? v[Math.min(i, v.length - 1)] : v);
@@ -149,6 +150,7 @@ export function createHeroMoves(c) {
       // 溜めるほど遠く（雷溜。charge.far＝[溜めない時, 溜めきった時] m）
       const far = T.charge?.far ? lerp(T.charge.far[0], T.charge.far[1], charge || 0) : null;
       jump = { t: assist ? t : null, stop: assist ? c.hitRadius(t) + (J.near ?? 1.0) : 0, max: assist ? Math.max(0, Math.min(T.leap || 0, far ?? Infinity)) : far ?? (J.go || 0), moved: 0, done: 0 };   // 岩突：相手へも溜めた分の遠さまで
+      if (J.back && !(T.leap > 0)) jump.max = 0;   // 後ろへ跳ぶだけの技（蹴射・天翔射）：相手へは寄らない
       if (J.pass && assist) {
         // 突き抜ける（雷溜。2026-12-29 の 6 回目）：相手の手前で止まらず、始めの向きのまま相手の体の pass m 先までまっすぐ
         const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz) || 1;
@@ -185,6 +187,7 @@ export function createHeroMoves(c) {
       onHit(t, res) {
         if (!res || res.broke || res.just) return;
         landed++;
+        if (!a.hitT) a.hitT = t;   // 当てた相手（疾風の蹴射の矢は、この相手へ必ず向く）
         if (fx.el && fx.buildup) c.afflict(t, fx.el, fx.buildup * (a.just ? JUST.boost.buildup : 1) * (res.guarded ? 0.5 : 1), f);
         if (res.steady) return;
         if (fx.launch && !res.guarded) c.launch(t, fx.launch);
@@ -203,6 +206,8 @@ export function createHeroMoves(c) {
     if (fx.spikes) emit('earthArt', { fighter: f, art: 'spikes', phase: 'rise', x: f.x, y: f.y ?? 0, z: f.z, dir: f.yaw, reach: stats.reach, arc: stats.arc, wide: fin === 'wide' });
     // 炎（紅焔鎚王の跳碎・天墜・灼溜・炎渦・噴火。2026-12-30）：当たりと同じ所に見た目を出す（溜めた灼溜は大きく）
     if (fx.flames) emit('fireArt', { fighter: f, art: 'flames', phase: fx.flames, x: f.x, z: f.z, dir: f.yaw, reach: stats.reach, arc: stats.arc, n, wide: fin === 'wide', charge: a.charge ?? 0 });
+    // 風（天翔弓聖の風穿・旋斬。2026-12-30 の 12 回目）：突いた所の風の渦・回る体のまわりの風の輪
+    if (fx.gust) emit('windArt', { fighter: f, art: 'gust', phase: fx.gust, x: f.x, z: f.z, dir: f.yaw, reach: stats.reach, n, lift: f.lift || 0 });
     if (fx.cast) castFx(f, a, fx);
     if (a.finish && last) emit('comboFinish', { fighter: f, combo: a.finish.name, fin: a.finish.fin, landed });
   }
@@ -211,12 +216,22 @@ export function createHeroMoves(c) {
     if (fx.cast) c.cast(f, fx.cast);
     if (a.finish) emit('comboFinish', { fighter: f, combo: a.finish.name, fin: a.finish.fin, landed: 0 });
   }
-  /** 矢を放つ（天翔弓聖の三連・天翔射・蹴射） */
+  /**
+   * 矢を放つ（天翔弓聖の三連・天翔射・蹴射）。宙から射る技（fx.down）は前の下へ向けて放つ（捕捉していればその相手へ）。矢の出る所は浮いた高さの分だけ上。
+   * コンボの締め（最後の 1 本）：疾風＝傷 2 倍で、蹴った相手へ必ず向く・天翔＝風の矢がまわりへ散る（7 本）・颶風＝当たると崩が満ちる
+   */
   function shoot(f, a) {
-    const T = a.tech, fx = T.fx || {}, n = fx.count || 1, spread = fx.spread || 0;
+    const T = a.tech, fx = T.fx || {}, last = a.s === (fx.shots?.length || 1) - 1, fin = last ? a.finish?.fin : null;
+    const wide = fin === 'wide', n = wide ? 7 : fx.count || 1, spread = wide ? 140 : fx.spread || 0;
     const bow = WEAPONS[f.primary] || WEAPONS.longbow;
-    const mul = (a.just ? JUST.boost.dmg : 1) * (a.finish?.fin === 'double' ? 2 : 1);
-    for (let i = 0; i < n; i++) c.fire(f, bow, 1, { yaw: n > 1 ? (i / (n - 1) - 0.5) * spread : 0, mul });
+    const mul = (a.just ? JUST.boost.dmg : 1) * (fin === 'double' ? 2 : 1);
+    const kicked = a.hitT && a.hitT.alive && !a.hitT.hidden ? a.hitT : null;
+    // 疾風の締めは蹴った相手へ。bot は狙っている相手へ（人は捕捉した相手＝combat.js の fire が見る。いなければ前の下へまっすぐ）
+    const at = fin === 'double' && kicked ? kicked : !f.human ? kicked || (a.assist?.t?.alive ? a.assist.t : null) : null;
+    const el = fx.el || (wide ? 'wind' : null), buildup = fin === 'fill' ? 100 : fx.buildup || (wide ? 20 : 0);
+    for (let i = 0; i < n; i++) {
+      c.fire(f, bow, 1, { yaw: n > 1 ? (i / (n - 1) - 0.5) * spread : 0, mul, at, el, buildup, lift: f.lift || 0, pitch: fx.down != null ? -fx.down : null, wind: wide || !!fx.down });
+    }
   }
 
   /**
@@ -227,22 +242,36 @@ export function createHeroMoves(c) {
     const J = a.tech.jump, S = a.jump, t0 = J.at[0], t1 = J.at[1];
     if (!S || a.t < t0) return;
     const u = Math.min(1, (a.t - t0) / Math.max(0.05, t1 - t0)), ap = J.apex ?? 0.5;
-    const y = u < ap ? 1 - (1 - u / ap) ** 2 : 1 - ((u - ap) / (1 - ap)) ** 2;
-    f.lift = u < 1 ? J.h * Math.max(0, y) : 0;
+    if (J.lift) f.lift = u < 1 ? Math.max(0, curveAt(J.lift, a.t)) : 0;   // 高さの折れ線（踏跳：頭を踏む高さから、もう一度高く跳ぶ）
+    else {
+      const y = u < ap ? 1 - (1 - u / ap) ** 2 : 1 - ((u - ap) / (1 - ap)) ** 2;
+      f.lift = u < 1 ? J.h * Math.max(0, y) : 0;
+    }
     f._jumpLift = u < 1;
     a.moving = u < 1;   // 体を試合の計算が動かしている（自分の画面・マルチの子は、この間は計算の位置に合わせる）
+    // 後ろへ跳ぶ（蹴射・天翔射・踏跳。2026-12-30 の 12 回目）：back m を、始めは速く、だんだん遅く
+    if (J.back) {
+      const [b0, b1, bm] = Array.isArray(J.back) ? J.back : [t0, t1, J.back];
+      if (a.t >= b0) {
+        const ub = Math.min(1, (a.t - b0) / Math.max(0.05, b1 - b0)), e = 1 - (1 - ub) * (1 - ub), kb = bm * (e - (S.backDone || 0));
+        S.backDone = e;
+        if (kb > 0) { const r = f.yaw * DEG; c.shove(f, Math.sin(r) * kb, Math.cos(r) * kb); }
+      }
+    }
+    // 相手へ寄るのは move 秒まで（踏跳。無ければ着地まで）
+    const um = J.move != null ? Math.min(1, (a.t - t0) / Math.max(0.05, J.move - t0)) : u;
     const t = S.t, room = S.max - S.moved;
     let k = 0, dx = 0, dz = 0;
     if (t && t.alive && !t.hidden) {
       dx = t.x - f.x; dz = t.z - f.z;
       const d = Math.hypot(dx, dz);
-      if (d > 0.05) { k = Math.max(0, d - S.stop) * (S.done >= 1 ? 0 : Math.min(1, (u - S.done) / (1 - S.done))); dx /= d; dz /= d; }
+      if (d > 0.05) { k = Math.max(0, d - S.stop) * (S.done >= 1 ? 0 : Math.min(1, (um - S.done) / (1 - S.done))); dx /= d; dz /= d; }
     } else {
       if (S.dir) { dx = S.dir[0]; dz = S.dir[1]; }   // 突き抜ける：始めの向きのまま
       else { const r = f.yaw * DEG; dx = -Math.sin(r); dz = -Math.cos(r); }
-      k = S.max * (u - S.done);
+      k = S.max * (um - S.done);
     }
-    S.done = u;
+    S.done = um;
     k = Math.min(k, room);
     if (k > 0) { c.shove(f, dx * k, dz * k); S.moved += k; }
   }
@@ -301,7 +330,11 @@ export function createHeroMoves(c) {
     control(f, io) {
       const a = f.action;
       // 体を運ぶ・沈む・映す技の間（game/hero-arts.js）：ボタンはその技が受ける（天水鏡はボタンで弾けさせる）
-      if (a?.kind === 'art') { if (io.n || io.h || io.s || io.sp) c.arts.input(f, a, io); return true; }
+      if (a?.kind === 'art') {
+        c.arts.steer?.(f, a, io);   // 凌雲：宙をスティックの向きへ飛ぶ
+        if (io.n || io.h || io.s || io.sp) c.arts.input(f, a, io);
+        return true;
+      }
       if (io.sp && special(f, io.slot, io.side)) return true;
       // 溜め：離したら放つ（押している間は溜める。溜めきった後も離すまで構える）
       if (a?.kind === 'charge' && a.kit) {
@@ -336,6 +369,8 @@ export function createHeroMoves(c) {
       const T = a.tech, fx = T.fx || {};
       const hits = T.hits || [];
       if (T.jump) jumpStep(f, a);
+      // 技の途中で持ち替える（天翔弓聖の蹴射：蹴った後、宙で弓へ）
+      if (T.swap && !a.swapped && a.t >= T.swap[0]) { a.swapped = true; switchTo(f, T.swap[1] === 'primary' ? f.primary : f.sidearm); }
       while (a.n < hits.length && a.t >= hits[a.n]) { hitNow(f, a, a.n); a.n++; a.hit = true; }
       if (fx.shots) while (a.s < fx.shots.length && a.t >= fx.shots[a.s]) { shoot(f, a); a.s++; a.hit = true; }
       if (!hits.length && fx.cast && !a.hit && a.t >= 0.4) { a.hit = true; castFx(f, a, fx); }

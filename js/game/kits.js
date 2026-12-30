@@ -15,11 +15,15 @@
 //     leap 相手へ跳ぶ遠さ（m。負は後ろへ跳ぶ）、
 //     jump 動きの中で跳ぶ（2026-12-29。蒼溟聖騎の水玉・楯落）：{ at: [踏み切り, 着地] 秒, h 頂の高さ m, apex 頂の時刻（at の間の割合）, go 相手がいない時に前へ進む m, near 相手の体からこの m 手前に降りる（1.0） }。
 //       その間は体を相手の手前まで運び（leap m まで）、f.lift で浮かせる（速く上がる → 頂で少し止まる → 速く落ちる）。跳ぶ技は、前の飛びかかり（lead の構え）をしない、
+//       天翔弓聖（2026-12-30 の 12 回目）：back 後ろへ跳ぶ m（数なら at の間・[始め, 終わり, m] ならその間。相手へは寄らない）・move 相手へ寄るのはこの秒まで（踏跳）・
+//       lift 高さの折れ線 [[秒, m], …]（h と apex の代わり。踏跳＝頭を踏む高さから、もう一度高く跳ぶ）、
+//     swap 技の途中で持ち替える（[秒, 'primary' 弓 | 'sidearm' 短劍]。天翔弓聖の蹴射）、
 //     charge 長く押すと溜める（in 溜めに入る動き・hold 溜めている動き・full 満ちるまでの秒・dmg [最小, 最大]）。溜めている間はひるまない、
 //     fx 効き目：el と buildup（属性の状態異常を溜める）・push（押し出す m）・pull（引き寄せる m）・launch（浮かせる m）・drain（防禦の上から削るスタミナ）・
 //       topple（よろめいている相手を崩して無防備に）・guard（[始め, 終わり] 秒の間は前からの攻撃を防禦の判定で受ける）・cast（奇跡を出す）・
 //       shots（矢を放つ時刻の並び）・spread（矢を広げる角度）・hop（当たった後に後ろへ跳ぶ m）・spikes（岩の槍の見た目を出す。地穿・千岩）・
-//       flames（炎の見た目を出す。'burst' 叩いた所が爆ぜる・'ring' まわりに炎の輪・'swirl' 炎の渦・'pillars' 前へ火柱 3 本。紅焔鎚王）
+//       flames（炎の見た目を出す。'burst' 叩いた所が爆ぜる・'ring' まわりに炎の輪・'swirl' 炎の渦・'pillars' 前へ火柱 3 本。紅焔鎚王）・
+//       gust（風の見た目を出す。'pierce' 突いた所に風の渦・'spin' 回る体のまわりに風の輪。天翔弓聖）・down（矢を前の下へ向けて放つ度。宙から射る技。捕捉していればその相手へ）
 //   数は Claude の案（遊んで調整する）。名前は docs/DESIGN.md の表のまま
 
 /** 段の数え方とつなぐ時間（game/chains.js）：window 次の段へつながる時刻（chain）から、続けて押せる秒。after 動きの終わりからも、最低この秒は続けられる */
@@ -94,6 +98,14 @@ export const FATAL_SPECIAL = { reach: 8, behind: 1.1, time: 0.32, aware: 60, dmg
  *     3 打目のまわりに fires か所の地面の火
  *   pillar 天焔：at 秒に、まわり radius m へ炎が speed m/秒で広がり（当たると dmg・火炎が満ちる＝buildup・push m 押す）、天まで届く炎の柱が life 秒立つ。
  *     まわりに fires か所の地面の火
+ * 天翔弓聖（2026-12-30 の 12 回目。動きは tools/characters/hayate_moves.py の ts2_）：
+ *   hawk 鷹眼・天眼：at 秒に鷹の目（技の表の time 秒。天眼は keen 倍の傷も）
+ *   shadow 影矢・shadow2 影連矢：release の秒に追う矢（speed m/秒・dmg は弓の傷の倍・崩を buildup）を放ち、swap 秒に短劍へ。刺さった相手の背中の向きの behind m へ
+ *     風になって dash m/秒で移り、stabs（[動きのこの秒から, この秒の間, この秒に刺す]）の順に刺す（背中からは back 倍・前からは stabDmg 倍）。最後の 1 人は背刺を取れれば背刺
+ *   soar 風翔：go（[始め, 終わり, m]）の間に倒した横へ流れ、lift の高さ（m）へ舞い上がる。high の間は近接が届かない。at 秒に前の下 down 度へ射る（捕捉していればその相手へ）
+ *   tornado 龍卷：at 秒にその場へ半径 radius m の竜巻（life 秒）。中の敵を pull m/秒で芯へ吸い込み、every 秒ごとに dmg・崩、芯 core m の中は浮かせて離さない。
+ *     竜巻の中を通る矢・奇跡はそれる
+ *   glide 凌雲：liftIn の高さへ舞い上がり（go の間に倒した横へ）、hold 秒の間 liftHold の高さで、スティックの向きへ speed m/秒で飛びながら 0.5 秒ごとに下へ射る。liftOut で降りる
  */
 export const ARTS = {
   dive: { clipIn: 'sh2_dive_in', inTime: 0.4, clipOut: 'sh2_dive_out', outTime: 0.8667, depth: -1.1, hide: [0.2, 0.1], speed: 14, swimMax: 0.8, behind: 0.9,
@@ -138,13 +150,25 @@ export const ARTS = {
   blast3: { clip: 'ko2_blast3', time: 1.9, hits: [0.32, 0.72, 1.20], ahead: [1.6, 1.6, 1.4], radius: [2.4, 3.2, 4.0], dmg: [0.8, 0.9, 1.3], buildup: [25, 25, 50],
     push: [1.0, 1.3, 2.0], jump: [0.84, 1.20], h: 1.0, apex: 0.5, go: 1.0, fires: 3, armor: 'super' },
   pillar: { clip: 'ko2_pillar', time: 1.67, at: 0.50, radius: 6, speed: 18, dmg: 1.2, buildup: 100, push: 2.2, stun: 0.7, life: 3.0, fires: 6, armor: 'super' },
+  // 天翔弓聖（12 回目）
+  hawk: { clip: 'ts2_hawk', time: 0.9333, at: 0.30, armor: null },
+  shadow: { clip: 'ts2_shadow', time: 1.4, release: [0.22], swap: 0.36, reach: 14, speed: 40, dmg: 0.6, buildup: 15, dash: 34, behind: 1.0,
+    stabs: [[0.66, 0.74, 0.20]], stabReach: 1.4, stabDmg: 1.3, back: 2.2, push: 1.0, stun: 0.6, armor: null },
+  shadow2: { clip: 'ts2_shadow2', time: 1.8667, release: [0.17, 0.29], swap: 0.36, reach: 14, speed: 40, dmg: 0.6, buildup: 15, dash: 34, behind: 1.0,
+    stabs: [[0.56, 0.36, 0.16], [1.10, 0.77, 0.16]], stabReach: 1.4, stabDmg: 1.3, back: 2.2, push: 1.0, stun: 0.6, armor: null },
+  soar: { clip: 'ts2_soar', time: 1.7333, go: [0.14, 0.42, 4], high: [0.42, 1.14], at: 0.86, down: 55, reach: 20, dmg: 1.6, buildup: 25,
+    lift: [[0.14, 0], [0.24, 0.3], [0.42, 3.6], [0.62, 5.6], [0.86, 6], [1.0, 5.6], [1.14, 3.8], [1.34, 0]], armor: null },
+  tornado: { clip: 'ts2_tornado', time: 1.4667, at: 0.42, radius: 5, life: 4.5, every: 0.5, pull: 6, core: 1.6, lift: 1.2, dmg: 0.15, buildup: 12, armor: 'heavy' },
+  glide: { clipIn: 'ts2_glide_in', inTime: 0.6, clipHold: 'ts2_glide', hold: 4, clipOut: 'ts2_glide_out', outTime: 0.7333, go: [0, 0.6, 3], speed: 3.5, aloftAt: 2.5,
+    down: 50, reach: 22, dmg: 1.0, buildup: 12,
+    liftIn: [[0, 0], [0.12, 0.5], [0.6, 10]], liftHold: [[0, 10], [1, 10.4], [2, 10], [3, 10.4], [4, 10]], liftOut: [[0, 10], [0.5, 0.8], [0.7333, 0]], armor: null },
 };
 
 // 段を作る（足りない項目はふつうの値）
 const step = (o) => ({ dmg: 1, reach: 2.1, arc: 110, power: 'l', stamina: 12, leap: 0, ...o, chain: o.chain ?? Math.min(o.time - 0.1, (o.hits?.at(-1) ?? 0.3) + 0.2) });
 
 /**
- * 6 人の技。2 回目から 1 人ずつ新しい動きに替える（蒼溟聖騎は 2026-12-29 に sh2_、紫電劍聖は同じ日に sd2_、巖嶽槍王は 2026-12-30 に gk2_、紅焔鎚王は同じ日に ko2_ へ替えた。ほかの 2 人はまだ今の模型の動き＝仮）。
+ * 6 人の技。2 回目から 1 人ずつ新しい動きに替える（蒼溟聖騎は 2026-12-29 に sh2_、紫電劍聖は同じ日に sd2_、巖嶽槍王は 2026-12-30 に gk2_、紅焔鎚王は同じ日に ko2_、天翔弓聖は同じ日に ts2_ へ替えた。天啓聖者はまだ今の模型の動き＝仮）。
  * sub：副ボタンの名前、guardClip：防禦の構えの動き（模型に guard が無い天翔弓聖だけ）、lead：跳ぶ間の動き（構え）
  */
 export const KITS = {
@@ -363,35 +387,53 @@ export const KITS = {
   // ===================== 天翔弓聖（長弓・短劍・風・いちばん身軽）：風で跳び込んで斬り、蹴り離して射抜く =====================
   //   通常・副は短劍、強は弓（押したボタンに合わせて、ひとりでに持ち替える）。蹴りの動きはまだ無いので、短劍の動きを使い回す
   archer: {
-    sub: '蹴擊', lead: 'dg_c1_in', guardClip: 'dg_c1_hold',
+    // 動きは tools/characters/hayate_moves.py の build（ts2_。2026-12-30 の 12 回目。当たる時刻は動きの中で刃・足が当たる所・矢を放つ所）。
+    // 短劍の技は右手に短劍、弓の技は左手に長弓。技の途中で持ち替える物は swap（[秒, 'primary' 弓 | 'sidearm' 短劍]）
+    // draw：引絞（強 1）の弓を引く動き（in 引き始め → hold 引ききって構える → out 放つ）。前の draw・shoot の代わり（引く秒・歩きながら引けるのは前のまま）
+    sub: '蹴擊', lead: 'ts2_lead', guardClip: 'dg_c1_hold',
+    draw: { in: 'ts2_h1_in', hold: 'ts2_h1_hold', out: 'ts2_h1_out' },
     n: [
-      step({ name: '風穿', clip: 'dg_cut3', time: 0.67, hits: [0.22], dmg: 1.4, reach: 1.8, arc: 40, power: 'h', stamina: 10, leap: 8, fx: { el: 'wind', buildup: 12 } }),
-      step({ name: '斜斬', clip: 'dg_cut1', time: 0.57, hits: [0.18], dmg: 1.0, reach: 1.6, arc: 100, stamina: 8, leap: 1 }),
-      step({ name: '斬上', clip: 'dg_cut2', time: 0.57, hits: [0.17], dmg: 1.0, reach: 1.6, arc: 100, stamina: 8, leap: 1 }),
-      step({ name: '旋斬', clip: 'dg_c2', time: 0.87, hits: [0.14, 0.34], dmg: [0.9, 1.0], reach: 1.8, arc: 360, stamina: 10, leap: 1, chain: 0.6 }),
-      step({ name: '蹴射', clip: 'dg_c1_out', time: 1.0, hits: [0.13], dmg: 1.0, reach: 1.7, arc: 110, stamina: 10, chain: 0.75, fx: { hop: 3, shots: [0.6], push: 1.2 } }),
+      // 風穿：風に乗って低く飛び（lead の構え）、着地の勢いで突き込み、刺したまま手首をひねって引き抜く
+      step({ name: '風穿', clip: 'ts2_n1', time: 0.93, hits: [0.14], dmg: 1.4, reach: 1.8, arc: 40, power: 'h', stamina: 10, leap: 8, chain: 0.72, fx: { el: 'wind', buildup: 12, gust: 'pierce' } }),
+      step({ name: '斜斬', clip: 'ts2_n2', time: 0.57, hits: [0.18], dmg: 1.0, reach: 1.6, arc: 100, stamina: 8, leap: 1, chain: 0.30 }),
+      step({ name: '斬上', clip: 'ts2_n3', time: 0.6, hits: [0.17], dmg: 1.0, reach: 1.6, arc: 100, stamina: 8, leap: 1, chain: 0.31 }),
+      // 旋斬：前へ跳んで、体を斜めに傾けたまま宙で 2 回転（回る技の決まり「跳んで斜めに回って切り刻む」）
+      step({ name: '旋斬', clip: 'ts2_n4', time: 0.97, hits: [0.31, 0.48], dmg: [0.9, 1.0], reach: 1.9, arc: 360, stamina: 10, leap: 1.5, chain: 0.80,
+        jump: { at: [0.21, 0.68], h: 0.7, apex: 0.45, go: 1.5, near: 0.9 }, fx: { gust: 'spin' } }),
+      // 蹴射：前蹴りで押し離し、その反動で後ろへ跳び（back m）、宙で弓へ持ち替えて斜め下へ射る（down 度）
+      step({ name: '蹴射', clip: 'ts2_n5', time: 1.27, hits: [0.20], dmg: 1.0, reach: 1.7, arc: 110, stamina: 10, chain: 0.95, swap: [0.36, 'primary'],
+        jump: { at: [0.26, 0.84], h: 1.1, apex: 0.4, back: 3 }, fx: { shots: [0.60], down: 20, push: 1.2 } }),
     ],
     h: [
       { name: '引絞', bow: 'draw', stamina: 8, chain: 0 },
-      step({ name: '三連', clip: 'shoot', time: 0.8, hits: [], stamina: 12, chain: 0.7, fx: { shots: [0.12, 0.32, 0.52], el: 'wind', buildup: 12 } }),
-      step({ name: '天翔射', clip: 'shoot', time: 1.0, hits: [], stamina: 16, leap: -3, chain: 0.9, fx: { shots: [0.45], spread: 26, count: 5, el: 'wind', buildup: 20 } }),
+      // 三連：0.20・0.40・0.60 秒に射る（1 本ごとに少し下がる）
+      step({ name: '三連', clip: 'ts2_h2', time: 0.97, hits: [], stamina: 12, chain: 0.75, fx: { shots: [0.20, 0.40, 0.60], el: 'wind', buildup: 12 } }),
+      // 天翔射：真上へ跳んで後ろへ宙返りし（後ろへ 3 m）、頂で体が下を向いた所で、下へ 5 本を散らして射る
+      step({ name: '天翔射', clip: 'ts2_h3', time: 1.3, hits: [], stamina: 16, chain: 1.1, jump: { at: [0.20, 1.04], h: 2.5, apex: 0.6, back: 3 },
+        fx: { shots: [0.70], spread: 26, count: 5, down: 50, el: 'wind', buildup: 20 } }),
     ],
     s: [
-      step({ name: '前蹴', clip: 'dg_cut3', time: 0.67, hits: [0.22], dmg: 0.6, reach: 1.6, arc: 60, power: 'h', stamina: 9, leap: 3, fx: { drain: 30 } }),
-      step({ name: '回蹴', clip: 'dg_c2', time: 0.87, hits: [0.14, 0.34], dmg: [0.5, 0.6], reach: 1.8, arc: 360, stamina: 10, chain: 0.6, fx: { push: 1.2 } }),
-      step({ name: '踏跳', clip: 'dg_cut2', time: 0.57, hits: [0.17], dmg: 0.7, reach: 1.6, arc: 90, power: 'h', stamina: 10, leap: 2, fx: { topple: true, hop: 2 } }),
+      // 前蹴：駆け込んで跳び、宙で抱えた右足を相手の胸へ蹴り出す
+      step({ name: '前蹴', clip: 'ts2_s1', time: 0.87, hits: [0.32], dmg: 0.6, reach: 1.6, arc: 60, power: 'h', stamina: 9, leap: 3, chain: 0.66,
+        jump: { at: [0.12, 0.5], h: 0.55, apex: 0.5, go: 3, near: 0.8 }, fx: { drain: 30 } }),
+      // 回蹴：左足を軸に 0.14 秒で 3/4 回り、勢いで後ろ蹴り（回る技の決まり「回る瞬間だけ速く」。後ろの敵にも当たる）
+      step({ name: '回蹴', clip: 'ts2_s2', time: 0.8, hits: [0.27], dmg: 0.6, reach: 1.8, arc: 360, stamina: 10, chain: 0.60, fx: { push: 1.2 } }),
+      // 踏跳：低く駆けて跳び、相手の頭を踏みつけ（0.28 秒。高さは lift の折れ線）、その足で蹴って高く跳び上がり、後ろへ宙返りして下がる（back＝[始め, 終わり, m]）
+      step({ name: '踏跳', clip: 'ts2_s3', time: 1.1, hits: [0.28], dmg: 0.7, reach: 1.6, arc: 90, power: 'h', stamina: 10, leap: 2, chain: 0.9,
+        jump: { at: [0.08, 0.84], move: 0.28, near: 0.5, back: [0.36, 0.84, 2],
+          lift: [[0.08, 0], [0.18, 1.05], [0.28, 1.4], [0.36, 1.5], [0.56, 2.2], [0.72, 1.5], [0.84, 0]] }, fx: { topple: true } }),
     ],
     sp: [
-      { name: '鷹眼', kind: 'hawk', cd: 30, time: 8 },
-      { name: '影矢', kind: 'fatal', cd: 18, reach: 14 },
+      { name: '鷹眼', kind: 'hawk', art: 'hawk', cd: 30, time: 8 },
+      { name: '影矢', kind: 'fatal', art: 'shadow', chain: 1, cd: 18, reach: 14 },   // 矢を放ち、刺さった相手の背後へ風になって移り、短劍で刺す
       { name: '旋風', kind: 'ctrl', cd: 16 },
-      { name: '風翔', kind: 'planned', cd: 14 },   // 風で 6 m 跳び上がる（宙で弓を引ける）
+      { name: '風翔', art: 'soar', cd: 14 },     // 風で真上へ 6 m 舞い上がり、宙で引き絞って下へ射る
     ],
     ex: [
-      { name: '天眼', kind: 'hawk', cd: 15, time: 20 },
-      { name: '影連矢', kind: 'fatal', cd: 10, reach: 14 },
-      { name: '龍卷', kind: 'planned' },           // 大きな竜巻を置く（前の案の「颶風」。コンボの名前と同じだったので替えた）
-      { name: '凌雲', kind: 'planned' },           // 風に乗って 4 秒宙を飛び、上から射続ける（前の案の「天翔」）
+      { name: '天眼', kind: 'hawk', art: 'hawk', cd: 15, time: 20, keen: 1.2 },   // 鷹眼が 20 秒・見えた敵の弱い所を突く（傷 1.2 倍）
+      { name: '影連矢', kind: 'fatal', art: 'shadow2', chain: 2, cd: 10, reach: 14 },
+      { name: '龍卷', art: 'tornado', cd: 12 },  // 大きな竜巻をその場に置く（前の案の「颶風」。コンボの名前と同じだったので替えた）
+      { name: '凌雲', art: 'glide', cd: 12 },    // 風に乗って 4 秒宙を飛び、上から射続ける（前の案の「天翔」）
     ],
     combos: [
       { name: '疾風', seq: 'nnnnn', fin: 'double', note: '蹴射の傷が 2 倍' },
