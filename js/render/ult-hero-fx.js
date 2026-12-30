@@ -20,8 +20,9 @@ import * as pc from 'playcanvas';
 import { canvasTexture, addMat, quads, billboard } from './hall-fire.js';
 import { ELEMENT_KINDS, ULT_SPECS, WEAPONS, ULTIMATES } from '../game/data.js';
 import { ARTS } from '../game/kits.js';
+import { createWeaponModel } from './weapons.js';
 
-const LINES = 560, DEBRIS = 160, SPIKES = 96;   // 岩の槍は岩壁（操）の分も足した。線は紫電劍聖の雷籠・雷獄の柵の分も足した（2026-12-29）
+const LINES = 560, DEBRIS = 160, SPIKES = 240;   // 岩の槍は岩壁（操）の分も足した。線は紫電劍聖の雷籠・雷獄の柵の分も足した（2026-12-29）。岩城・大地割の分で 96 → 240（2026-12-30）
 const rnd = Math.random;
 const ULTIMATE_EL = Object.fromEntries(Object.entries(ULTIMATES).map(([k, u]) => [k, u.element]));   // 英雄 → 属性
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -858,6 +859,260 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
     }
   }
 
+  // ---- 巖嶽槍王の特殊・特式（2026-12-30 の 8 回目。game/hero-arts.js の earthArt）----
+  //   地走・大地割＝琥珀に光って走る地割れと、その上に突き上がる岩の槍・越背＝穂先を突いた所の礫と、降りた所の砂煙・
+  //   投槍＝飛ぶ斧槍（本物の模型）と、手もとへ伸びる岩の鎖・岩城＝輪に並ぶ岩の壁（岩壁と同じ岩の槍を少なめに）・
+  //   岩槍雨＝空へ回りながら上がる斧槍と、降ってくる岩の槍の筋・地に刺さる岩の槍。地穿・千岩の岩の槍（技の表の spikes）もここ
+  //   見た目は出来事で動かす（親と子で同じに見える）
+  const AMB = EARTH, AMB2 = [1.0, 0.78, 0.42];
+  const flyers = [];   // 飛ぶ斧槍 { f, ent, mode: 'throw'|'stuck'|'back'|'sky', x, y, z, dx, dy, dz, target, t, from, at, life }
+  const spearEnts = [];
+  const takeSpear = () => {
+    let e = spearEnts.find((x) => !x.enabled);
+    if (!e) {
+      e = new pc.Entity('earth-spear');
+      const m = createWeaponModel('spear');
+      m.setLocalEulerAngles(0, 0, 180);   // 手に持つ時と同じ向き（刃が下）
+      e.addChild(m);
+      app.root.addChild(e);
+      spearEnts.push(e);
+    }
+    e.enabled = true;
+    return e;
+  };
+  const handOf = (f, out) => views.get(f)?.handPos?.(out) || out.set(f.x, yOf(f) + 1.3, f.z);
+  const flyerOf = (f) => flyers.find((F) => F.f === f);
+  const dropFlyer = (F) => { const i = flyers.indexOf(F); if (i >= 0) { F.ent.enabled = false; flyers.splice(i, 1); } };
+  const falls = [];    // 降ってくる岩の槍 { x, y, z, t, fall, top }
+    /** 前へ走る岩の槍（地穿）・まわりに立つ岩の槍（千岩・千槍・岩獄）。delay は先へ行くほど遅く */
+  function spikeLine(x, y, z, yaw, len, life) {
+    const fx0 = -Math.sin(yaw * DEGR), fz0 = -Math.cos(yaw * DEGR), n = Math.max(4, Math.round(len / 0.9));
+    for (let i = 0; i < n; i++) {
+      const d = 0.9 + (i / n) * len, side = (rnd() - 0.5) * 0.7;
+      spike(x + fx0 * d - fz0 * side, y, z + fz0 * d + fx0 * side, 0.26 + rnd() * 0.12 + (i / n) * 0.12, 0.9 + rnd() * 0.5 + (i / n) * 0.9, 0.2 + rnd() * 0.15, Math.atan2(fz0, fx0), 1.0, d / 26);
+    }
+    const pts = [];
+    for (let j = 0; j <= 6; j++) { const u = j / 6, side = j === 0 ? 0 : (rnd() - 0.5) * 0.5; pts.push({ x: x + fx0 * (0.6 + len * u) - fz0 * side, y: y + 0.06, z: z + fz0 * (0.6 + len * u) + fx0 * side }); }
+    cracks.push({ pts, t: 0, life: 1.1, c: AMB, grow: len / 26 });
+  }
+  function spikeRing(x, y, z, R, life) {
+    const n = Math.max(8, Math.round((2 * Math.PI * R * 0.7) / 1.4));
+    for (let k = 0; k < n; k++) {
+      const th = (k / n) * Math.PI * 2 + (rnd() - 0.5) * 0.3, r = R * (0.55 + rnd() * 0.4);
+      spike(x + Math.cos(th) * r, y, z + Math.sin(th) * r, 0.3 + rnd() * 0.15, 1.1 + rnd() * 0.8, 0.15 + rnd() * 0.2, th, life, r / 22);
+    }
+    crack(x, y, z, 7, R, AMB, life);
+  }
+  /** 地から岩のかけらと砂煙 */
+  function rubble(x, y, z, n, sp, up = 4) {
+    for (let k = 0; k < n; k++) chip(x, y + 0.15, z, (rnd() - 0.5) * sp, 1.5 + rnd() * up, (rnd() - 0.5) * sp, 0.8 + rnd() * 0.6, 0.04 + rnd() * 0.07, rockCol(), y);
+  }
+  combat.on('earthArt', (e) => {
+    const f = e.fighter, y = e.y ?? yOf(f), ph = e.phase;
+    if (e.art === 'spikes') {
+      // 地穿（前へ）・千岩（まわり）。コンボの締め（wide）はまわり全部・遠くまで
+      if (e.arc >= 300) spikeRing(e.x, y, e.z, e.reach, 1.1);
+      else spikeLine(e.x, y, e.z, e.dir, e.reach, 1.0);
+      fx.glow(e.x, y + 0.4, e.z, 2.4, 0.25, AMB);
+      rubble(e.x, y, e.z, 14, 4);
+      dust?.burst({ x: e.x, y, z: e.z, lift: 0.2 });
+      return;
+    }
+    if (ph === 'start') {
+      fx.glow(e.x, y + 1.0, e.z, 1.8, 0.25, AMB);
+      for (let i = 0; i < 10; i++) burstSpark(e.x, y + 0.9, e.z, i % 2 ? AMB2 : AMB, 3);
+      if (e.art === 'vault') return;
+    }
+    if (e.art === 'crack' && ph === 'crack') {
+      // 地割れ：琥珀に光る割れ目が走り、その上に低い岩の槍が次々に立つ
+      if (e.pts?.length) {
+        cracks.push({ pts: e.pts.map((p) => ({ x: p.x, y: p.y + 0.06, z: p.z })), t: 0, life: 1.6, c: AMB, grow: e.len / e.speed });
+        cracks.push({ pts: e.pts.map((p, j) => ({ x: p.x + (j ? (rnd() - 0.5) * 0.5 : 0), y: p.y + 0.06, z: p.z + (j ? (rnd() - 0.5) * 0.5 : 0) })), t: 0, life: 1.3, c: AMB2, grow: e.len / e.speed });
+        for (let j = 1; j < e.pts.length; j++) {
+          const p = e.pts[j], d = (j / (e.pts.length - 1)) * e.len;
+          spike(p.x + (rnd() - 0.5) * 0.6, p.y, p.z + (rnd() - 0.5) * 0.6, 0.22 + rnd() * 0.1, 0.55 + rnd() * 0.45, 0.25, rnd() * 6.28, 0.9, d / e.speed);
+        }
+      }
+      fx.glow(e.x, y + 0.3, e.z, 2.4, 0.25, AMB);
+      rubble(e.x, y, e.z, 12, 3);
+      dust?.burst({ x: e.x, y, z: e.z, lift: 0.15 });
+    } else if (e.art === 'crack' && ph === 'hit') {
+      const t = e.target;
+      if (t) {
+        // 足が止まった敵：足もとを岩が掴む（内へ傾いた低い岩 3 本）
+        if (e.pinned) for (let k = 0; k < 3; k++) { const th = (k / 3) * Math.PI * 2 + rnd(); spike(t.x + Math.cos(th) * 0.45, yOf(t), t.z + Math.sin(th) * 0.45, 0.16, 0.7, -0.35, th, 1.2, 0); }
+        rubble(t.x, yOf(t), t.z, 10, 3, 5);
+        fx.glow(t.x, yOf(t) + 0.6, t.z, 1.4, 0.2, AMB);
+      }
+    } else if (e.art === 'vault') {
+      if (ph === 'plant') {
+        rubble(e.x, y, e.z, 8, 2, 2);
+        dust?.burst({ x: e.x, y, z: e.z, lift: 0.1 });
+      } else if (ph === 'land') {
+        rubble(e.x, y, e.z, 12, 3, 2.5);
+        fx.ring(e.x, y + 0.05, e.z, 2.4, 0.3, AMB, 1.6);
+        dust?.burst({ x: e.x, y, z: e.z, lift: 0.15 });
+      } else if ((ph === 'thrust' || ph === 'stab') && e.target) {
+        const t = e.target;
+        fx.glow(t.x, yOf(t) + 1.1, t.z, 1.6, 0.2, AMB2);
+        for (let i = 0; i < 14; i++) burstSpark(t.x, yOf(t) + 1.1, t.z, i % 2 ? AMB2 : AMB, 5);
+      }
+    } else if (e.art === 'spear') {
+      if (ph === 'throw') {
+        const old = flyerOf(f);
+        if (old) dropFlyer(old);
+        const t = e.target, r = (e.dir ?? f.yaw) * DEGR;
+        flyers.push({ f, ent: takeSpear(), mode: 'throw', x: e.x, y: e.y, z: e.z, dx: -Math.sin(r), dy: 0, dz: -Math.cos(r), target: t, t: 0, speed: e.speed || 30, went: 0 });
+        fx.glow(e.x, e.y, e.z, 1.2, 0.2, AMB2);
+      } else if (ph === 'stick') {
+        const F = flyerOf(f), t = e.target;
+        if (F && t) { F.mode = 'stuck'; F.target = t; F.ox = e.x - t.x; F.oy = e.y - yOf(t); F.oz = e.z - t.z; }
+        fx.glow(e.x, e.y, e.z, 1.8, 0.25, AMB2);
+        for (let i = 0; i < 16; i++) burstSpark(e.x, e.y, e.z, i % 2 ? AMB2 : AMB, 6);
+        rubble(e.x, e.y - 1, e.z, 6, 3, 2);
+      } else if (ph === 'miss') {
+        const F = flyerOf(f);
+        if (F) { F.mode = 'hang'; F.x = e.x; F.y = e.y; F.z = e.z; }
+      } else if (ph === 'pull') {
+        const F = flyerOf(f);
+        if (F) { F.mode = 'back'; F.t = 0; F.at = e.catchAt || 0.4; F.from = { x: F.x, y: F.y, z: F.z }; F.hooked = e.target || null; }
+        fx.glow(f.x, yOf(f) + 1.3, f.z, 1.4, 0.2, AMB);
+      } else if (ph === 'catch') {
+        const F = flyerOf(f);
+        if (F) dropFlyer(F);
+        for (let i = 0; i < 8; i++) burstSpark(e.x, y + 1.3, e.z, AMB2, 3);
+      }
+    } else if (e.art === 'quake' && ph === 'slam') {
+      // 大地割：まわりへ走る地割れ（9 本）と、その上に突き上がる岩の槍・大きな輪・砂煙
+      for (const pts of e.rays || []) {
+        cracks.push({ pts: pts.map((p) => ({ x: p.x, y: p.y + 0.06, z: p.z })), t: 0, life: 2.0, c: AMB, grow: e.radius / e.speed });
+        for (let j = 1; j < pts.length; j++) {
+          const p = pts[j], d = (j / (pts.length - 1)) * e.radius;
+          if (rnd() < 0.7) spike(p.x + (rnd() - 0.5) * 0.5, p.y, p.z + (rnd() - 0.5) * 0.5, 0.25 + rnd() * 0.15, 0.8 + rnd() * 0.9, 0.3, rnd() * 6.28, 1.3, d / e.speed);
+        }
+      }
+      crack(e.x, y, e.z, 6, 2.2, AMB2, 1.4);
+      fx.glow(e.x, y + 0.5, e.z, 5, 0.35, AMB);
+      fx.ring(e.x, y + 0.05, e.z, e.radius + 0.5, 0.5, AMB, 2.4);
+      fx.ring(e.x, y + 0.1, e.z, e.radius * 0.6, 0.35, AMB2, 2.0);
+      rubble(e.x, y, e.z, 40, 9, 8);
+      dust?.burst({ x: e.x, y, z: e.z, lift: 0.3 });
+    } else if (e.art === 'fort' && ph === 'raise') {
+      // 岩城：輪に並ぶ岩の壁（壁ごとに、岩壁より少ない岩の槍）
+      for (const w of e.walls || []) raiseFortWall(w);
+      crack(e.x, y, e.z, 12, e.radius, AMB, 1.6);
+      fx.glow(e.x, y + 0.8, e.z, 4, 0.35, AMB);
+      fx.ring(e.x, y + 0.05, e.z, e.radius, 0.45, AMB, 1.8);
+      dust?.burst({ x: e.x, y, z: e.z, lift: 0.35 });
+    } else if (e.art === 'sky') {
+      if (ph === 'throw') {
+        const old = flyerOf(f);
+        if (old) dropFlyer(old);
+        flyers.push({ f, ent: takeSpear(), mode: 'sky', x: e.x, y: e.y, z: e.z, t: 0, life: Math.max(0.3, (e.catchAt || 1.05) - 0.38), from: { x: e.x, y: e.y, z: e.z } });
+        fx.glow(e.x, e.y + 1, e.z, 2, 0.25, AMB2);
+        // 降らせる所の地面に、琥珀の輪（もうすぐ降る）
+        fx.ring(e.cx, e.cy + 0.05, e.cz, e.radius, 0.5, AMB, 1.2, true);
+      } else if (ph === 'drop') {
+        falls.push({ x: e.x, y, z: e.z, t: 0, fall: e.fall || 0.3, top: 10 + rnd() * 3, ox: (rnd() - 0.5) * 2.4, oz: (rnd() - 0.5) * 2.4 });
+      } else if (ph === 'catch') {
+        const F = flyerOf(f);
+        if (F) dropFlyer(F);
+        for (let i = 0; i < 10; i++) burstSpark(e.x, y + 1.6, e.z, AMB2, 3);
+      }
+    }
+  });
+  /** 岩城の壁 1 枚：岩壁と同じ岩の槍を、少なめに（2 列と根もと） */
+  function raiseFortWall(w) {
+    const rx = Math.cos(w.yaw * DEGR), rz = -Math.sin(w.yaw * DEGR), fx0 = -Math.sin(w.yaw * DEGR), fz0 = -Math.cos(w.yaw * DEGR);
+    const list = [], life = w.life + 0.6;
+    const row = (n, back, rMin, rAdd, hMin, hAdd) => {
+      for (let i = 0; i < n; i++) {
+        const v = -w.half + ((i + 0.5) / n) * w.half * 2 + (rnd() - 0.5) * 0.12, d = back + (rnd() - 0.5) * 0.15;
+        list.push(spike(w.x + rx * v - fx0 * d, w.y, w.z + rz * v - fz0 * d, rMin + rnd() * rAdd, w.height * (hMin + rnd() * hAdd), 0.06 * rnd(), rnd() * Math.PI * 2, life, rnd() * 0.12));
+      }
+    };
+    row(4, -0.1, 0.55, 0.15, 0.88, 0.25);
+    row(3, 0.3, 0.6, 0.15, 0.6, 0.2);
+    row(2, 0.08, 0.85, 0.15, 0.4, 0.15);
+    wallRocks.set(w, list);
+    rubble(w.x, w.y, w.z, 4, 3, 4);
+  }
+  /** 毎フレーム：飛ぶ斧槍・岩の鎖・降ってくる岩の槍 */
+  function updateEarthArts(dt) {
+    for (let i = flyers.length - 1; i >= 0; i--) {
+      const F = flyers[i], f = F.f, a = f.action;
+      // 技が終わった（途切れた）ら消す
+      if (!f.alive || a?.kind !== 'art' || (a.art !== 'spear' && a.art !== 'sky')) { dropFlyer(F); continue; }
+      F.t += dt;
+      const hand = handOf(f, tmp), hx = hand.x, hy = hand.y, hz = hand.z;
+      if (F.mode === 'throw') {
+        const t = F.target;
+        const gx = t ? t.x : F.x + F.dx, gy = t ? yOf(t) + 1.15 : F.y, gz = t ? t.z : F.z + F.dz;
+        const dx = gx - F.x, dy = gy - F.y, dz = gz - F.z, d = Math.hypot(dx, dy, dz) || 1, step = Math.min(d, F.speed * dt);
+        if (t) { F.dx = dx / d; F.dy = dy / d; F.dz = dz / d; }
+        F.x += F.dx * step; F.y += F.dy * step; F.z += F.dz * step;
+      } else if (F.mode === 'stuck' && F.target) {
+        const t = F.target;
+        F.x = t.x + F.ox; F.y = yOf(t) + F.oy; F.z = t.z + F.oz;
+      } else if (F.mode === 'back') {
+        // 戻る：引かれる敵に刺さったまま、または宙から手もとへ
+        const t = F.hooked;
+        const u = Math.min(1, F.t / Math.max(0.1, F.at)), e = u * u;
+        if (t && t.alive) { F.x = t.x + (F.ox || 0); F.y = yOf(t) + (F.oy ?? 1.15); F.z = t.z + (F.oz || 0); if (u > 0.55) { const k = (u - 0.55) / 0.45; F.x += (hx - F.x) * k; F.y += (hy - F.y) * k; F.z += (hz - F.z) * k; } }
+        else { F.x = F.from.x + (hx - F.from.x) * e; F.y = F.from.y + (hy - F.from.y) * e; F.z = F.from.z + (hz - F.from.z) * e; }
+        const dx = F.x - hx, dy = F.y - hy, dz = F.z - hz, d = Math.hypot(dx, dy, dz) || 1;
+        F.dx = dx / d; F.dy = dy / d; F.dz = dz / d;
+      }
+      if (F.mode === 'sky') {
+        // 空へ回りながら上がり、落ちてきて手に戻る
+        const u = Math.min(1, F.t / F.life), top = 11;
+        F.x = F.from.x + (hx - F.from.x) * u; F.z = F.from.z + (hz - F.from.z) * u;
+        F.y = F.from.y + (hy - F.from.y) * u + top * 4 * u * (1 - u);
+        const spin = F.t * 14;
+        F.ent.setPosition(F.x, F.y, F.z);
+        F.ent.setEulerAngles(spin / DEGR, f.yaw, 0);
+      } else {
+        F.ent.setPosition(F.x, F.y, F.z);
+        // 斧槍の穂先（模型の -Z）を進む向きへ（戻る時は、手もとと逆の向き＝石突きが手の方）
+        tmp.set(F.x + F.dx, F.y + F.dy, F.z + F.dz);
+        F.ent.lookAt(tmp);
+      }
+      // 岩の鎖：手もとから斧槍まで（投げてから戻るまで。琥珀に光る輪のつながり）
+      if (F.mode !== 'sky') {
+        const ex = F.mode === 'back' || F.mode === 'stuck' || F.mode === 'hang' || F.mode === 'throw';
+        if (ex) {
+          const dx = F.x - hx, dy = F.y - hy, dz = F.z - hz, L = Math.hypot(dx, dy, dz);
+          const n = Math.max(2, Math.round(L / 0.32)), sag = Math.min(0.6, L * 0.05) * (F.mode === 'back' ? 0.3 : 1);
+          let px = hx, py = hy, pz = hz;
+          for (let j = 1; j <= n; j++) {
+            const u = j / n, x = hx + dx * u, yv = hy + dy * u - sag * 4 * u * (1 - u), z = hz + dz * u;
+            const k = 0.8 + 0.2 * Math.sin(time * 12 + j);
+            segment(px, py, pz, x, yv, z, j % 2 ? 0.09 : 0.06, AMB[0] * k * 0.8, AMB[1] * k * 0.8, AMB[2] * k * 0.8);
+            px = x; py = yv; pz = z;
+          }
+          if (rnd() < dt * 12) chip(hx + dx * rnd(), hy + dy * rnd(), hz + dz * rnd(), (rnd() - 0.5), 0.5, (rnd() - 0.5), 0.5, 0.03, rockCol(), yOf(f) - 2);
+        }
+      }
+    }
+    // 降ってくる岩の槍：空から地へ、琥珀の筋を引いて落ち、地に刺さると岩の槍が立つ
+    for (let i = falls.length - 1; i >= 0; i--) {
+      const D = falls[i];
+      D.t += dt;
+      const u = Math.min(1, D.t / D.fall);
+      const x = D.x + D.ox * (1 - u), z = D.z + D.oz * (1 - u), yy = D.y + D.top * (1 - u);
+      if (u < 1) {
+        segment(x, yy + 1.6, z, x, yy, z, 0.3, 0.4, 0.33, 0.25);
+        segment(x, yy + 3.2, z, x, yy + 0.4, z, 0.1, AMB[0] * 0.8, AMB[1] * 0.8, AMB[2] * 0.8);
+        continue;
+      }
+      falls.splice(i, 1);
+      spike(D.x, D.y, D.z, 0.2 + rnd() * 0.08, 1.4 + rnd() * 0.6, (rnd() - 0.5) * 0.4, rnd() * 6.28, 1.6, 0);
+      rubble(D.x, D.y, D.z, 6, 3, 3);
+      fx.glow(D.x, D.y + 0.4, D.z, 1.4, 0.18, AMB);
+      crack(D.x, D.y, D.z, 3, 1.0, AMB, 0.8);
+    }
+  }
+
   /** 毎フレーム：技の間の体に付いた物・残る筋・水龍・水たまり */
   function updateArts(dt) {
     for (const f of fighters) {
@@ -1225,6 +1480,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         if (B.t >= B.life) skyBolts.splice(i, 1);
       }
       updateThunderArts(dt);   // 紫電劍聖の特殊・特式の雷
+      updateEarthArts(dt);     // 巖嶽槍王の特殊・特式（飛ぶ斧槍・岩の鎖・降る岩の槍）
 
       // ---- 風（颶風一矢） ----
       for (const f of fighters) {
@@ -1584,7 +1840,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       }
       fx.glow(x, y, z, 2.5, 0.3, [0.85, 1, 0.9]);
     },
-    get stats() { return { lines: lineUsed, cages: cages.length, thrown: thrown.length, chips: chips.filter((c) => c.life > 0).length, active: active.length, veils: veilOf.size, spikes: spikes.length, fire: fireActs.length, gates: gates.length,
+    get stats() { return { lines: lineUsed, cages: cages.length, thrown: thrown.length, flyers: flyers.length, falls: falls.length, chips: chips.filter((c) => c.life > 0).length, active: active.length, veils: veilOf.size, spikes: spikes.length, fire: fireActs.length, gates: gates.length,
       whips: whips.length, blasts: blasts.length, gales: galeTubes.filter((g) => g.busy).length,
       arts: { pools: artPools.filter((x) => x.busy).length, mirrors: artMirrors.filter((x) => x.busy).length, spheres: artSpheres.filter((x) => x.busy).length,
         crests: artCrests.filter((x) => x.busy).length + artCrestBodies.filter((x) => x.busy).length, dragons: dragons.length, wakes: wakes.size } }; },

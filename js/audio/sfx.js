@@ -1137,7 +1137,7 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
         ailWater: 0.9, ailEarth: 1.0, ailWind: 1.0, ailHoly: 0.8, enchant: 0.45, comboShock: 1.0, comboFan: 1.0,
         whip: 1.0, step: 1.1, rockWall: 1.4, rockHit: 0.6, rockBreak: 1.2, blast: 1.4, gale: 1.2, galeDeflect: 0.6, ctrlNot: 0.35,
         diveIn: 0.9, diveOut: 1.2, mirrorOpen: 0.7, waterParry: 0.9, surf: 1.0, dragonLash: 1.3, sphereIn: 0.9, sphereBurst: 1.4, tideCall: 1.2, tideSlam: 1.6,
-        boltCage: 1.4, bladeThrow: 0.9 }[kind] ?? 1;
+        boltCage: 1.4, bladeThrow: 0.9, earthCrack: 1.3, spearThrow: 1.0, chainPull: 0.9, quakeSlam: 1.8 }[kind] ?? 1;
       const d = at(src, loud, { ref: 25, max: 200 });
       if (!d) return;
       const c = audio.ctx;
@@ -1296,6 +1296,27 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
         noiseHit(d, { t: 0, dur: 0.35, type: 'bandpass', freq: 900, freqEnd: 3400, q: 1.4, attack: 0.01, gain: 0.5 });
         toneHit(d, { t: 0, dur: 0.3, f0: 1500, f1: 500, type: 'sawtooth', attack: 0.003, gain: 0.05 });
         for (let i = 0; i < 4; i++) noiseHit(d, { t: R() * 0.3, dur: 0.035, type: 'highpass', freq: 3000 + R() * 1500, attack: 0.001, gain: 0.2 });
+      } else if (kind === 'earthCrack') {
+        // 巖嶽槍王の地走（2026-12-30 の 8 回目）：石突きで突いた低い音と、前へ走っていく割れる音（dur 秒）
+        verb(0.5);
+        toneHit(d, { t: 0, dur: 0.45, f0: 90, f1: 40, type: 'sine', attack: 0.003, gain: 0.55 });
+        noiseHit(d, { t: 0, dur: dur + 0.3, type: 'lowpass', freq: 700, freqEnd: 160, attack: 0.02, gain: 0.45 });
+        const n = Math.round(8 + dur * 14);
+        for (let i = 0; i < n; i++) noiseHit(d, { t: (i / n) * dur, dur: 0.05, type: 'bandpass', freq: 500 + R() * 900, q: 1.4, attack: 0.001, gain: 0.14 });
+      } else if (kind === 'spearThrow') {
+        // 投槍・岩槍雨：重い斧槍が風を切って飛ぶ
+        noiseHit(d, { t: 0, dur: 0.45, type: 'bandpass', freq: 500, freqEnd: 1800, q: 1.2, attack: 0.02, gain: 0.55 });
+        toneHit(d, { t: 0, dur: 0.4, f0: 220, f1: 120, type: 'sawtooth', attack: 0.01, gain: 0.04 });
+      } else if (kind === 'chainPull') {
+        // 岩の鎖を引く：ざらざらと鳴る岩の輪
+        for (let i = 0; i < 12; i++) noiseHit(d, { t: i * 0.03 + R() * 0.02, dur: 0.04, type: 'bandpass', freq: 700 + R() * 900, q: 2, attack: 0.001, gain: 0.16 });
+        toneHit(d, { t: 0, dur: 0.3, f0: 130, f1: 70, type: 'sine', attack: 0.01, gain: 0.25 });
+      } else if (kind === 'quakeSlam') {
+        // 大地割：叩きつけた大きな地響きと、まわりへ広がる割れる音
+        verb(0.7);
+        toneHit(d, { t: 0, dur: 1.0, f0: 70, f1: 28, type: 'sine', attack: 0.003, gain: 0.8 });
+        noiseHit(d, { t: 0, dur: 1.1, type: 'lowpass', freq: 1400, freqEnd: 120, attack: 0.002, gain: 0.8 });
+        for (let i = 0; i < 20; i++) noiseHit(d, { t: R() * 0.6, dur: 0.06, type: 'bandpass', freq: 400 + R() * 1100, q: 1.3, attack: 0.001, gain: 0.14 });
       } else if (kind === 'diveIn') {
         // 蒼溟聖騎の特殊・特式（2026-12-29。game/hero-arts.js）：潜る＝とぷんと沈む低い水音と泡
         toneHit(d, { t: 0, dur: 0.35, f0: 220, f1: 70, type: 'sine', attack: 0.005, gain: 0.45 });
@@ -1525,6 +1546,20 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
     else if (phase === 'stick' || phase === 'hit' || (phase === 'cut' && target) || (phase === 'thrust' && target)) sfx.ultHero('pierce', f, here);
     else if (phase === 'dash' || phase === 'arrive' || phase === 'leg') sfx.ultHero('step', f, phase === 'dash' ? {} : here);
     else if (phase === 'appear') sfx.ultHero('auraStrike', f, here);
+  });
+  // 巖嶽槍王の特殊・特式（2026-12-30 の 8 回目。game/hero-arts.js の earthArt）と、地穿・千岩の岩の槍
+  combat.on('earthArt', ({ fighter: f, art, phase, x, y, z, len, speed, target }) => {
+    const here = { x, y: (y ?? 0) + 0.6, z };
+    if (art === 'spikes') sfx.ultHero('rockWall', null, here);
+    else if (art === 'crack' && phase === 'crack') sfx.ultHero('earthCrack', null, { dur: (len || 10) / (speed || 24), ...here });
+    else if ((art === 'crack' && phase === 'hit') || (art === 'sky' && phase === 'drop')) sfx.ultHero('rockHit', null, here);
+    else if (art === 'vault' && (phase === 'plant' || phase === 'land')) sfx.ultHero('rockHit', f, here);
+    else if (art === 'vault' && phase === 'thrust' && target) sfx.ultHero('pierce', f, here);
+    else if ((art === 'spear' || art === 'sky') && phase === 'throw') sfx.ultHero('spearThrow', f);
+    else if (art === 'spear' && phase === 'stick') sfx.ultHero('pierce', f, here);
+    else if (art === 'spear' && phase === 'pull') sfx.ultHero('chainPull', f);
+    else if (art === 'quake' && phase === 'slam') sfx.ultHero('quakeSlam', null, here);
+    else if (art === 'fort' && phase === 'raise') { sfx.ultHero('rockWall', null, here); sfx.ultHero('rockBreak', null, here); }
   });
   combat.on('controlDenied', ({ fighter }) => { if (fighter.isPlayer) sfx.ultHero('ctrlNot', fighter); });
   combat.on('ignite', ({ fighter }) => sfx.miracle('ignite', fighter));

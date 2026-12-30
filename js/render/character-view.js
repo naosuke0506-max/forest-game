@@ -997,6 +997,8 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     talismanPos(out) { return talisman && talisman.enabled ? talisman.getWorldTransform().transformPoint(DISC_AT, out) : null; },
     /** 弓の持ち手の所（颶風一矢の大弓に巻く風）。模型が映っていなければ null */
     bowPos(out) { return root.enabled && sockBow ? out.copy(sockBow.getPosition()) : null; },
+    /** 右手の持ち手の所（投槍の岩の鎖の根もと。2026-12-30）。模型が映っていなければ null */
+    handPos(out) { return root.enabled && sockR ? out.copy(sockR.getPosition()) : null; },
     weaponHead(out, reach = 0.5) {
       if (!root.enabled || !sockR) return null;
       return out.copy(sockR.up).mulScalar(reach).add(sockR.getPosition());
