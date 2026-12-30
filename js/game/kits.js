@@ -102,7 +102,7 @@ export const FATAL_SPECIAL = { reach: 8, behind: 1.1, time: 0.32, aware: 60, dmg
  *   hawk 鷹眼・天眼：at 秒に鷹の目（技の表の time 秒。天眼は keen 倍の傷も）
  *   shadow 影矢・shadow2 影連矢：release の秒に追う矢（speed m/秒・dmg は弓の傷の倍・崩を buildup）を放ち、swap 秒に短劍へ。刺さった相手の背中の向きの behind m へ
  *     風になって dash m/秒で移り、stabs（[動きのこの秒から, この秒の間, この秒に刺す]）の順に刺す（背中からは back 倍・前からは stabDmg 倍）。最後の 1 人は背刺を取れれば背刺
- *   soar 風翔：go（[始め, 終わり, m]）の間に倒した横へ流れ、lift の高さ（m）へ舞い上がる。high の間は近接が届かない。at 秒に前の下 down 度へ射る（捕捉していればその相手へ）
+ *   soar 風翔：go（[始め, 終わり, m]）の間に倒した横へ流れ、lift の高さ（m）へ舞い上がる。aloftAt m より高い間は近接が届かない。at 秒に前の下 down 度へ射る（捕捉していればその相手へ）
  *   tornado 龍卷：at 秒にその場へ半径 radius m の竜巻（life 秒）。中の敵を pull m/秒で芯へ吸い込み、every 秒ごとに dmg・崩、芯 core m の中は浮かせて離さない。
  *     竜巻の中を通る矢・奇跡はそれる
  *   glide 凌雲：liftIn の高さへ舞い上がり（go の間に倒した横へ）、hold 秒の間 liftHold の高さで、スティックの向きへ speed m/秒で飛びながら 0.5 秒ごとに下へ射る。liftOut で降りる
@@ -156,10 +156,10 @@ export const ARTS = {
     stabs: [[0.66, 0.74, 0.20]], stabReach: 1.4, stabDmg: 1.3, back: 2.2, push: 1.0, stun: 0.6, armor: null },
   shadow2: { clip: 'ts2_shadow2', time: 1.8667, release: [0.17, 0.29], swap: 0.36, reach: 14, speed: 40, dmg: 0.6, buildup: 15, dash: 34, behind: 1.0,
     stabs: [[0.56, 0.36, 0.16], [1.10, 0.77, 0.16]], stabReach: 1.4, stabDmg: 1.3, back: 2.2, push: 1.0, stun: 0.6, armor: null },
-  soar: { clip: 'ts2_soar', time: 1.7333, go: [0.14, 0.42, 4], high: [0.42, 1.14], at: 0.86, down: 55, reach: 20, dmg: 1.6, buildup: 25,
+  soar: { clip: 'ts2_soar', time: 1.7333, go: [0.14, 0.42, 4], aloftAt: 2, at: 0.86, down: 55, reach: 20, dmg: 1.6, buildup: 25,
     lift: [[0.14, 0], [0.24, 0.3], [0.42, 3.6], [0.62, 5.6], [0.86, 6], [1.0, 5.6], [1.14, 3.8], [1.34, 0]], armor: null },
   tornado: { clip: 'ts2_tornado', time: 1.4667, at: 0.42, radius: 5, life: 4.5, every: 0.5, pull: 6, core: 1.6, lift: 1.2, dmg: 0.15, buildup: 12, armor: 'heavy' },
-  glide: { clipIn: 'ts2_glide_in', inTime: 0.6, clipHold: 'ts2_glide', hold: 4, clipOut: 'ts2_glide_out', outTime: 0.7333, go: [0, 0.6, 3], speed: 3.5, aloftAt: 2.5,
+  glide: { clipIn: 'ts2_glide_in', inTime: 0.6, clipHold: 'ts2_glide', hold: 4, clipOut: 'ts2_glide_out', outTime: 0.7333, go: [0, 0.6, 3], speed: 3.5, aloftAt: 2,
     down: 50, reach: 22, dmg: 1.0, buildup: 12,
     liftIn: [[0, 0], [0.12, 0.5], [0.6, 10]], liftHold: [[0, 10], [1, 10.4], [2, 10], [3, 10.4], [4, 10]], liftOut: [[0, 10], [0.5, 0.8], [0.7333, 0]], armor: null },
 };

@@ -1498,7 +1498,7 @@ export function createHeroArts(c) {
     goStep(f, a, A.go, a.dir);
     f.lift = curveAt(A.lift, a.t);
     f._artLift = true;
-    f.aloft = a.t >= A.high[0] && a.t < A.high[1];
+    f.aloft = f.lift > A.aloftAt;
     if (!a.shot && a.t >= A.at) airShot(f, a, A, A.down);
     if (a.t >= a.dur) end(f);
   }
