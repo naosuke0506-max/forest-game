@@ -201,6 +201,8 @@ export function createHeroMoves(c) {
     c.strike(f, stats);
     // 岩の槍（地穿・千岩。2026-12-30）：当たりと同じ所に見た目を出す（arc 360 はまわりに、ほかは前へ走る）
     if (fx.spikes) emit('earthArt', { fighter: f, art: 'spikes', phase: 'rise', x: f.x, y: f.y ?? 0, z: f.z, dir: f.yaw, reach: stats.reach, arc: stats.arc, wide: fin === 'wide' });
+    // 炎（紅焔鎚王の跳碎・天墜・灼溜・炎渦・噴火。2026-12-30）：当たりと同じ所に見た目を出す（溜めた灼溜は大きく）
+    if (fx.flames) emit('fireArt', { fighter: f, art: 'flames', phase: fx.flames, x: f.x, z: f.z, dir: f.yaw, reach: stats.reach, arc: stats.arc, n, wide: fin === 'wide', charge: a.charge ?? 0 });
     if (fx.cast) castFx(f, a, fx);
     if (a.finish && last) emit('comboFinish', { fighter: f, combo: a.finish.name, fin: a.finish.fin, landed });
   }

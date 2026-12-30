@@ -178,7 +178,7 @@ export function createHeroArts(c) {
       emit('earthArt', { fighter: f, art: sp.art, phase: 'start', x: f.x, y: c.yOf(f), z: f.z, dir: f.yaw });
       return true;
     }
-    if (sp.art === 'vault') {
+    if (sp.art === 'vault' || sp.art === 'crush') {
       const t = c.pick(f, sp.reach ?? A.reach);
       if (!t) return false;
       f._focus = t;
@@ -192,6 +192,35 @@ export function createHeroArts(c) {
       f.action = { ...base, target: t, dir: f.yaw, fly: null, hooked: null };
       setPhase(f, f.action, 'throw', A.clip, A.time);
       emit('earthArt', { fighter: f, art: sp.art, phase: 'start', x: f.x, y: c.yOf(f), z: f.z, dir: f.yaw, target: t });
+      return true;
+    }
+    // ---- 紅焔鎚王（10 回目） ----
+    if (sp.art === 'roar' || sp.art === 'blast3' || sp.art === 'pillar') {
+      const t = c.pick(f, sp.art === 'blast3' ? 6 : A.radius);
+      if (t && sp.art === 'blast3') f.yaw = yawTo(t.x - f.x, t.z - f.z);
+      f.action = { ...base, dir: f.yaw, n: 0 };
+      setPhase(f, f.action, 'go', A.clip, A.time);
+      emit('fireArt', { fighter: f, art: sp.art, phase: 'start', x: f.x, y: c.yOf(f), z: f.z, dir: f.yaw });
+      return true;
+    }
+    if (sp.art === 'rush' || sp.art === 'hell') {
+      // 突っ走る向き：スティックの横（倒していなければ右）。その向きの近くに敵がいれば、その敵へ（横＝遠くの敵へ／動き回る）
+      const side = io.side < 0 ? -1 : 1;
+      let dir = f.yaw - side * 90;
+      let best = null, bd = Infinity;
+      for (const t of c.fighters) {
+        if (!foe(f, t)) continue;
+        const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
+        if (d < 1.5 || d > A.aimReach || Math.abs(wrap(yawTo(dx, dz) - dir)) > A.aim || !c.clear(f, t)) continue;
+        if (d < bd) { bd = d; best = t; }
+      }
+      if (best) dir = yawTo(best.x - f.x, best.z - f.z);
+      // 炎走は相手の手前で止まってかち上げる。焔獄走は止まらずに突き抜ける
+      const go = best && !A.pass ? Math.max(0, Math.min(A.go[2], bd - c.hitRadius(best) - A.near)) : A.go[2];
+      f.yaw = dir;
+      f.action = { ...base, dir, side, target: best, go, x0: f.x, z0: f.z, kindled: 0, line: null, upper: false };
+      setPhase(f, f.action, 'go', A.clip, A.time);
+      emit('fireArt', { fighter: f, art: sp.art, phase: 'start', x: f.x, y: c.yOf(f), z: f.z, dir, go });
       return true;
     }
     if (sp.art === 'tide') {
@@ -222,11 +251,15 @@ export function createHeroArts(c) {
     if (a.art === 'thousand') return thousand(f, a, A, dt);
     if (a.art === 'boltback') return boltback(f, a, A, dt);
     if (a.art === 'crack') return crack(f, a, A, dt);
-    if (a.art === 'vault') return vault(f, a, A);
+    if (a.art === 'vault' || a.art === 'crush') return vault(f, a, A);
     if (a.art === 'spear') return spear(f, a, A, dt);
     if (a.art === 'quake') return quake(f, a, A, dt);
     if (a.art === 'fort') return fort(f, a, A);
     if (a.art === 'sky') return sky(f, a, A, dt);
+    if (a.art === 'roar') return roar(f, a, A);
+    if (a.art === 'rush' || a.art === 'hell') return dash(f, a, A, dt);
+    if (a.art === 'blast3') return blast3(f, a, A);
+    if (a.art === 'pillar') return pillar(f, a, A, dt);
   }
   function end(f) {
     f.action = null;
@@ -356,10 +389,11 @@ export function createHeroArts(c) {
         if (!t.alive || res.steady) continue;
         if (wet && !res.guarded) c.slamDown(f, t);   // もう濡れていた：足をすくわれて倒れる
         else {
-          // 通り道の横へ押し流す（滑る向きの左右、相手のいる側へ）
-          const sx = dx * fz - dz * fx >= 0 ? 1 : -1;   // 右なら +
+          // 通り道の横へ押し流す（滑る向きの左右、相手のいる側へ）。(px, pz) は相手と反対の横を向くので、押す元をそちらに置く
+          // （2026-12-30：前は押す元が相手のいる側にあり、通り道の向こうへ押し流していた）
+          const sx = dx * fz - dz * fx >= 0 ? 1 : -1;   // 左なら +
           const px = -fz * sx, pz = fx * sx;
-          c.knock(t, t.x - px - fx * 0.5, t.z - pz - fz * 0.5, A.push, A.stun, 0.5);
+          c.knock(t, t.x + px - fx * 0.5, t.z + pz - fz * 0.5, A.push, A.stun, 0.5);
         }
         emit('waterArt', { fighter: f, art: 'surf', phase: 'hit', x: t.x, y: c.yOf(t), z: t.z, target: t });
       }
@@ -786,11 +820,15 @@ export function createHeroArts(c) {
       setPhase(f, a, 'run', A.run, Math.min(A.runMax, Math.max(0.14, (d - stop) / A.runSpeed)));
       a.went = 0; a.runFar = d - stop;
     } else setPhase(f, a, 'vault', A.clip, A.time);
-    emit('earthArt', { fighter: f, art: 'vault', phase: 'start', x: f.x, y: c.yOf(f), z: f.z, target: t });
+    emit(A.ev || 'earthArt', { fighter: f, art: a.art, phase: 'start', x: f.x, y: c.yOf(f), z: f.z, target: t });
   }
-  /** 越背・越嶽背：穂先を突いて跳び越え、宙で 180° 回って背中へ降り、突く（最後の 1 人は背刺） */
+  /**
+   * 越背・越嶽背：穂先を突いて跳び越え、宙で 180° 回って背中へ降り、突く（最後の 1 人は背刺）。
+   * 焦背・灼背（紅焔鎚王。2026-12-30）も同じ流れ：跳んで宙で振り向き、背中の後ろへ降りながら戰鎚で押し潰す（A.el の属性・知らせは A.ev）
+   */
   function vault(f, a, A) {
     const t = a.target, ok = t && t.alive && !t.hidden && !t.submerged;
+    const ev = A.ev || 'earthArt', el = A.el || 'earth';
     if (a.phase === 'run') {
       // 構えで跳び寄る（相手の near m 手前まで。始めは速く、だんだん遅く）
       if (!ok) { end(f); return; }
@@ -812,7 +850,7 @@ export function createHeroArts(c) {
         if (a.sx == null) {
           // 跳び越える所：踏み切った時の相手の背中の向き（宙にいる間に相手が振り向いても、降りる所は逃げない）
           a.sx = f.x; a.sz = f.z; a.backYaw = t.yaw; a.yaw0 = yawTo(t.x - f.x, t.z - f.z); a.went = 0;
-          emit('earthArt', { fighter: f, art: 'vault', phase: 'plant', x: f.x, y: c.yOf(f), z: f.z, target: t });
+          emit(ev, { fighter: f, art: a.art, phase: 'plant', x: f.x, y: c.yOf(f), z: f.z, target: t });
         }
         const u = Math.min(1, (a.t - A.plant) / Math.max(0.05, A.land - A.plant)), e = u * u * (3 - 2 * u);
         const [bx, bz] = fwd(a.backYaw), back = c.hitRadius(t) + 0.7;
@@ -831,7 +869,7 @@ export function createHeroArts(c) {
         f.lift = 0;
         f.yaw = yawTo(t.x - f.x, t.z - f.z);
         a.done.push(t);
-        emit('earthArt', { fighter: f, art: 'vault', phase: 'land', x: f.x, y: c.yOf(f), z: f.z, target: t });
+        emit(ev, { fighter: f, art: a.art, phase: 'land', x: f.x, y: c.yOf(f), z: f.z, target: t });
         // 最後の 1 人：背後から入れられれば背刺（致命の特殊）
         if (a.left <= 0 && ok) {
           const type = c.critical.check(f, t);
@@ -839,7 +877,7 @@ export function createHeroArts(c) {
             f.action = null; f.lift = 0;
             c.critical.start(f, t, type);
             c.critGuard(f); c.critGuard(t);
-            emit('earthArt', { fighter: f, art: 'vault', phase: 'stab', x: f.x, y: c.yOf(f), z: f.z, target: t });
+            emit(ev, { fighter: f, art: a.art, phase: 'stab', x: f.x, y: c.yOf(f), z: f.z, target: t });
             return;
           }
         }
@@ -849,10 +887,10 @@ export function createHeroArts(c) {
           const res = c.hurt(t, weaponDmg(f) * (behind ? A.back : A.dmg), f, { fromX: f.x, fromZ: f.z, power: 'h' });
           if (res && !res.just && t.alive) {
             a.hits++;
-            c.afflict(t, 'earth', A.buildup * (res.guarded ? 0.5 : 1), f);
+            c.afflict(t, el, A.buildup * (res.guarded ? 0.5 : 1), f);
             if (!res.steady && !res.guarded) c.knock(t, f.x, f.z, A.push, A.stun, 0.4);
           }
-          emit('earthArt', { fighter: f, art: 'vault', phase: 'thrust', x: t.x, y: c.yOf(t), z: t.z, target: t, hit: !!res });
+          emit(ev, { fighter: f, art: a.art, phase: 'thrust', x: t.x, y: c.yOf(t), z: t.z, target: t, hit: !!res });
         }
         return;
       }
@@ -1055,6 +1093,213 @@ export function createHeroArts(c) {
     if (a.t >= a.dur) end(f);
   }
 
+  // ---------------- 紅焔鎚王（2026-12-30 の 10 回目） ----------------
+  /** 炎で当てる（物理でない傷・火炎を溜める）。当たったら damage の結果（null は当たらなかった） */
+  function fireHit(f, t, mul, buildup, fromX, fromZ, power = 'h') {
+    const res = c.hurt(t, weaponDmg(f) * mul, f, { fromX, fromZ, power, physical: false });
+    if (!res || res.just || !t.alive) return res;
+    c.afflict(t, 'fire', buildup * (res.guarded ? 0.5 : 1), f);
+    return res;
+  }
+  /** 地面の火を (x, z) のまわり r0〜r1 m に n か所（並びは決まった形＝親と子で同じ。実際の火は親だけ。知らせで子にも出る） */
+  function kindleRing(f, x, z, y, n, r0, r1, turn = 0) {
+    if (!c.kindle) return;
+    for (let i = 0; i < n; i++) {
+      const th = turn + (i / n) * Math.PI * 2 + 0.4 * ((i * 0.618034) % 1), r = r0 + (r1 - r0) * ((i * 0.381966 + 0.5) % 1);
+      const px = x + Math.cos(th) * r, pz = z + Math.sin(th) * r;
+      c.kindle({ kind: 'grass', x: px, z: pz }, c.floorAt ? c.floorAt(px, pz, y) : y, f);
+    }
+  }
+
+  /** 咆焔：雄叫びで体から炎を吹き上げ、まわりを押し返す（矢が燃え落ちるのは burns） */
+  function roar(f, a, A) {
+    f.yaw = a.dir;
+    if (!a.roared && a.t >= A.at) {
+      a.roared = true;
+      const y = c.yOf(f);
+      emit('fireArt', { fighter: f, art: 'roar', phase: 'burst', x: f.x, y, z: f.z, radius: A.radius });
+      for (const t of c.fighters) {
+        if (!foe(f, t)) continue;
+        const d = Math.hypot(t.x - f.x, t.z - f.z);
+        if (d > A.radius + c.hitRadius(t) || Math.abs(c.yOf(t) - y) > 2.5 || !c.clear(f, t)) continue;
+        const res = fireHit(f, t, A.dmg, A.buildup, f.x, f.z, 'h');
+        if (!res || res.just) continue;
+        a.hits++;
+        // 押し返す（楯で受けても押される・ひるみは短い。スーパーアーマーは押されない）
+        if (!res.steady && t.alive) c.knock(t, f.x, f.z, res.guarded ? A.push * 0.6 : A.push, res.guarded ? 0.2 : A.stun, 0.5);
+      }
+    }
+    if (a.t >= a.dur) end(f);
+  }
+  /** 咆焔の炎の中か：(x, y, z) に飛んで来た物（owner が撃った矢）を燃やす人。いなければ null（combat.js の stepProjectile から） */
+  function burns(x, y, z, owner) {
+    for (const g of c.fighters) {
+      const a = g.action;
+      if (a?.kind !== 'art' || a.art !== 'roar' || !g.alive || g === owner || (owner && c.kin && c.kin(g, owner))) continue;
+      const A = ARTS.roar;
+      if (a.t < A.burn[0] || a.t > A.burn[1]) continue;
+      if (Math.hypot(x - g.x, z - g.z) <= A.radius && Math.abs(y - c.yOf(g) - 1) <= 3) return g;
+    }
+    return null;
+  }
+
+  /** 炎走・焔獄走：横へ突っ走り（通り道の敵を横へ押しのける）、最後にかち上げる。炎走は通った道に地面の火、焔獄走は炎の壁 */
+  function dash(f, a, A, dt) {
+    goStep(f, a, [A.go[0], A.go[1], a.go], a.dir);
+    f.yaw = a.dir;
+    const y = c.yOf(f), running = a.t >= A.go[0] && a.t <= A.go[1] + 0.05;
+    const went = Math.hypot(f.x - a.x0, f.z - a.z0);
+    if (running) {
+      const [fx, fz] = fwd(a.dir);
+      for (const t of c.fighters) {
+        if (!foe(f, t) || a.struck.includes(t) || (t === a.target && !A.pass)) continue;
+        const dx = t.x - f.x, dz = t.z - f.z;
+        if (Math.hypot(dx, dz) > A.width / 2 + c.hitRadius(t) + 0.3 || Math.abs(c.yOf(t) - y) > 1.8) continue;
+        a.struck.push(t);
+        const res = fireHit(f, t, A.passDmg, A.passBuildup, f.x, f.z, 'h');
+        if (!res || res.just) continue;
+        a.hits++;
+        if (!t.alive || res.steady) continue;
+        // 通り道の横へ押しのける（相手のいる側へ。焔獄走は敵を左右に分ける）。(px, pz) は相手と反対の横を向くので、押す元をそちらに置く
+        const sx = dx * fz - dz * fx >= 0 ? 1 : -1, px = -fz * sx, pz = fx * sx;
+        c.knock(t, t.x + px - fx * 0.3, t.z + pz - fz * 0.3, A.passPush, 0.5, 0.5);
+        emit('fireArt', { fighter: f, art: a.art, phase: 'pass', x: t.x, y: c.yOf(t), z: t.z, target: t });
+      }
+      // 炎走：通った道に地面の火（trail m ごと）
+      if (A.trail && c.kindle) {
+        while ((a.kindled + 1) * A.trail <= went + 1e-6) {
+          a.kindled++;
+          const u = (a.kindled * A.trail) / Math.max(1e-3, went), px = a.x0 + (f.x - a.x0) * u, pz = a.z0 + (f.z - a.z0) * u;
+          c.kindle({ kind: 'grass', x: px, z: pz }, c.floorAt ? c.floorAt(px, pz, y) : y, f);
+        }
+      }
+      // 焔獄走：通った後に炎の壁（走っている間は伸びる）
+      if (A.wall) {
+        if (!a.line) a.line = addLine(f, a.x0, a.z0, y, A.wall);
+        const L = a.line;
+        if (Math.hypot(f.x - L.x1, f.z - L.z1) >= 1.2 || a.t >= A.go[1]) {
+          L.x1 = f.x; L.z1 = f.z;
+          emit('fireArt', { fighter: f, art: 'wall', phase: 'grow', id: L.id, x0: L.x0, z0: L.z0, x1: L.x1, z1: L.z1, y: L.y, height: A.wall.height, life: L.left });
+        }
+      }
+    }
+    // かち上げ：前 hitReach m・arc 度
+    if (!a.upper && a.t >= A.hit) {
+      a.upper = true;
+      if (a.line) { a.line.x1 = f.x; a.line.z1 = f.z; }
+      emit('fireArt', { fighter: f, art: a.art, phase: 'upper', x: f.x, y, z: f.z, dir: a.dir, reach: A.hitReach });
+      for (const t of c.fighters) {
+        if (!foe(f, t)) continue;
+        const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
+        if (d > A.hitReach + c.hitRadius(t) || Math.abs(c.yOf(t) - y) > 2 || (d > 0.8 && Math.abs(wrap(yawTo(dx, dz) - a.dir)) > A.arc / 2) || !c.clear(f, t)) continue;
+        const res = fireHit(f, t, A.dmg, A.buildup, f.x, f.z, 'h');
+        if (!res || res.just) continue;
+        a.hits++;
+        if (!res.steady && !res.guarded && t.alive) c.launch?.(t, A.launch);
+      }
+    }
+    if (a.t >= a.dur) end(f);
+  }
+
+  // 炎の壁（焔獄走）：線 (x0, z0)〜(x1, z1) に沿って life 秒立つ。触れた敵は燃え（every 秒ごと）、来た側へ押し返される（block＝越えられない）
+  const lines = [];
+  let lineSeq = 0;
+  function addLine(f, x, z, y, W) {
+    const L = { owner: f, x0: x, z0: z, x1: x, z1: z, y, half: W.width / 2, left: W.life, W, id: `${f.id ?? 'f'}:${++lineSeq}`, next: new Map(), side: new Map() };
+    lines.push(L);
+    return L;
+  }
+  /** 毎フレーム（combat.js の update から 1 回）：炎の壁 */
+  function step(dt) {
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const L = lines[i], f = L.owner, W = L.W;
+      L.left -= dt;
+      if (L.left <= 0 || !f.alive) {
+        lines.splice(i, 1);
+        emit('fireArt', { fighter: f, art: 'wall', phase: 'end', id: L.id });
+        continue;
+      }
+      const ex = L.x1 - L.x0, ez = L.z1 - L.z0, len2 = ex * ex + ez * ez;
+      if (len2 < 0.25) continue;
+      const len = Math.sqrt(len2), nx = -ez / len, nz = ex / len;   // 線の左の向き
+      for (const t of c.fighters) {
+        if (!foe(f, t)) continue;
+        const u = Math.max(0, Math.min(1, ((t.x - L.x0) * ex + (t.z - L.z0) * ez) / len2));
+        const qx = L.x0 + ex * u, qz = L.z0 + ez * u, d = Math.hypot(t.x - qx, t.z - qz), reach = L.half + c.hitRadius(t);
+        const cross = (t.x - L.x0) * nx + (t.z - L.z0) * nz;
+        if (d > reach + 1.5) { L.side.delete(t); continue; }
+        if (!L.side.has(t)) L.side.set(t, cross >= 0 ? 1 : -1);   // 近づいた側（その側へ押し返す）
+        if (d > reach || Math.abs(c.yOf(t) - L.y) > 2.5) continue;
+        if (t.react && t.react.push > 0 && t.react.t <= t.react.time) continue;   // 押しのけられている途中（焔獄走の通り道）は、その押しに任せる
+        const now = c.now();
+        if (now < (L.next.get(t) ?? -1)) continue;
+        L.next.set(t, now + W.every);
+        const res = fireHit(f, t, W.dmg, W.buildup, qx, qz, 'l');
+        if (!t.alive || !W.block) continue;
+        // 来た側へ押し返す（押す元は壁の向こう側）
+        const sd = L.side.get(t), bx = u > 0 && u < 1 ? nx * sd : (t.x - qx) / (d || 1), bz = u > 0 && u < 1 ? nz * sd : (t.z - qz) / (d || 1);
+        if (!res?.steady) c.knock(t, qx - bx, qz - bz, Math.max(0.6, reach - d + 0.4), 0.2, 0.3);
+        emit('fireArt', { fighter: f, art: 'wall', phase: 'burn', id: L.id, x: t.x, y: c.yOf(t), z: t.z, target: t });
+      }
+    }
+  }
+
+  /** 大爆炎：前を 3 回叩き、だんだん広く爆ぜる（3 打目は跳んで叩く） */
+  function blast3(f, a, A) {
+    f.yaw = a.dir;
+    const [j0, j1] = A.jump;
+    if (a.n < 3 && a.t >= j0) {
+      goStep(f, a, [j0, j1, A.go], a.dir);
+      const u = Math.min(1, (a.t - j0) / (j1 - j0)), ap = A.apex, yy = u < ap ? 1 - (1 - u / ap) ** 2 : 1 - ((u - ap) / (1 - ap)) ** 2;
+      f.lift = u < 1 ? A.h * Math.max(0, yy) : 0;
+      f._artLift = true;
+    }
+    while (a.n < A.hits.length && a.t >= A.hits[a.n]) {
+      const i = a.n++;
+      if (i === A.hits.length - 1) f.lift = 0;
+      const [fx, fz] = fwd(a.dir), fy = c.yOf(f);
+      const cx = f.x + fx * A.ahead[i], cz = f.z + fz * A.ahead[i], cy = c.floorAt ? c.floorAt(cx, cz, fy) : fy, R = A.radius[i];
+      emit('fireArt', { fighter: f, art: 'blast3', phase: 'boom', n: i, x: cx, y: cy, z: cz, radius: R });
+      for (const t of c.fighters) {
+        if (!foe(f, t)) continue;
+        const r = Math.hypot(t.x - cx, t.z - cz);
+        if (r > R + c.hitRadius(t) || Math.abs(c.yOf(t) - cy) > 2.2 || !c.clear(f, t)) continue;
+        const k = Math.max(0, 1 - r / R);
+        const res = fireHit(f, t, A.dmg[i] * (0.6 + 0.4 * k), A.buildup[i] * (0.6 + 0.4 * k), cx, cz, 'h');
+        if (!res || res.just) continue;
+        a.hits++;
+        if (!res.steady && !res.guarded && t.alive) c.knock(t, cx, cz, A.push[i] * (0.5 + 0.5 * k), 0.5, 0.5);
+      }
+      if (i === A.hits.length - 1) kindleRing(f, cx, cz, cy, A.fires, 0.8, R * 0.6, a.dir * DEG);
+    }
+    if (a.t >= a.dur) end(f);
+  }
+
+  /** 天焔：天まで届く炎の柱。まわりへ炎が広がり、当たった敵の火炎が満ちる */
+  function pillar(f, a, A, dt) {
+    f.yaw = a.dir;
+    if (!a.burst && a.t >= A.at) {
+      a.burst = true;
+      a.x0 = f.x; a.z0 = f.z; a.y0 = c.yOf(f); a.front = 0;
+      emit('fireArt', { fighter: f, art: 'pillar', phase: 'rise', x: a.x0, y: a.y0, z: a.z0, radius: A.radius, speed: A.speed, life: A.life });
+      kindleRing(f, a.x0, a.z0, a.y0, A.fires, 2, A.radius * 0.8, a.dir * DEG);
+    }
+    if (a.burst && a.front < A.radius) {
+      a.front = Math.min(A.radius, a.front + A.speed * dt);
+      for (const t of c.fighters) {
+        if (!foe(f, t) || a.struck.includes(t)) continue;
+        const d = Math.hypot(t.x - a.x0, t.z - a.z0);
+        if (d > a.front + c.hitRadius(t) || Math.abs(c.yOf(t) - a.y0) > 3 || !c.clear(f, t)) continue;
+        a.struck.push(t);
+        const res = fireHit(f, t, A.dmg, A.buildup, a.x0, a.z0, 'h');
+        if (!res || res.just) continue;
+        a.hits++;
+        if (!res.steady && !res.guarded && t.alive) c.knock(t, a.x0, a.z0, A.push, A.stun, 0.5);
+      }
+    }
+    if (a.t >= a.dur && (!a.burst || a.front >= A.radius)) end(f);
+  }
+
   // ---------------- はね返す ----------------
   /**
    * t が今、(fromX, fromZ) から来た攻撃をはね返すか：'mirror'（水鏡。前から）・'sphere'（天水鏡。どの向きも）・null
@@ -1091,7 +1336,9 @@ export function createHeroArts(c) {
   }
 
   return {
-    start, update, reflects, parry,
+    start, update, reflects, parry, burns, step,
+    /** 今立っている炎の壁（試験・見た目の確かめ用） */
+    lines: () => lines,
     /** ボタンを押した（技の間。天水鏡を保っている間に押すと、弾けさせる）。押しを受けたら true */
     input(f, a, io) {
       if (a.art === 'sphere' && a.phase === 'hold' && (io.n || io.h || io.s || io.sp)) { a.release = true; return true; }

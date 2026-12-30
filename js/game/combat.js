@@ -1198,6 +1198,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     hurt: (t, raw, f, opts) => { damage(t, raw, f, opts); return lastHit; },
     numb: (t, by, secs, guarded) => jolt(t, by, guarded, secs),
     pin, floorAt, fortRing: ctrl.fortRing,   // 巖嶽槍王（2026-12-30）：地走で足を止める・割れ目を床に沿わせる・岩城の壁の輪
+    kindle: (spot, y, owner) => kindle(spot, y, owner), launch: (t, h) => launch(t, h),   // 紅焔鎚王（2026-12-30）：通った道・叩いた所の地面の火・かち上げ
     clear: (f, t) => !sight || !sight.blocked([f.x, yOf(f) + 1.1, f.z], [t.x, yOf(t) + 1.1, t.z], { wallsOnly: true }),
   });
   const heroMoves = createHeroMoves({
@@ -2222,6 +2223,11 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         return true;
       }
     }
+    // 咆焔（紅焔鎚王の特殊。2026-12-30）：雄叫びの炎の中へ飛んで来た矢は燃え落ちる（嵐の大矢・手斧は燃えない）
+    if (!p.storm && !p.deflected && p.kind !== 'axe') {
+      const g = heroArts.burns(p.x, p.y, p.z, p.owner);
+      if (g) { emit('fireArt', { fighter: g, art: 'roar', phase: 'burnShot', x: p.x, y: p.y, z: p.z }); return false; }
+    }
     // 人に当たる：線分（前の位置 → 今の位置）と、体の円柱
     for (const t of fighters) {
       if (p.deflected) break;   // 水の衣に弾かれた矢は、もう誰にも当たらない
@@ -2808,6 +2814,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       for (let i = spells.length - 1; i >= 0; i--) if (!stepSpell(spells[i], dt)) spells.splice(i, 1);
       for (let i = strikes.length - 1; i >= 0; i--) if (!stepStrike(strikes[i], dt)) strikes.splice(i, 1);
       updateFires(dt);   // 地面の火（草・木）
+      heroArts.step(dt);   // 英雄の特式が残す物（紅焔鎚王の焔獄走の炎の壁）
       for (let i = waves.length - 1; i >= 0; i--) if (stepWave(waves[i], dt)) waves.splice(i, 1);   // 誦屍の呪詛の衝撃波
       // 光壁：時間が来たら消える（張った人が倒れても消える）
       for (const w of [...walls]) {

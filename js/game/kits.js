@@ -18,7 +18,8 @@
 //     charge 長く押すと溜める（in 溜めに入る動き・hold 溜めている動き・full 満ちるまでの秒・dmg [最小, 最大]）。溜めている間はひるまない、
 //     fx 効き目：el と buildup（属性の状態異常を溜める）・push（押し出す m）・pull（引き寄せる m）・launch（浮かせる m）・drain（防禦の上から削るスタミナ）・
 //       topple（よろめいている相手を崩して無防備に）・guard（[始め, 終わり] 秒の間は前からの攻撃を防禦の判定で受ける）・cast（奇跡を出す）・
-//       shots（矢を放つ時刻の並び）・spread（矢を広げる角度）・hop（当たった後に後ろへ跳ぶ m）・spikes（岩の槍の見た目を出す。地穿・千岩）
+//       shots（矢を放つ時刻の並び）・spread（矢を広げる角度）・hop（当たった後に後ろへ跳ぶ m）・spikes（岩の槍の見た目を出す。地穿・千岩）・
+//       flames（炎の見た目を出す。'burst' 叩いた所が爆ぜる・'ring' まわりに炎の輪・'swirl' 炎の渦・'pillars' 前へ火柱 3 本。紅焔鎚王）
 //   数は Claude の案（遊んで調整する）。名前は docs/DESIGN.md の表のまま
 
 /** 段の数え方とつなぐ時間（game/chains.js）：window 次の段へつながる時刻（chain）から、続けて押せる秒。after 動きの終わりからも、最低この秒は続けられる */
@@ -79,6 +80,20 @@ export const FATAL_SPECIAL = { reach: 8, behind: 1.1, time: 0.32, aware: 60, dmg
  *   fort 岩城：at 秒に、まわり radius m を segs 枚の岩の壁で囲む（height m・life 秒。1 枚の丈夫さ hp。人も矢も通さない）。輪の上にいた敵に dmg
  *   sky 岩槍雨：release 秒に空へ投げ、rain の秒の間に、狙った所（reach m の中の敵。いなければ前 ahead m）の半径 radius m へ drops 本の岩の槍が降る
  *     （降り始めてから fall 秒で地に着く。着いた所の hitR m の敵に dmg・重を buildup）。catchAt 秒に落ちてきた斧槍を受け止める
+ *   紅焔鎚王（2026-12-30 の 10 回目。動きは tools/characters/kouen_moves.py の ko2_）：
+ *   crush 焦背・灼背：越背と同じ流れ（遠ければ構えで跳び寄る → plant 秒に跳んで宙で 180° 回り、land 秒に相手の背中の後ろへ降りて押し潰す。最後の 1 人は背刺）。
+ *     el の属性を buildup・知らせは ev。灼背は next 秒で次の相手へ（chain 人まで）
+ *   roar 咆焔：at 秒に雄叫びで体から炎を吹き上げ、まわり radius m の敵に dmg・火炎を buildup・push m 押し返す（stun 秒ひるむ。楯で受けても押される。スーパーアーマーは押されない）。
+ *     burn の秒の間は、radius m の中へ飛んで来た矢が燃え落ちる（combat.js の stepProjectile が burns を聞く）
+ *   rush 炎走・hell 焔獄走：スティックの横へ go[2] m（go[0]〜go[1] 秒）突っ走る。その向きの aim 度の中・aimReach m の中に敵がいれば、その敵へ
+ *     （炎走は相手の near m 手前で止まる。焔獄走は止まらずに突き抜ける＝pass）。通り道の width m の中の敵に passDmg・火炎を passBuildup・横へ passPush m 押しのける。
+ *     hit 秒に前 hitReach m・arc 度をかち上げる（dmg・火炎を buildup・launch m 浮かせる）。
+ *     炎走は通った道に trail m ごとに地面の火（草の火と同じ）、焔獄走は通った後に炎の壁（wall：life 秒・太さ width m・every 秒ごとに dmg・火炎を buildup。
+ *     block＝敵は壁を越えられない＝敵を分ける）
+ *   blast3 大爆炎：hits の秒に前 ahead m を 3 回叩き、だんだん広く爆ぜる（radius・dmg・buildup・push は 1 打ごと）。3 打目は jump の秒の間に跳んで（h m・前へ go m）叩く。
+ *     3 打目のまわりに fires か所の地面の火
+ *   pillar 天焔：at 秒に、まわり radius m へ炎が speed m/秒で広がり（当たると dmg・火炎が満ちる＝buildup・push m 押す）、天まで届く炎の柱が life 秒立つ。
+ *     まわりに fires か所の地面の火
  */
 export const ARTS = {
   dive: { clipIn: 'sh2_dive_in', inTime: 0.4, clipOut: 'sh2_dive_out', outTime: 0.8667, depth: -1.1, hide: [0.2, 0.1], speed: 14, swimMax: 0.8, behind: 0.9,
@@ -111,13 +126,25 @@ export const ARTS = {
   fort: { clip: 'gk2_fort', time: 1.4, at: 0.36, radius: 5, segs: 14, height: 2.6, life: 8, hp: 160, dmg: 0.5, armor: 'heavy' },
   sky: { clip: 'gk2_sky', time: 1.3, release: 0.38, catchAt: 1.05, reach: 15, ahead: 8, radius: 4, drops: 12, rain: [0.60, 1.0], fall: 0.3, hitR: 1.1, dmg: 0.45, buildup: 14,
     armor: 'heavy' },
+  // 紅焔鎚王（10 回目）
+  crush: { clip: 'ko2_crush', time: 1.3, reach: 8, run: 'ko2_lead', runSpeed: 14, runMax: 0.45, near: 2.6, plant: 0.24, land: 0.64, h: 1.3, apex: 0.45,
+    turn: [0.30, 0.58], behind: 1.2, dmg: 1.6, back: 2.4, buildup: 30, push: 1.2, stun: 0.6, next: 1.0, el: 'fire', ev: 'fireArt', armor: 'heavy' },
+  roar: { clip: 'ko2_roar', time: 1.47, at: 0.45, radius: 4, dmg: 0.5, buildup: 25, push: 2.2, stun: 0.6, burn: [0.35, 1.3], armor: 'super' },
+  rush: { clip: 'ko2_rush', time: 1.47, go: [0.12, 0.92, 8], aim: 50, aimReach: 10, near: 1.4, width: 1.4, passDmg: 0.6, passBuildup: 20, passPush: 1.2,
+    hit: 1.0, hitReach: 2.4, arc: 120, dmg: 1.4, buildup: 25, launch: 1.0, trail: 1.6, armor: 'heavy' },
+  hell: { clip: 'ko2_hell', time: 1.83, go: [0.14, 1.21, 12], aim: 50, aimReach: 14, pass: true, width: 1.6, passDmg: 0.8, passBuildup: 30, passPush: 2.0,
+    hit: 1.28, hitReach: 2.6, arc: 140, dmg: 1.5, buildup: 35, launch: 1.2,
+    wall: { life: 7, width: 1.0, height: 2.6, every: 0.5, dmg: 0.25, buildup: 20, block: true }, armor: 'super' },
+  blast3: { clip: 'ko2_blast3', time: 1.9, hits: [0.32, 0.72, 1.20], ahead: [1.6, 1.6, 1.4], radius: [2.4, 3.2, 4.0], dmg: [0.8, 0.9, 1.3], buildup: [25, 25, 50],
+    push: [1.0, 1.3, 2.0], jump: [0.84, 1.20], h: 1.0, apex: 0.5, go: 1.0, fires: 3, armor: 'super' },
+  pillar: { clip: 'ko2_pillar', time: 1.67, at: 0.50, radius: 6, speed: 18, dmg: 1.2, buildup: 100, push: 2.2, stun: 0.7, life: 3.0, fires: 6, armor: 'super' },
 };
 
 // 段を作る（足りない項目はふつうの値）
 const step = (o) => ({ dmg: 1, reach: 2.1, arc: 110, power: 'l', stamina: 12, leap: 0, ...o, chain: o.chain ?? Math.min(o.time - 0.1, (o.hits?.at(-1) ?? 0.3) + 0.2) });
 
 /**
- * 6 人の技。2 回目から 1 人ずつ新しい動きに替える（蒼溟聖騎は 2026-12-29 に sh2_、紫電劍聖は同じ日に sd2_、巖嶽槍王は 2026-12-30 に gk2_ へ替えた。ほかの 3 人はまだ今の模型の動き＝仮）。
+ * 6 人の技。2 回目から 1 人ずつ新しい動きに替える（蒼溟聖騎は 2026-12-29 に sh2_、紫電劍聖は同じ日に sd2_、巖嶽槍王は 2026-12-30 に gk2_、紅焔鎚王は同じ日に ko2_ へ替えた。ほかの 2 人はまだ今の模型の動き＝仮）。
  * sub：副ボタンの名前、guardClip：防禦の構えの動き（模型に guard が無い天翔弓聖だけ）、lead：跳ぶ間の動き（構え）
  */
 export const KITS = {
@@ -278,37 +305,53 @@ export const KITS = {
     ],
   },
   // ===================== 紅焔鎚王（戰鎚・炎・いちばん重い）：飛び込んで叩き潰し、炎で焼き尽くす =====================
+  //   動きは tools/characters/kouen_moves.py（ko2_。2026-12-30 の 10 回目。当たる時刻は鎚の頭が速く通る所。作業用の場所の m22/quick.py の MEASURE で測った）。
+  //   跳ぶ高さ・進む長さは、動作監督の画面で見てもらった物と同じ
   blunt: {
-    sub: '體擊', lead: 'wh_c1_in',
+    sub: '體擊', lead: 'ko2_lead',
     n: [
-      step({ name: '跳碎', clip: 'wh_cut3', time: 1.77, hits: [0.92], dmg: 1.5, reach: 2.6, arc: 80, power: 'h', stamina: 22, leap: 5, chain: 1.25, fx: { el: 'fire', buildup: 12 } }),
-      step({ name: '薙擊', clip: 'wh_cut1', time: 1.03, hits: [0.42], dmg: 1.0, reach: 2.2, arc: 150, stamina: 20, leap: 1, chain: 0.66 }),
-      step({ name: '返擊', clip: 'wh_cut2', time: 0.93, hits: [0.31], dmg: 1.0, reach: 2.2, arc: 140, stamina: 20, leap: 1, chain: 0.56 }),
-      step({ name: '旋擊', clip: 'wh_c2', time: 1.4, hits: [0.72], dmg: 1.3, reach: 2.4, arc: 360, power: 'h', stamina: 24, leap: 0.5, chain: 1.0 }),
-      step({ name: '天墜', clip: 'wh_cut3', time: 1.77, hits: [0.92], dmg: 1.7, reach: 3, arc: 360, power: 'h', stamina: 26, leap: 0.5, chain: 1.3, fx: { el: 'fire', buildup: 25 } }),
+      // 跳碎：深く沈んで全身で跳び、宙で背中へ振りかぶって、着地と同時に前の地面ごと叩き潰す（鎚の頭が届く所＝相手の 1.3 m 手前へ降りる）
+      step({ name: '跳碎', clip: 'ko2_n1', time: 1.4, hits: [0.70], dmg: 1.5, reach: 2.6, arc: 80, power: 'h', stamina: 22, leap: 5, chain: 1.05,
+        jump: { at: [0.24, 0.70], h: 1.2, apex: 0.5, go: 2, near: 1.3 }, fx: { el: 'fire', buildup: 12, flames: 'burst' } }),
+      step({ name: '薙擊', clip: 'ko2_n2', time: 0.93, hits: [0.31], dmg: 1.0, reach: 2.3, arc: 150, stamina: 20, leap: 1, chain: 0.6 }),
+      step({ name: '返擊', clip: 'ko2_n3', time: 0.87, hits: [0.26], dmg: 1.0, reach: 2.3, arc: 140, stamina: 20, leap: 1, chain: 0.55 }),
+      // 旋擊：右の後ろの低い所へ溜め、左足を軸に一気に 1 回転（回る技の決まり「回る瞬間だけ速く」。0.23 秒で 1 回転）
+      step({ name: '旋擊', clip: 'ko2_n4', time: 1.0, hits: [0.34], dmg: 1.3, reach: 2.5, arc: 360, power: 'h', stamina: 24, leap: 0.5, chain: 0.7 }),
+      // 天墜：頭の上へ振りかぶって伸び上がり（小さく跳ぶ）、真上から前の地面へ叩きつけると、まわり 3 m が爆ぜる
+      step({ name: '天墜', clip: 'ko2_n5', time: 1.27, hits: [0.42], dmg: 1.7, reach: 3, arc: 360, power: 'h', stamina: 26, leap: 0.5, chain: 0.95,
+        jump: { at: [0.14, 0.42], h: 0.3, apex: 0.55, go: 0.5, near: 1.2 }, fx: { el: 'fire', buildup: 25, flames: 'ring' } }),
     ],
     h: [
-      step({ name: '灼溜', clip: 'wh_c1_out', time: 1.27, hits: [0.2, 0.6], dmg: [1.2, 1.2], reach: 2.4, arc: [80, 80], power: 'h', stamina: 24, leap: 1, chain: 0.85,
-        charge: { in: 'wh_c1_in', hold: 'wh_c1_hold', full: 1.2, dmg: [1.1, 1.8] }, fx: { el: 'fire', buildup: 30 } }),
-      step({ name: '炎渦', clip: 'wh_c2', time: 1.4, hits: [0.72], dmg: 1.5, reach: 2.6, arc: 360, power: 'h', stamina: 26, chain: 1.0, fx: { el: 'fire', buildup: 25 } }),
-      step({ name: '噴火', clip: 'wh_cut3', time: 1.77, hits: [0.92], dmg: 1.5, reach: 6, arc: 40, power: 'h', stamina: 28, chain: 1.3, fx: { el: 'fire', buildup: 45 } }),
+      // 灼溜：頭を右の後ろの地面すれすれへ下げて炎を溜め、右の後ろから頭の上へ大きく弧を描いて叩きつける（溜めるほど大きく爆ぜる）
+      step({ name: '灼溜', clip: 'ko2_h1_out', time: 1.2, hits: [0.40], dmg: 1.5, reach: 2.5, arc: 90, power: 'h', stamina: 24, leap: 1, chain: 0.85,
+        charge: { in: 'ko2_h1_in', hold: 'ko2_h1_hold', full: 1.2, dmg: [1.5, 2.4] }, fx: { el: 'fire', buildup: 30, flames: 'burst' } }),
+      // 炎渦：0.24 秒溜め、左へ一気に 2 回転（1 回転 0.21 秒）。腰より低い所を払う
+      step({ name: '炎渦', clip: 'ko2_h2', time: 1.3, hits: [0.36, 0.58], dmg: [0.8, 0.9], reach: 2.6, arc: 360, power: ['l', 'h'], stamina: 26, chain: 0.9,
+        fx: { el: 'fire', buildup: 15, flames: 'swirl' } }),
+      // 噴火：右肩から担ぎ上げて左膝を上げ、踏みしめて叩きつけると、前へ火柱が 3 本（6 m）
+      step({ name: '噴火', clip: 'ko2_h3', time: 1.3, hits: [0.44], dmg: 1.5, reach: 6, arc: 40, power: 'h', stamina: 28, chain: 1.0, fx: { el: 'fire', buildup: 45, flames: 'pillars' } }),
     ],
     s: [
-      step({ name: '肩當', clip: 'wh_cut2', time: 0.93, hits: [0.31], dmg: 0.6, reach: 1.6, arc: 90, power: 'h', stamina: 16, leap: 3, fx: { drain: 40 } }),
-      step({ name: '柄突', clip: 'wh_cut1', time: 1.03, hits: [0.42], dmg: 0.6, reach: 1.8, arc: 60, power: 'h', stamina: 14, leap: 1, chain: 0.66, fx: { drain: 25 } }),
-      step({ name: '掴投', clip: 'wh_cut3', time: 1.77, hits: [0.92], dmg: 1.0, reach: 1.8, arc: 80, power: 'h', stamina: 20, leap: 1, chain: 1.25, fx: { topple: true } }),
+      // 肩當：戰鎚を右の腰の後ろへ低く引き、左肩を前へ低く構えて 3 m 蹴り出し、左肩からぶつかる
+      step({ name: '肩當', clip: 'ko2_s1', time: 0.9, hits: [0.30], dmg: 0.6, reach: 1.6, arc: 90, power: 'h', stamina: 16, leap: 3, chain: 0.6,
+        jump: { at: [0.12, 0.30], h: 0, apex: 0.5, go: 2.5, near: 0.5 }, fx: { drain: 40 } }),
+      step({ name: '柄突', clip: 'ko2_s2', time: 0.73, hits: [0.22], dmg: 0.6, reach: 1.8, arc: 60, power: 'h', stamina: 14, leap: 1, chain: 0.5, fx: { drain: 25 } }),
+      // 掴投：左手で首元をつかみ（0.24 秒・軽い）、持ち上げて前の地面へ叩きつける（0.70 秒。よろめいた相手は倒れて無防備）
+      step({ name: '掴投', clip: 'ko2_s3', time: 1.33, hits: [0.24, 0.70], dmg: [0.2, 1.0], reach: [1.6, 1.9], arc: [70, 90], power: ['l', 'h'], stamina: 20, leap: 1, chain: 1.0,
+        fx: { topple: true } }),
     ],
+    // 特殊・特式（2026-12-30 の 10 回目）：爆炎は操（game/controls.js）、ほかは game/hero-arts.js（art の名前で ARTS の数を使う）
     sp: [
-      { name: '爆炎', kind: 'ctrl', cd: 14 },
-      { name: '焦背', kind: 'fatal', cd: 20 },
-      { name: '咆焔', kind: 'planned', cd: 18 },   // 雄叫びで炎を吹き上げ、まわり 4 m を押し返す・矢が燃え落ちる
-      { name: '炎走', kind: 'planned', cd: 16 },   // 倒した向きへ 8 m 突進し、通った道が燃える
+      { name: '爆炎', kind: 'ctrl', cd: 14 },                          // 右肩へ担いで斜めに叩きつけ、前の地面が爆ぜる（半径 2.8 m）
+      { name: '焦背', kind: 'fatal', art: 'crush', chain: 1, cd: 20 },  // 跳んで宙で振り向き、背中の後ろへ降りながら押し潰す
+      { name: '咆焔', kind: 'art', art: 'roar', cd: 18 },              // 雄叫びで体から炎を吹き上げ、まわり 4 m を押し返す・矢が燃え落ちる
+      { name: '炎走', kind: 'art', art: 'rush', cd: 16 },              // 倒した向きへ 8 m 突っ走ってかち上げる。通った道が燃える
     ],
     ex: [
-      { name: '大爆炎', kind: 'planned' },
-      { name: '灼背', kind: 'fatal', cd: 12 },
-      { name: '天焔', kind: 'planned' },           // 天まで届く炎の柱（まわり 6 m）
-      { name: '焔獄走', kind: 'planned' },
+      { name: '大爆炎', kind: 'art', art: 'blast3', cd: 8 },           // 3 回続けて叩き、だんだん広く爆ぜる（半径 4 m まで）
+      { name: '灼背', kind: 'fatal', art: 'crush', chain: 2, cd: 12 },  // 続けて 2 体まで押し潰す（最後の 1 人に背刺）
+      { name: '天焔', kind: 'art', art: 'pillar', cd: 10 },            // 天まで届く炎の柱。まわり 6 m の火炎が満ちる
+      { name: '焔獄走', kind: 'art', art: 'hell', cd: 10 },            // 12 m 突き抜け、通った後に炎の壁（敵を分ける）
     ],
     combos: [
       { name: '灼天', seq: 'nnnnn', fin: 'wide', note: '天墜が大きな爆発に' },
