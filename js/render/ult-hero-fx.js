@@ -164,7 +164,7 @@ function crestMesh(device) {
  * @param {pc.AppBase} app
  * @param {{ combat, fighters, views: Map, camera: pc.Entity, fx: object, me?: object, firstPerson?: () => boolean }} o fx：render/ult-fx.js
  */
-export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me = null, firstPerson = () => false, dust = null }) {
+export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me = null, firstPerson = () => false, dust = null, flare = null }) {
   const device = app.graphicsDevice;
   const yOf = (f) => f.y ?? 0;
   const right = new pc.Vec3(), up = new pc.Vec3(), tmp = new pc.Vec3();
@@ -1121,7 +1121,17 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
   //   焦背・灼背＝鎚を突いた所と降りた所の溶けた割れ目・咆焔＝体から吹き上がる炎と押し返す輪（炎の中の矢は燃え落ちる）・
   //   炎走・焔獄走＝足もとから引く炎の尾とかち上げの火柱・大爆炎＝だんだん大きく爆ぜる 3 つ・天焔＝天まで昇る炎の柱と広がる炎の輪。
   //   焔獄走の炎の壁は miracle-fx.js（地面の火と同じ炎の舌）。見た目は出来事で動かす（親と子で同じに見える）
-  const LAVA = [1, 0.45, 0.1], LAVA2 = [1, 0.72, 0.28], EMB = [1, 0.38, 0.06], EMB2 = [1, 0.8, 0.3];
+  // 溶けた割れ目は足し合わせで光るので、明るい地面の上では白っぽく見えた（撮って見た）。濃い橙にする
+  const LAVA = [0.9, 0.32, 0.05], LAVA2 = [0.95, 0.5, 0.12], EMB = [1, 0.38, 0.06], EMB2 = [1, 0.62, 0.2];
+  /** 一瞬の炎（miracle-fx.js の炎の舌を借りる。火の粉だけでは金の粒に見えた） */
+  const fl = (x, y, z, w, h, life, delay = 0) => flare?.(x, y, z, w, h, life, delay);
+  /** まわり r0〜r1 m に n 枚の一瞬の炎（遠いほど遅れて立つ＝speed m/秒で広がる） */
+  const flareRing = (x, y, z, n, r0, r1, h, life, speed = 0) => {
+    for (let i = 0; i < n; i++) {
+      const th = (i / n) * 6.28 + rnd() * 0.5, r = r0 + (r1 - r0) * rnd();
+      fl(x + Math.cos(th) * r, y, z + Math.sin(th) * r, 0.85 + rnd() * 0.3, h * (0.75 + rnd() * 0.5), life * (0.8 + rnd() * 0.4), speed ? r / speed : rnd() * 0.05);
+    }
+  };
   const ember = (x, y, z, vx, vy, vz, life, s, grav = -1) => fx.spark(x, y, z, vx, vy, vz, life, s, rnd() < 0.5 ? EMB : EMB2, { grav, drag: 0.7 });
   /** 焦げた礫と、溶けた欠片 */
   const scorch = (x, y, z, n, sp, up = 5) => { for (let k = 0; k < n; k++) chip(x, y + 0.2, z, (rnd() - 0.5) * sp, 2 + rnd() * up, (rnd() - 0.5) * sp, 0.8 + rnd() * 0.6, 0.04 + rnd() * 0.06, rnd() < 0.5 ? [0.25, 0.12, 0.08] : LAVA, y); };
@@ -1151,6 +1161,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         for (let n = 0; n < 16 * k; n++) ember(x + (rnd() - 0.5) * 0.6, y + 0.15, z + (rnd() - 0.5) * 0.6, (rnd() - 0.5) * 4, 3 + rnd() * 5, (rnd() - 0.5) * 4, 0.4 + rnd() * 0.4, 0.06 + rnd() * 0.07, 4);
         scorch(x, y, z, 10, 5);
         geyser(x, y, z, 1.1 * k, 0.4);
+        flareRing(x, y, z, Math.round(4 * k), 0, 0.6 * k, 1.9 * k, 0.5);
         dust?.burst({ x, y, z, lift: 0.15 });
       } else if (ph === 'ring') {
         // 天墜：落ちた所からまわりへ炎の輪
@@ -1160,6 +1171,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         fx.ring(e.x, y + 0.3, e.z, R * 0.6, 0.3, LAVA2, 1.8);
         for (let n = 0; n < 28; n++) { const th = rnd() * 6.28, r = R * (0.4 + rnd() * 0.6); ember(e.x + Math.cos(th) * r, y + 0.1, e.z + Math.sin(th) * r, Math.cos(th) * 2, 2 + rnd() * 4, Math.sin(th) * 2, 0.4 + rnd() * 0.4, 0.06 + rnd() * 0.07, 3); }
         scorch(e.x, y, e.z, 14, 7);
+        flareRing(e.x, y, e.z, 12, R * 0.5, R * 0.95, 1.6, 0.6, 14);
         dust?.burst({ x: e.x, y, z: e.z, lift: 0.2 });
       } else if (ph === 'swirl') {
         // 炎渦：体のまわりを回る炎（2 振り目は逆回り）
@@ -1170,12 +1182,17 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         }
         fx.ring(e.x, y + 0.9, e.z, R, 0.3, FIRE, 2.0);
         fx.glow(e.x, y + 1, e.z, 2.6, 0.22, FIRE);
+        // 鎚の頭が通った順に、まわりの地面から炎が立つ（回る向きに追いかける）
+        const th0 = Math.atan2(fz0, fx0);
+        for (let n = 0; n < 10; n++) { const th = th0 + s * (n / 10) * 6.28, r = R * (0.6 + rnd() * 0.25); fl(e.x + Math.cos(th) * r, y, e.z + Math.sin(th) * r, 0.9, 1.2 + rnd() * 0.5, 0.35, (n / 10) * 0.2); }
       } else if (ph === 'pillars') {
         // 噴火：前へ走る溶けた割れ目と、その上に次々に噴き上がる炎
         lavaLine(e.x, y, e.z, yaw, R, 1.4, R / 20);
         for (let i = 0; i < 5; i++) {
           const d = 1.2 + (i / 4) * (R - 1.2), side = (rnd() - 0.5) * 0.5, x = e.x + fx0 * d - fz0 * side, z = e.z + fz0 * d + fx0 * side;
           geyser(x, y, z, 0.8 + i * 0.1, 0.55, d / 20, 4);
+          fl(x, y, z, 1.0, 2.4 + i * 0.2, 0.6, d / 20);
+          fl(x + (rnd() - 0.5) * 0.6, y, z + (rnd() - 0.5) * 0.6, 0.8, 1.5, 0.5, d / 20 + 0.04);
           if (i === 4) fx.glow(x, y + 1, z, 2.4, 0.4, FIRE);
         }
         scorch(e.x + fx0 * 1.5, y, e.z + fz0 * 1.5, 8, 4);
@@ -1195,9 +1212,11 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         crack(e.x, y, e.z, 4, 1.0, LAVA, 1.0);
         scorch(e.x, y, e.z, 8, 2, 2);
         geyser(e.x, y, e.z, 0.6, 0.3);
+        flareRing(e.x, y, e.z, 2, 0, 0.3, 1.3, 0.4);
       } else if (ph === 'land') {
         crack(e.x, y, e.z, 6, 2.2, LAVA, 1.3);
         fx.ring(e.x, y + 0.05, e.z, 2.4, 0.3, FIRE, 1.6);
+        flareRing(e.x, y, e.z, 5, 0.5, 1.4, 1.5, 0.5, 10);
         scorch(e.x, y, e.z, 10, 3, 2.5);
         dust?.burst({ x: e.x, y, z: e.z, lift: 0.15 });
       } else if ((ph === 'thrust' || ph === 'stab') && e.target) {
@@ -1205,6 +1224,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         fx.glow(t.x, yOf(t) + 1.1, t.z, 2.0, 0.25, FIRE);
         for (let i = 0; i < 18; i++) burstSpark(t.x, yOf(t) + 1.1, t.z, i % 2 ? EMB2 : EMB, 6);
         geyser(t.x, yOf(t), t.z, 0.7, 0.35);
+        flareRing(t.x, yOf(t), t.z, 3, 0.2, 0.6, 2.0, 0.5);
       }
     } else if (e.art === 'roar') {
       if (ph === 'burst') {
@@ -1218,6 +1238,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         }
         geyser(e.x, y, e.z, 1.4, 0.9, 0, 6);
         crack(e.x, y, e.z, 7, e.radius * 0.7, LAVA, 1.2);
+        flareRing(e.x, y, e.z, 16, 0.8, e.radius * 0.95, 2.3, 0.8, 12);
         dust?.burst({ x: e.x, y, z: e.z, lift: 0.25 });
       } else if (ph === 'burnShot') {
         // 炎の中で燃え落ちた矢・飛ぶ奇跡
@@ -1238,6 +1259,8 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         for (let n = 0; n < 24; n++) ember(x + (rnd() - 0.5) * 0.8, y + 0.2, z + (rnd() - 0.5) * 0.8, (rnd() - 0.5) * 2, 7 + rnd() * 6, (rnd() - 0.5) * 2, 0.5 + rnd() * 0.4, 0.07 + rnd() * 0.07, 2);
         crack(x, y, z, 5, 1.6, LAVA, 1.2);
         scorch(x, y, z, 8, 3, 6);
+        fl(x, y, z, 1.1, 3.4, 0.55);
+        flareRing(x, y, z, 4, 0.3, 0.9, 2.0, 0.5);
       }
     } else if (e.art === 'wall' && ph === 'burn' && e.target) {
       const t = e.target;
@@ -1253,6 +1276,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       for (let n = 0; n < (big ? 40 : 24); n++) ember(e.x + (rnd() - 0.5) * 1.2, y + 0.15, e.z + (rnd() - 0.5) * 1.2, (rnd() - 0.5) * R * 2, 4 + rnd() * 7, (rnd() - 0.5) * R * 2, 0.5 + rnd() * 0.5, 0.07 + rnd() * 0.09, 5);
       scorch(e.x, y, e.z, big ? 26 : 14, R * 2.4);
       geyser(e.x, y, e.z, R, big ? 0.7 : 0.5, 0, big ? 8 : 5);
+      flareRing(e.x, y, e.z, big ? 12 : 7, R * 0.25, R * 0.85, big ? 2.6 : 1.7, big ? 0.7 : 0.5, 15);
       dust?.burst({ x: e.x, y, z: e.z, lift: big ? 0.3 : 0.2 });
     } else if (e.art === 'pillar' && ph === 'rise') {
       // 天焔：天まで昇る炎の柱と、まわりへ広がる炎の輪・溶けた割れ目
@@ -1265,6 +1289,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       fx.ring(e.x, y + 0.8, e.z, e.radius * 0.7, 0.5, LAVA2, 2.2);
       for (let n = 0; n < 50; n++) { const th = rnd() * 6.28, sp = 4 + rnd() * 8; ember(e.x + Math.cos(th) * 1.2, y + 0.2, e.z + Math.sin(th) * 1.2, Math.cos(th) * sp, 2 + rnd() * 5, Math.sin(th) * sp, 0.6 + rnd() * 0.5, 0.08 + rnd() * 0.09, 3); }
       scorch(e.x, y, e.z, 30, 10, 8);
+      flareRing(e.x, y, e.z, 18, 1.5, e.radius, 2.0, 0.7, e.speed || 18);
       dust?.burst({ x: e.x, y, z: e.z, lift: 0.35 });
     }
   });
@@ -1299,6 +1324,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         if (a.t >= B[0] && a.t <= B[1] && dt > 0) {
           const k = 1 - (a.t - B[0]) / (B[1] - B[0]);
           for (let n = 0; n < 5; n++) { const th = rnd() * 6.28, r = (fp ? 1.2 : 0.4) + rnd() * 2.2; ember(f.x + Math.cos(th) * r, y + 0.1, f.z + Math.sin(th) * r, Math.cos(th) * 1.2, 3 + rnd() * 3 * k, Math.sin(th) * 1.2, 0.4 + rnd() * 0.3, 0.1 + rnd() * 0.1 * k); }
+          if (rnd() < dt * 22) { const th = rnd() * 6.28, r = (fp ? 1.6 : 1.0) + rnd() * 2.6; fl(f.x + Math.cos(th) * r, y, f.z + Math.sin(th) * r, 0.9, (1.4 + rnd() * 0.8) * (0.5 + 0.5 * k), 0.35); }
           fx.glow(f.x, y + 1.2, f.z, 3 * k + 1, 1e-3, FIRE.map((c) => c * 0.6 * k));
         }
       } else if (a.art === 'rush' || a.art === 'hell') {
@@ -1311,6 +1337,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
             ember(f.x + bx * back + (rnd() - 0.5) * 0.5, y + 0.1 + rnd() * 0.6, f.z + bz * back + (rnd() - 0.5) * 0.5, bx * 2 + (rnd() - 0.5), 1.5 + rnd() * 2.5, bz * 2 + (rnd() - 0.5), 0.35 + rnd() * 0.3, 0.08 + rnd() * 0.08);
           }
           if (!fp) fx.glow(f.x, y + 0.8, f.z, 2.2, 1e-3, FIRE.map((c) => c * 0.5));
+          if (rnd() < dt * 16) fl(f.x + bx * (0.6 + rnd() * 0.6) + (rnd() - 0.5) * 0.5, y, f.z + bz * (0.6 + rnd() * 0.6) + (rnd() - 0.5) * 0.5, 0.8, 1.0 + rnd() * 0.6, 0.35);
         }
       }
     }

@@ -218,7 +218,7 @@
     - **10 回目：紅焔鎚王をゲームへ**（2026-12-30。版 2026-12-30.2。利用者の「次行きましょう」。`docs/DESIGN.md` の「10 回目：紅焔鎚王をゲームへ」）：ko2_ を模型に焼き込み（`"moves2": "kouen_moves"`）、`KITS.blunt` を新しい動きに替えた（灼天の持つ所は前と同じ＝持ち方は変えていない）。
       技の炎は技の表の `fx.flames`（見た目だけの知らせ）。焦背・灼背は越背と同じ流れ（`ARTS.crush`・知らせ `ARTS.crush.ev`）。咆焔・炎走・焔獄走・大爆炎・天焔は `hero-arts.js`（知らせ `fireArt`）。
       咆焔の炎の中の矢は `heroArts.burns`（`combat.js` の `stepProjectile`）、焔獄走の炎の壁は `heroArts.step`（`combat.js` の update が毎フレーム呼ぶ）。地面の火は前からある `kindle`。
-      見た目は `ult-hero-fx.js` の「紅焔鎚王の特殊・特式」（天焔の炎の柱は紅蓮崩天と同じ筒）、炎の壁は `miracle-fx.js` の炎の舌（地面の火と同じ 1 つの形）。音は `sfx.js` の fireRoar・fireDash。
+      見た目は `ult-hero-fx.js` の「紅焔鎚王の特殊・特式」（天焔の炎の柱は紅蓮崩天と同じ筒）、炎の壁と技の一瞬の炎（`flare`。火の粉だけだと明るい地面で金色の粒に見えた）は `miracle-fx.js` の炎の舌（地面の火と同じ 1 つの形）。音は `sfx.js` の fireRoar・fireDash。
       確かめは作業用の場所の `m32/hammertest.mjs`（計算だけ 57 項目）と `m32/hammershot.js`（訓練場で撮る。ONLY=技）
 - **英雄の名前と専用の武器**（2026-12-01。利用者が選んだ）：蒼溟聖騎（前の楯劍騎士）・紫電劍聖（劍騎士）・巖嶽槍王（長柄騎士）・紅焔鎚王（打擊騎士）・天翔弓聖（弓兵）・天啓聖者（祓魔僧）。
   中の名前（shield・sword…）と、注釈・文書の古い所の名前は前のまま（読み替える）。武器は選ばず英雄ごとに 1 つ（`LOADOUTS`・名前は `HERO_ARMS`）：

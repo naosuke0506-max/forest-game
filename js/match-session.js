@@ -1055,7 +1055,7 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
   combat.on('hit', (e) => { if (e.kind === 'fatal' || e.kind === 'backstab') critShow.impact(e); });     // 傷が入った・倒した
   combat.on('spared', (e) => { if (e.how === 'fatal' || e.how === 'backstab') critShow.impact(e); });   // 教練の自分（倒れない）
   // 英雄ごとの必殺技の見た目（水の竜巻と波・稲妻・嵐の大矢など。render/ult-hero-fx.js）
-  heroFx = createUltHeroFx(app, { combat, fighters, views, camera: player.camera, fx: ultFx, me, dust, firstPerson: () => !thirdPerson && !ultShow.active && !critShow.active && !spectating });
+  heroFx = createUltHeroFx(app, { combat, fighters, views, camera: player.camera, fx: ultFx, me, dust, flare: (...a) => miracleFx.flare(...a), firstPerson: () => !thirdPerson && !ultShow.active && !critShow.active && !spectating });
   combat.on('ult', ({ fighter, ult, time, at }) => { if (fighter === me && ult) ultShow.play(me, ult, { time, at }); });
   combat.on('ultBurst', (e) => ultShow.burst(e));
   combat.on('ultPierce', ({ fighter, slash }) => { if (fighter === me) ultShow.kick(slash ? 0.09 : 0.04, slash ? 0.14 : 0.06); });   // 自分の稲妻・斬撃の手ごたえ
