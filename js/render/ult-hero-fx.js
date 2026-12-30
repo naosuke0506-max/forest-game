@@ -263,7 +263,8 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
   spikeMesh.update(pc.PRIMITIVE_TRIANGLES);
   const rockMat = new pc.StandardMaterial();
   // 岩の色は材質で決める（頂点の色だけでは効かず、昼の光で白く氷のように見えた）。頂点の色は明るさの揺らぎだけ
-  rockMat.diffuse = new pc.Color(0.36, 0.31, 0.26); rockMat.diffuseVertexColor = true; rockMat.useMetalness = true; rockMat.metalness = 0; rockMat.gloss = 0.12;
+  // 0.36・0.31・0.26 では日の当たらない側が黒く見えた（2026-12-30。面の光の向きも上へ寄せた）
+  rockMat.diffuse = new pc.Color(0.38, 0.32, 0.26); rockMat.diffuseVertexColor = true; rockMat.useMetalness = true; rockMat.metalness = 0; rockMat.gloss = 0.12;
   rockMat.update();
   const spikeMi = new pc.MeshInstance(spikeMesh, rockMat);
   spikeMi.cull = false;
@@ -865,6 +866,8 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
   //   岩槍雨＝空へ回りながら上がる斧槍と、降ってくる岩の槍の筋・地に刺さる岩の槍。地穿・千岩の岩の槍（技の表の spikes）もここ
   //   見た目は出来事で動かす（親と子で同じに見える）
   const AMB = EARTH, AMB2 = [1.0, 0.78, 0.42];
+  // 地割れの線は足し合わせで光るので、明るい地面の上では白っぽくなる。少し濃い琥珀にする（2026-12-30）
+  const CRACK = [0.85, 0.42, 0.08], CRACK2 = [0.95, 0.6, 0.2];
   const flyers = [];   // 飛ぶ斧槍 { f, ent, mode: 'throw'|'stuck'|'back'|'sky', x, y, z, dx, dy, dz, target, t, from, at, life }
   const spearEnts = [];
   const takeSpear = () => {
@@ -893,7 +896,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
     }
     const pts = [];
     for (let j = 0; j <= 6; j++) { const u = j / 6, side = j === 0 ? 0 : (rnd() - 0.5) * 0.5; pts.push({ x: x + fx0 * (0.6 + len * u) - fz0 * side, y: y + 0.06, z: z + fz0 * (0.6 + len * u) + fx0 * side }); }
-    cracks.push({ pts, t: 0, life: 1.1, c: AMB, grow: len / 26 });
+    cracks.push({ pts, t: 0, life: 1.1, c: CRACK, grow: len / 26 });
   }
   function spikeRing(x, y, z, R, life) {
     const n = Math.max(8, Math.round((2 * Math.PI * R * 0.7) / 1.4));
@@ -901,7 +904,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       const th = (k / n) * Math.PI * 2 + (rnd() - 0.5) * 0.3, r = R * (0.55 + rnd() * 0.4);
       spike(x + Math.cos(th) * r, y, z + Math.sin(th) * r, 0.3 + rnd() * 0.15, 1.1 + rnd() * 0.8, 0.15 + rnd() * 0.2, th, life, r / 22);
     }
-    crack(x, y, z, 7, R, AMB, life);
+    crack(x, y, z, 7, R, CRACK, life);
   }
   /** 地から岩のかけらと砂煙 */
   function rubble(x, y, z, n, sp, up = 4) {
@@ -926,8 +929,8 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
     if (e.art === 'crack' && ph === 'crack') {
       // 地割れ：琥珀に光る割れ目が走り、その上に低い岩の槍が次々に立つ
       if (e.pts?.length) {
-        cracks.push({ pts: e.pts.map((p) => ({ x: p.x, y: p.y + 0.06, z: p.z })), t: 0, life: 1.6, c: AMB, grow: e.len / e.speed });
-        cracks.push({ pts: e.pts.map((p, j) => ({ x: p.x + (j ? (rnd() - 0.5) * 0.5 : 0), y: p.y + 0.06, z: p.z + (j ? (rnd() - 0.5) * 0.5 : 0) })), t: 0, life: 1.3, c: AMB2, grow: e.len / e.speed });
+        cracks.push({ pts: e.pts.map((p) => ({ x: p.x, y: p.y + 0.06, z: p.z })), t: 0, life: 1.6, c: CRACK, grow: e.len / e.speed });
+        cracks.push({ pts: e.pts.map((p, j) => ({ x: p.x + (j ? (rnd() - 0.5) * 0.5 : 0), y: p.y + 0.06, z: p.z + (j ? (rnd() - 0.5) * 0.5 : 0) })), t: 0, life: 1.3, c: CRACK2, grow: e.len / e.speed });
         for (let j = 1; j < e.pts.length; j++) {
           const p = e.pts[j], d = (j / (e.pts.length - 1)) * e.len;
           spike(p.x + (rnd() - 0.5) * 0.6, p.y, p.z + (rnd() - 0.5) * 0.6, 0.22 + rnd() * 0.1, 0.55 + rnd() * 0.45, 0.25, rnd() * 6.28, 0.9, d / e.speed);
@@ -985,24 +988,24 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
     } else if (e.art === 'quake' && ph === 'slam') {
       // 大地割：まわりへ走る地割れ（9 本）と、その上に突き上がる岩の槍・大きな輪・砂煙
       for (const pts of e.rays || []) {
-        cracks.push({ pts: pts.map((p) => ({ x: p.x, y: p.y + 0.06, z: p.z })), t: 0, life: 2.0, c: AMB, grow: e.radius / e.speed });
+        cracks.push({ pts: pts.map((p) => ({ x: p.x, y: p.y + 0.06, z: p.z })), t: 0, life: 2.0, c: CRACK, grow: e.radius / e.speed });
         for (let j = 1; j < pts.length; j++) {
           const p = pts[j], d = (j / (pts.length - 1)) * e.radius;
           if (rnd() < 0.7) spike(p.x + (rnd() - 0.5) * 0.5, p.y, p.z + (rnd() - 0.5) * 0.5, 0.25 + rnd() * 0.15, 0.8 + rnd() * 0.9, 0.3, rnd() * 6.28, 1.3, d / e.speed);
         }
       }
-      crack(e.x, y, e.z, 6, 2.2, AMB2, 1.4);
+      crack(e.x, y, e.z, 6, 2.2, CRACK2, 1.4);
       fx.glow(e.x, y + 0.5, e.z, 5, 0.35, AMB);
-      fx.ring(e.x, y + 0.05, e.z, e.radius + 0.5, 0.5, AMB, 2.4);
-      fx.ring(e.x, y + 0.1, e.z, e.radius * 0.6, 0.35, AMB2, 2.0);
+      fx.ring(e.x, y + 0.05, e.z, e.radius + 0.5, 0.5, CRACK, 1.2);
+      fx.ring(e.x, y + 0.1, e.z, e.radius * 0.6, 0.35, CRACK2, 1.4);
       rubble(e.x, y, e.z, 40, 9, 8);
       dust?.burst({ x: e.x, y, z: e.z, lift: 0.3 });
     } else if (e.art === 'fort' && ph === 'raise') {
       // 岩城：輪に並ぶ岩の壁（壁ごとに、岩壁より少ない岩の槍）
       for (const w of e.walls || []) raiseFortWall(w);
-      crack(e.x, y, e.z, 12, e.radius, AMB, 1.6);
+      crack(e.x, y, e.z, 12, e.radius, CRACK, 1.6);
       fx.glow(e.x, y + 0.8, e.z, 4, 0.35, AMB);
-      fx.ring(e.x, y + 0.05, e.z, e.radius, 0.45, AMB, 1.8);
+      fx.ring(e.x, y + 0.05, e.z, e.radius, 0.45, CRACK, 1.2);
       dust?.burst({ x: e.x, y, z: e.z, lift: 0.35 });
     } else if (e.art === 'sky') {
       if (ph === 'throw') {
@@ -1555,12 +1558,14 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
           let nx = ey * fz2 - ez * fy2, ny = ez * fx2 - ex * fz2, nz = ex * fy2 - ey * fx2;
           const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
           if (nx * (bx0 + bx1 - 2 * K.x) + nz * (bz0 + bz1 - 2 * K.z) < 0) { nx = -nx; ny = -ny; nz = -nz; }
-          const sh = K.shade * (0.85 + 0.15 * ((j * 7) % 3) / 2);
+          // 光の向きは上へ寄せる（面はほぼ縦なので、日の当たらない側は空の光もほとんど受けず真っ黒に見えた。2026-12-30）
+          ny += 0.5; { const l2 = Math.hypot(nx, ny, nz) || 1; nx /= l2; ny /= l2; nz /= l2; }
+          const sh = K.shade * (0.72 + 0.28 * ((j * 7) % 3) / 2);   // 面ごとに明るさを変えて岩の角を見せる
           for (const [px, py, pz, top] of [[bx0, by, bz0, 0], [bx1, by, bz1, 0], [ax, ay, az, 1]]) {
             if (sv >= SV) break;
             spikePos[sv * 3] = px; spikePos[sv * 3 + 1] = py; spikePos[sv * 3 + 2] = pz;
             spikeNor[sv * 3] = nx; spikeNor[sv * 3 + 1] = ny; spikeNor[sv * 3 + 2] = nz;
-            const c = top ? 1.0 * sh : 0.62 * sh;   // 根もとは暗く、先は明るい（岩の色は材質）
+            const c = top ? 1.0 * sh : 0.7 * sh;   // 根もとは暗く、先は明るい（岩の色は材質）
             spikeCol[sv * 4] = c; spikeCol[sv * 4 + 1] = c * 0.97; spikeCol[sv * 4 + 2] = c * 0.92; spikeCol[sv * 4 + 3] = 1;
             sv++;
           }
