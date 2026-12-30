@@ -1137,7 +1137,7 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
         ailWater: 0.9, ailEarth: 1.0, ailWind: 1.0, ailHoly: 0.8, enchant: 0.45, comboShock: 1.0, comboFan: 1.0,
         whip: 1.0, step: 1.1, rockWall: 1.4, rockHit: 0.6, rockBreak: 1.2, blast: 1.4, gale: 1.2, galeDeflect: 0.6, ctrlNot: 0.35,
         diveIn: 0.9, diveOut: 1.2, mirrorOpen: 0.7, waterParry: 0.9, surf: 1.0, dragonLash: 1.3, sphereIn: 0.9, sphereBurst: 1.4, tideCall: 1.2, tideSlam: 1.6,
-        boltCage: 1.4, bladeThrow: 0.9, earthCrack: 1.3, spearThrow: 1.0, chainPull: 0.9, quakeSlam: 1.8 }[kind] ?? 1;
+        boltCage: 1.4, bladeThrow: 0.9, earthCrack: 1.3, spearThrow: 1.0, chainPull: 0.9, quakeSlam: 1.8, fireRoar: 1.7, fireDash: 1.2 }[kind] ?? 1;
       const d = at(src, loud, { ref: 25, max: 200 });
       if (!d) return;
       const c = audio.ctx;
@@ -1311,6 +1311,20 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
         // 岩の鎖を引く：ざらざらと鳴る岩の輪
         for (let i = 0; i < 12; i++) noiseHit(d, { t: i * 0.03 + R() * 0.02, dur: 0.04, type: 'bandpass', freq: 700 + R() * 900, q: 2, attack: 0.001, gain: 0.16 });
         toneHit(d, { t: 0, dur: 0.3, f0: 130, f1: 70, type: 'sine', attack: 0.01, gain: 0.25 });
+      } else if (kind === 'fireRoar') {
+        // 紅焔鎚王の咆焔（2026-12-30）：低い雄叫びと、体から吹き上がる炎の唸り
+        verb(0.5);
+        toneHit(d, { t: 0, dur: 0.9, f0: 95, f1: 70, type: 'sawtooth', attack: 0.04, gain: 0.22 });
+        toneHit(d, { t: 0, dur: 0.9, f0: 142, f1: 104, type: 'sawtooth', attack: 0.05, gain: 0.12 });
+        noiseHit(d, { t: 0, dur: 1.1, type: 'bandpass', freq: 220, freqEnd: 1100, q: 0.7, attack: 0.08, gain: 0.75 });
+        noiseHit(d, { t: 0, dur: 0.6, type: 'lowpass', freq: 1600, freqEnd: 250, attack: 0.002, gain: 0.5 });
+        for (let i = 0; i < 12; i++) noiseHit(d, { t: R() * 0.9, dur: 0.02, type: 'highpass', freq: 2400, attack: 0.001, gain: 0.1 });
+      } else if (kind === 'fireDash') {
+        // 炎走・焔獄走：炎を引いて突っ走る（ごうっと流れる）
+        verb(0.3);
+        noiseHit(d, { t: 0, dur: dur, type: 'bandpass', freq: 400, freqEnd: 1400, q: 0.9, attack: 0.03, gain: 0.6 });
+        noiseHit(d, { t: 0, dur: dur, type: 'lowpass', freq: 500, attack: 0.05, gain: 0.35 });
+        for (let i = 0; i < 8; i++) noiseHit(d, { t: R() * dur, dur: 0.02, type: 'highpass', freq: 2400, attack: 0.001, gain: 0.08 });
       } else if (kind === 'quakeSlam') {
         // 大地割：叩きつけた大きな地響きと、まわりへ広がる割れる音
         verb(0.7);
@@ -1560,6 +1574,26 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
     else if (art === 'spear' && phase === 'pull') sfx.ultHero('chainPull', f);
     else if (art === 'quake' && phase === 'slam') sfx.ultHero('quakeSlam', null, here);
     else if (art === 'fort' && phase === 'raise') { sfx.ultHero('rockWall', null, here); sfx.ultHero('rockBreak', null, here); }
+  });
+  // 紅焔鎚王の特殊・特式（2026-12-30 の 10 回目。game/hero-arts.js と hero-moves.js の fireArt）
+  const wallSounds = new Set();   // 焔獄走の炎の壁：燃え上がる音は 1 枚に 1 回
+  combat.on('fireArt', ({ fighter: f, art, phase, x, y, z, id, target, n }) => {
+    const here = { x, y: (y ?? f?.y ?? 0) + 0.6, z };
+    if (art === 'flames') {
+      if (phase === 'burst' || phase === 'ring') sfx.ultHero('auraBurst', f);
+      else if (phase === 'pillars') sfx.ultHero('fireRise', f, { dur: 0.5 });
+    } else if (art === 'crush' && phase === 'start') sfx.ultHero('fireJump', f);
+    else if (art === 'crush' && phase === 'land') sfx.ultHero('blast', null, here);
+    else if (art === 'roar' && phase === 'burst') sfx.ultHero('fireRoar', f);
+    else if (art === 'roar' && phase === 'burnShot') sfx.ultHero('auraBurst', null, here);
+    else if ((art === 'rush' || art === 'hell') && phase === 'start') sfx.ultHero('fireDash', f, { dur: art === 'hell' ? 1.1 : 0.8 });
+    else if ((art === 'rush' || art === 'hell') && phase === 'upper') sfx.ultHero('blast', null, here);
+    else if ((art === 'rush' || art === 'hell') && phase === 'pass' && target) sfx.ultHero('auraBurst', null, here);
+    else if (art === 'wall' && phase === 'grow' && !wallSounds.has(id)) { wallSounds.add(id); sfx.ultHero('fireRise', f, { dur: 1.0 }); }
+    else if (art === 'wall' && phase === 'end') wallSounds.delete(id);
+    else if (art === 'wall' && phase === 'burn') sfx.ultHero('auraBurst', null, here);
+    else if (art === 'blast3' && phase === 'boom') { sfx.ultHero('blast', null, here); if (n === 2) sfx.ultHero('quakeSlam', null, here); }
+    else if (art === 'pillar' && phase === 'rise') { sfx.ultHero('fireRise', null, { dur: 1.4, ...here }); sfx.ultHero('blast', null, here); }
   });
   combat.on('controlDenied', ({ fighter }) => { if (fighter.isPlayer) sfx.ultHero('ctrlNot', fighter); });
   combat.on('ignite', ({ fighter }) => sfx.miracle('ignite', fighter));

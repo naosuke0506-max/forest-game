@@ -1179,7 +1179,7 @@ export function createHeroArts(c) {
         const L = a.line;
         if (Math.hypot(f.x - L.x1, f.z - L.z1) >= 1.2 || a.t >= A.go[1]) {
           L.x1 = f.x; L.z1 = f.z;
-          emit('fireArt', { fighter: f, art: 'wall', phase: 'grow', id: L.id, x0: L.x0, z0: L.z0, x1: L.x1, z1: L.z1, y: L.y, height: A.wall.height, life: L.left });
+          emit('fireArt', { fighter: f, art: 'wall', phase: 'grow', id: L.id, x0: L.x0, z0: L.z0, x1: L.x1, z1: L.z1, y: L.y, y1: y, height: A.wall.height, life: L.left });   // y1：伸びた所の地面（見た目が坂に沿う）
         }
       }
     }

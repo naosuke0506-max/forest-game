@@ -455,6 +455,22 @@ export function createMiracleFx(app, { combat, fighters, views, camera, firstPer
     for (let i = 0; i < 14; i++) spark(fi.x + (rnd() - 0.5) * 0.8, fi.y + 0.2, fi.z + (rnd() - 0.5) * 0.8, (rnd() - 0.5) * 1.2, 1 + rnd() * 2, (rnd() - 0.5) * 1.2, 0.5 + rnd() * 0.5, 0.03, [1, 0.55, 0.18], { drag: 0.8 });
   });
   combat.on('fireOut', ({ fire: fi }) => fireSeed.delete(fi));
+  // 焔獄走の炎の壁（2026-12-30。game/hero-arts.js の fireArt の wall）：伸びた所を覚え、線に沿って炎の舌を並べる（地面の火と同じ 1 つの形）
+  const fireWalls = new Map();   // id → { pts: [{ x, z, y }], h, t, left, seed }
+  combat.on('fireArt', (e) => {
+    if (e.art !== 'wall') return;
+    if (e.phase === 'grow') {
+      let W = fireWalls.get(e.id);
+      if (!W) { W = { pts: [{ x: e.x0, z: e.z0, y: e.y }], h: e.height, t: 0, left: e.life, seed: rnd() * 100 }; fireWalls.set(e.id, W); }
+      const last = W.pts[W.pts.length - 1];
+      if (Math.hypot(e.x1 - last.x, e.z1 - last.z) > 0.05) W.pts.push({ x: e.x1, z: e.z1, y: e.y1 ?? e.y });
+      W.left = e.life;
+      for (let i = 0; i < 8; i++) spark(e.x1 + (rnd() - 0.5) * 0.8, (e.y1 ?? e.y) + 0.2, e.z1 + (rnd() - 0.5) * 0.8, (rnd() - 0.5) * 1.2, 2 + rnd() * 3, (rnd() - 0.5) * 1.2, 0.5 + rnd() * 0.4, 0.035, [1, 0.55, 0.18], { drag: 0.8 });
+    } else if (e.phase === 'end') {
+      const W = fireWalls.get(e.id);
+      if (W) W.left = Math.min(W.left, 0.5);   // 張った人が倒れた時も、すぐ消えずに収まる
+    }
+  });
   combat.on('blaze', ({ fighter: f }) => {
     flashes.push({ x: f.x, y: yOf(f) + 1, z: f.z, size: 2.6, life: 0.35, max: 0.35, color: [1, 0.55, 0.2] });
     for (let i = 0; i < 30; i++) spark(f.x + (rnd() - 0.5) * 0.6, yOf(f) + 0.3 + rnd() * 1.4, f.z + (rnd() - 0.5) * 0.6, (rnd() - 0.5) * 2.5, 1.5 + rnd() * 3, (rnd() - 0.5) * 2.5, 0.5 + rnd() * 0.6, 0.035 + rnd() * 0.03, [1, 0.55, 0.15], { grav: 1, drag: 0.6 });
@@ -735,6 +751,23 @@ export function createMiracleFx(app, { combat, fighters, views, camera, firstPer
         tongue(f.x, y + 1.1, f.z, 0.6, 1.1, k * 0.9, sd + 3);
         if (dt > 0 && rnd() < dt * 25) spark(f.x + (rnd() - 0.5) * 0.5, y + 1.2 + rnd() * 0.8, f.z + (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.6, 1.5 + rnd() * 2, (rnd() - 0.5) * 0.6, 0.6 + rnd() * 0.6, 0.03, [1, 0.55, 0.18], { drag: 0.9 });
       }
+      // 焔獄走の炎の壁：0.6 m ごとに高い舌、1.2 m ごとに上の舌（12 m で 30 枚ほど）
+      for (const [id, W] of fireWalls) {
+        W.t += dt; W.left -= dt;
+        if (W.left <= 0) { fireWalls.delete(id); continue; }
+        const k = Math.min(1, W.t / 0.25) * Math.min(1, W.left / 0.8);
+        let j = 0;
+        for (let i = 1; i < W.pts.length; i++) {
+          const A = W.pts[i - 1], B = W.pts[i], L = Math.hypot(B.x - A.x, B.z - A.z), n = Math.max(1, Math.round(L / 0.6));
+          for (let m = i === 1 ? 0 : 1; m <= n; m++, j++) {
+            const u = m / n, s = W.seed + j * 1.37, jit = (((s * 7.1) % 1) - 0.5) * 0.35;
+            const x = A.x + (B.x - A.x) * u - ((B.z - A.z) / (L || 1)) * jit, z = A.z + (B.z - A.z) * u + ((B.x - A.x) / (L || 1)) * jit, yy = A.y + (B.y - A.y) * u;
+            tongue(x, yy - 0.05, z, 1.15, W.h * (0.8 + 0.3 * ((s * 3.3) % 1)), k, s);
+            if (j % 2 === 0) tongue(x, yy + W.h * 0.4, z, 0.8, W.h * 0.6, k * 0.85, s + 9);
+            if (dt > 0 && rnd() < dt * 1.5) spark(x, yy + 0.6 + rnd() * W.h * 0.6, z, (rnd() - 0.5) * 0.5, 1.5 + rnd() * 1.5, (rnd() - 0.5) * 0.5, 0.7 + rnd() * 0.6, 0.03, [1, 0.55, 0.18], { drag: 0.9 });
+          }
+        }
+      }
       fireE.enabled = tongues > 0;
       if (tongues) {
         for (let i = tongues; i < FIRE_TONGUES; i++) { const o = i * 16; for (let v = 0; v < 4; v++) fPar[o + v * 4 + 2] = 0; }   // 使わない舌は暗く
@@ -809,7 +842,7 @@ export function createMiracleFx(app, { combat, fighters, views, camera, firstPer
     },
     /** 確認用：今出ている物の数 */
     get stats() {
-      return { smoke: puffs.filter((p) => p.life > 0).length, sparks: sparks.filter((s) => s.life > 0).length, flames: flameUsed, walls: wallViews.size, bursts: bursts.length, halos: halos.size, lines: lineUsed, spells: (combat.spells || []).length, tongues, fires: (combat.fires || []).length };
+      return { smoke: puffs.filter((p) => p.life > 0).length, sparks: sparks.filter((s) => s.life > 0).length, flames: flameUsed, walls: wallViews.size, bursts: bursts.length, halos: halos.size, lines: lineUsed, spells: (combat.spells || []).length, tongues, fires: (combat.fires || []).length, fireWalls: fireWalls.size };
     },
   };
 }

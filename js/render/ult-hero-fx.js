@@ -1116,6 +1116,206 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
     }
   }
 
+  // ---- 紅焔鎚王の特殊・特式（2026-12-30 の 10 回目。game/hero-arts.js と hero-moves.js の fireArt）----
+  //   技の炎（技の表の flames）：跳碎・灼溜＝叩いた所が爆ぜる・天墜＝まわりへ炎の輪・炎渦＝体のまわりを回る炎・噴火＝前へ並んで噴き上がる炎
+  //   焦背・灼背＝鎚を突いた所と降りた所の溶けた割れ目・咆焔＝体から吹き上がる炎と押し返す輪（炎の中の矢は燃え落ちる）・
+  //   炎走・焔獄走＝足もとから引く炎の尾とかち上げの火柱・大爆炎＝だんだん大きく爆ぜる 3 つ・天焔＝天まで昇る炎の柱と広がる炎の輪。
+  //   焔獄走の炎の壁は miracle-fx.js（地面の火と同じ炎の舌）。見た目は出来事で動かす（親と子で同じに見える）
+  const LAVA = [1, 0.45, 0.1], LAVA2 = [1, 0.72, 0.28], EMB = [1, 0.38, 0.06], EMB2 = [1, 0.8, 0.3];
+  const ember = (x, y, z, vx, vy, vz, life, s, grav = -1) => fx.spark(x, y, z, vx, vy, vz, life, s, rnd() < 0.5 ? EMB : EMB2, { grav, drag: 0.7 });
+  /** 焦げた礫と、溶けた欠片 */
+  const scorch = (x, y, z, n, sp, up = 5) => { for (let k = 0; k < n; k++) chip(x, y + 0.2, z, (rnd() - 0.5) * sp, 2 + rnd() * up, (rnd() - 0.5) * sp, 0.8 + rnd() * 0.6, 0.04 + rnd() * 0.06, rnd() < 0.5 ? [0.25, 0.12, 0.08] : LAVA, y); };
+  /** 地から噴き上がる炎（爆炎と同じ blasts。delay 秒後に・n は 1 フレームの粒の数） */
+  const geyser = (x, y, z, r, life, delay = 0, n = 4) => blasts.push({ x, y, z, r, t: -delay, life, n });
+  /** 溶けた割れ目の線（p から前へ len m。grow 秒で伸びる） */
+  function lavaLine(x, y, z, yaw, len, life, grow) {
+    const fx0 = -Math.sin(yaw * DEGR), fz0 = -Math.cos(yaw * DEGR), pts = [];
+    for (let j = 0; j <= 7; j++) { const u = j / 7, side = j === 0 ? 0 : (rnd() - 0.5) * 0.5; pts.push({ x: x + fx0 * (0.5 + len * u) - fz0 * side, y: y + 0.06, z: z + fz0 * (0.5 + len * u) + fx0 * side }); }
+    cracks.push({ pts, t: 0, life, c: LAVA, grow });
+  }
+  // 天焔の炎の柱（紅蓮崩天と同じ筒。2 本まで。出ている間だけ描画命令が 2 つ増える）
+  const artPillars = Array.from({ length: 2 }, () => ({ a: makeEnt(pillarMesh, fireMat([1.0, 0.26, 0.04], 0.95), 'art-fire-a'),
+    b: makeEnt(pillarMesh, fireMat([1.0, 0.55, 0.12], 0.7), 'art-fire-b'), busy: false }));
+  const pillarActs = [];   // { p, x, y, z, t, life, R }
+  combat.on('fireArt', (e) => {
+    const f = e.fighter, y = e.y ?? yOf(f), ph = e.phase, yaw = e.dir ?? f.yaw;
+    const fx0 = -Math.sin(yaw * DEGR), fz0 = -Math.cos(yaw * DEGR);
+    if (e.art === 'flames') {
+      const R = e.reach || 2;
+      if (ph === 'burst') {
+        // 跳碎・灼溜：鎚の頭が落ちた所（1.4 m ほど前）が爆ぜる。溜めるほど大きい
+        const k = 1 + (e.charge || 0) * 0.8, d = Math.min(R, 1.4), x = e.x + fx0 * d, z = e.z + fz0 * d;
+        crack(x, y, z, 5, 1.5 * k, LAVA, 1.3);
+        fx.glow(x, y + 0.5, z, 2.2 * k, 0.25, FIRE);
+        fx.ring(x, y + 0.05, z, 1.8 * k, 0.3, FIRE, 1.8);
+        for (let n = 0; n < 16 * k; n++) ember(x + (rnd() - 0.5) * 0.6, y + 0.15, z + (rnd() - 0.5) * 0.6, (rnd() - 0.5) * 4, 3 + rnd() * 5, (rnd() - 0.5) * 4, 0.4 + rnd() * 0.4, 0.06 + rnd() * 0.07, 4);
+        scorch(x, y, z, 10, 5);
+        geyser(x, y, z, 1.1 * k, 0.4);
+        dust?.burst({ x, y, z, lift: 0.15 });
+      } else if (ph === 'ring') {
+        // 天墜：落ちた所からまわりへ炎の輪
+        crack(e.x, y, e.z, 8, R, LAVA, 1.5);
+        fx.glow(e.x, y + 0.6, e.z, 3.2, 0.3, FIRE);
+        fx.ring(e.x, y + 0.05, e.z, R + 0.4, 0.4, FIRE, 2.2);
+        fx.ring(e.x, y + 0.3, e.z, R * 0.6, 0.3, LAVA2, 1.8);
+        for (let n = 0; n < 28; n++) { const th = rnd() * 6.28, r = R * (0.4 + rnd() * 0.6); ember(e.x + Math.cos(th) * r, y + 0.1, e.z + Math.sin(th) * r, Math.cos(th) * 2, 2 + rnd() * 4, Math.sin(th) * 2, 0.4 + rnd() * 0.4, 0.06 + rnd() * 0.07, 3); }
+        scorch(e.x, y, e.z, 14, 7);
+        dust?.burst({ x: e.x, y, z: e.z, lift: 0.2 });
+      } else if (ph === 'swirl') {
+        // 炎渦：体のまわりを回る炎（2 振り目は逆回り）
+        const s = e.n ? -1 : 1;
+        for (let n = 0; n < 34; n++) {
+          const th = (n / 34) * 6.28, r = R * (0.55 + rnd() * 0.3), hy = 0.4 + rnd() * 1.1;
+          ember(e.x + Math.cos(th) * r, y + hy, e.z + Math.sin(th) * r, -Math.sin(th) * 6 * s, 0.6 + rnd() * 1.4, Math.cos(th) * 6 * s, 0.3 + rnd() * 0.25, 0.07 + rnd() * 0.06);
+        }
+        fx.ring(e.x, y + 0.9, e.z, R, 0.3, FIRE, 2.0);
+        fx.glow(e.x, y + 1, e.z, 2.6, 0.22, FIRE);
+      } else if (ph === 'pillars') {
+        // 噴火：前へ走る溶けた割れ目と、その上に次々に噴き上がる炎
+        lavaLine(e.x, y, e.z, yaw, R, 1.4, R / 20);
+        for (let i = 0; i < 5; i++) {
+          const d = 1.2 + (i / 4) * (R - 1.2), side = (rnd() - 0.5) * 0.5, x = e.x + fx0 * d - fz0 * side, z = e.z + fz0 * d + fx0 * side;
+          geyser(x, y, z, 0.8 + i * 0.1, 0.55, d / 20, 4);
+          if (i === 4) fx.glow(x, y + 1, z, 2.4, 0.4, FIRE);
+        }
+        scorch(e.x + fx0 * 1.5, y, e.z + fz0 * 1.5, 8, 4);
+      }
+      return;
+    }
+    if (ph === 'start') {
+      // どの技も、始めに体から火の粉が散る
+      fx.glow(e.x, y + 1.0, e.z, 1.8, 0.25, FIRE);
+      for (let i = 0; i < 12; i++) burstSpark(e.x, y + 0.9, e.z, i % 2 ? EMB2 : EMB, 3);
+      if (e.art === 'rush' || e.art === 'hell') { scorch(e.x, y, e.z, 6, 3, 2); dust?.burst({ x: e.x, y, z: e.z, lift: 0.1 }); }
+      return;
+    }
+    if (e.art === 'crush') {
+      // 焦背・灼背：鎚を地に突いて跳び越え、背中へ叩き潰す
+      if (ph === 'plant') {
+        crack(e.x, y, e.z, 4, 1.0, LAVA, 1.0);
+        scorch(e.x, y, e.z, 8, 2, 2);
+        geyser(e.x, y, e.z, 0.6, 0.3);
+      } else if (ph === 'land') {
+        crack(e.x, y, e.z, 6, 2.2, LAVA, 1.3);
+        fx.ring(e.x, y + 0.05, e.z, 2.4, 0.3, FIRE, 1.6);
+        scorch(e.x, y, e.z, 10, 3, 2.5);
+        dust?.burst({ x: e.x, y, z: e.z, lift: 0.15 });
+      } else if ((ph === 'thrust' || ph === 'stab') && e.target) {
+        const t = e.target;
+        fx.glow(t.x, yOf(t) + 1.1, t.z, 2.0, 0.25, FIRE);
+        for (let i = 0; i < 18; i++) burstSpark(t.x, yOf(t) + 1.1, t.z, i % 2 ? EMB2 : EMB, 6);
+        geyser(t.x, yOf(t), t.z, 0.7, 0.35);
+      }
+    } else if (e.art === 'roar') {
+      if (ph === 'burst') {
+        // 咆焔：体から炎が吹き上がり、まわりへ押し返す炎の輪
+        fx.glow(e.x, y + 1.2, e.z, 5, 0.4, FIRE);
+        fx.ring(e.x, y + 0.1, e.z, e.radius + 0.6, 0.45, FIRE, 2.6);
+        fx.ring(e.x, y + 1.2, e.z, e.radius * 0.75, 0.4, LAVA2, 2.2);
+        for (let n = 0; n < 40; n++) {
+          const th = rnd() * 6.28, sp = 5 + rnd() * 6;
+          ember(e.x + Math.cos(th) * 0.5, y + 0.3 + rnd() * 1.6, e.z + Math.sin(th) * 0.5, Math.cos(th) * sp, 1 + rnd() * 3, Math.sin(th) * sp, 0.45 + rnd() * 0.35, 0.07 + rnd() * 0.08, 0);
+        }
+        geyser(e.x, y, e.z, 1.4, 0.9, 0, 6);
+        crack(e.x, y, e.z, 7, e.radius * 0.7, LAVA, 1.2);
+        dust?.burst({ x: e.x, y, z: e.z, lift: 0.25 });
+      } else if (ph === 'burnShot') {
+        // 炎の中で燃え落ちた矢・飛ぶ奇跡
+        fx.glow(e.x, e.y, e.z, 1.0, 0.2, FIRE);
+        for (let i = 0; i < 10; i++) ember(e.x, e.y, e.z, (rnd() - 0.5) * 2, rnd() * 2, (rnd() - 0.5) * 2, 0.3 + rnd() * 0.3, 0.04 + rnd() * 0.03, 2);
+        chip(e.x, e.y, e.z, (rnd() - 0.5) * 1.5, 1, (rnd() - 0.5) * 1.5, 0.8, 0.05, [0.12, 0.09, 0.07], e.y - 2);
+      }
+    } else if (e.art === 'rush' || e.art === 'hell') {
+      if (ph === 'pass' && e.target) {
+        const t = e.target;
+        fx.glow(t.x, yOf(t) + 1.0, t.z, 1.6, 0.2, FIRE);
+        for (let i = 0; i < 12; i++) burstSpark(t.x, yOf(t) + 1.0, t.z, i % 2 ? EMB2 : EMB, 5);
+      } else if (ph === 'upper') {
+        // かち上げ：前に噴き上がる火柱
+        const d = Math.min(1.4, e.reach || 2), x = e.x + fx0 * d, z = e.z + fz0 * d;
+        geyser(x, y, z, 1.0, 0.6, 0, 7);
+        fx.glow(x, y + 1.2, z, 3, 0.3, FIRE);
+        for (let n = 0; n < 24; n++) ember(x + (rnd() - 0.5) * 0.8, y + 0.2, z + (rnd() - 0.5) * 0.8, (rnd() - 0.5) * 2, 7 + rnd() * 6, (rnd() - 0.5) * 2, 0.5 + rnd() * 0.4, 0.07 + rnd() * 0.07, 2);
+        crack(x, y, z, 5, 1.6, LAVA, 1.2);
+        scorch(x, y, z, 8, 3, 6);
+      }
+    } else if (e.art === 'wall' && ph === 'burn' && e.target) {
+      const t = e.target;
+      for (let i = 0; i < 8; i++) burstSpark(t.x, yOf(t) + 0.9, t.z, i % 2 ? EMB2 : EMB, 4);
+    } else if (e.art === 'blast3' && ph === 'boom') {
+      // 大爆炎：だんだん大きく爆ぜる（3 打目がいちばん大きい）
+      const R = e.radius, big = e.n === 2;
+      crack(e.x, y, e.z, big ? 9 : 6, R, LAVA, big ? 1.8 : 1.3);
+      crack(e.x, y, e.z, 5, R * 0.55, LAVA2, 1.0);
+      fx.glow(e.x, y + 0.7, e.z, R * 1.6, 0.35, FIRE);
+      fx.ring(e.x, y, e.z, R + 0.4, 0.4, FIRE, 2.2);
+      if (big) fx.ring(e.x, y + 0.4, e.z, R * 0.7, 0.35, LAVA2, 2.0);
+      for (let n = 0; n < (big ? 40 : 24); n++) ember(e.x + (rnd() - 0.5) * 1.2, y + 0.15, e.z + (rnd() - 0.5) * 1.2, (rnd() - 0.5) * R * 2, 4 + rnd() * 7, (rnd() - 0.5) * R * 2, 0.5 + rnd() * 0.5, 0.07 + rnd() * 0.09, 5);
+      scorch(e.x, y, e.z, big ? 26 : 14, R * 2.4);
+      geyser(e.x, y, e.z, R, big ? 0.7 : 0.5, 0, big ? 8 : 5);
+      dust?.burst({ x: e.x, y, z: e.z, lift: big ? 0.3 : 0.2 });
+    } else if (e.art === 'pillar' && ph === 'rise') {
+      // 天焔：天まで昇る炎の柱と、まわりへ広がる炎の輪・溶けた割れ目
+      const p = artPillars.find((it) => !it.busy);
+      if (p) { p.busy = true; p.a.e.enabled = true; p.b.e.enabled = true; pillarActs.push({ p, x: e.x, y, z: e.z, t: 0, life: e.life || 3 }); }
+      crack(e.x, y, e.z, 12, e.radius, LAVA, 2.4);
+      crack(e.x, y, e.z, 6, e.radius * 0.5, LAVA2, 1.6);
+      fx.glow(e.x, y + 2, e.z, 9, 0.5, FIRE);
+      fx.ring(e.x, y + 0.05, e.z, e.radius + 0.5, Math.max(0.3, e.radius / (e.speed || 18)), FIRE, 2.6, true);
+      fx.ring(e.x, y + 0.8, e.z, e.radius * 0.7, 0.5, LAVA2, 2.2);
+      for (let n = 0; n < 50; n++) { const th = rnd() * 6.28, sp = 4 + rnd() * 8; ember(e.x + Math.cos(th) * 1.2, y + 0.2, e.z + Math.sin(th) * 1.2, Math.cos(th) * sp, 2 + rnd() * 5, Math.sin(th) * sp, 0.6 + rnd() * 0.5, 0.08 + rnd() * 0.09, 3); }
+      scorch(e.x, y, e.z, 30, 10, 8);
+      dust?.burst({ x: e.x, y, z: e.z, lift: 0.35 });
+    }
+  });
+  /** 毎フレーム：天焔の炎の柱・咆焔の炎・炎走と焔獄走の炎の尾 */
+  function updateFireArts(dt) {
+    for (let i = pillarActs.length - 1; i >= 0; i--) {
+      const P = pillarActs[i];
+      P.t += dt;
+      const up = Math.min(1, P.t / 0.35), end = Math.max(0, (P.t - (P.life - 0.6)) / 0.6);
+      const H = lerp(1.5, 16, ease(up)) * (1 + end * 0.3), sc = lerp(0.8, 1.6, ease(up)) * (1 + end * 0.8), fade = 1 - ease(Math.min(1, end));
+      for (const [it, dir, sp] of [[P.p.a, 1, 420], [P.p.b, -1, 300]]) {
+        it.e.setPosition(P.x, P.y - 0.05, P.z);
+        it.e.setLocalScale(sc * (dir > 0 ? 1 : 0.75), H * (dir > 0 ? 1 : 0.9), sc * (dir > 0 ? 1 : 0.75));
+        it.e.setEulerAngles(0, time * sp * dir, 0);
+        it.mat.emissiveMapOffset.set(0, -time * 3); it.mat.opacityMapOffset.set(0, -time * 3);
+        it.mat.opacity = (dir > 0 ? 0.95 : 0.7) * fade * Math.min(1, P.t / 0.12);
+        it.mat.update();
+      }
+      if (fade > 0.05) {
+        for (let n = 0; n < 3; n++) { const th = rnd() * 6.28, r = sc * (0.5 + rnd() * 0.6); ember(P.x + Math.cos(th) * r, P.y + rnd() * H * 0.6, P.z + Math.sin(th) * r, (rnd() - 0.5) * 1.5, 3 + rnd() * 4, (rnd() - 0.5) * 1.5, 0.5 + rnd() * 0.4, 0.06 + rnd() * 0.06); }
+        fx.glow(P.x, P.y + 3, P.z, 4 * fade + 1, 1e-3, FIRE.map((c) => c * 0.6 * fade));
+      }
+      if (P.t >= P.life) { P.p.a.e.enabled = false; P.p.b.e.enabled = false; P.p.busy = false; pillarActs.splice(i, 1); }
+    }
+    for (const f of fighters) {
+      const a = f.action;
+      if (!f.alive || f.hidden || a?.kind !== 'art') continue;
+      const y = yOf(f), fp = f === me && firstPerson();
+      if (a.art === 'roar') {
+        // 咆焔：炎を吹き上げている間（矢が燃え落ちる間）、体のまわりから炎が昇る
+        const B = ARTS.roar.burn;
+        if (a.t >= B[0] && a.t <= B[1] && dt > 0) {
+          const k = 1 - (a.t - B[0]) / (B[1] - B[0]);
+          for (let n = 0; n < 5; n++) { const th = rnd() * 6.28, r = (fp ? 1.2 : 0.4) + rnd() * 2.2; ember(f.x + Math.cos(th) * r, y + 0.1, f.z + Math.sin(th) * r, Math.cos(th) * 1.2, 3 + rnd() * 3 * k, Math.sin(th) * 1.2, 0.4 + rnd() * 0.3, 0.1 + rnd() * 0.1 * k); }
+          fx.glow(f.x, y + 1.2, f.z, 3 * k + 1, 1e-3, FIRE.map((c) => c * 0.6 * k));
+        }
+      } else if (a.art === 'rush' || a.art === 'hell') {
+        // 炎走・焔獄走：突っ走る間、足もとから炎の尾
+        const A = ARTS[a.art];
+        if (a.t >= A.go[0] && a.t <= A.go[1] && dt > 0) {
+          const bx = Math.sin((a.dir ?? f.yaw) * DEGR), bz = Math.cos((a.dir ?? f.yaw) * DEGR);
+          for (let n = 0; n < (a.art === 'hell' ? 4 : 3); n++) {
+            const back = rnd() * 0.8;
+            ember(f.x + bx * back + (rnd() - 0.5) * 0.5, y + 0.1 + rnd() * 0.6, f.z + bz * back + (rnd() - 0.5) * 0.5, bx * 2 + (rnd() - 0.5), 1.5 + rnd() * 2.5, bz * 2 + (rnd() - 0.5), 0.35 + rnd() * 0.3, 0.08 + rnd() * 0.08);
+          }
+          if (!fp) fx.glow(f.x, y + 0.8, f.z, 2.2, 1e-3, FIRE.map((c) => c * 0.5));
+        }
+      }
+    }
+  }
+
   /** 毎フレーム：技の間の体に付いた物・残る筋・水龍・水たまり */
   function updateArts(dt) {
     for (const f of fighters) {
@@ -1484,6 +1684,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       }
       updateThunderArts(dt);   // 紫電劍聖の特殊・特式の雷
       updateEarthArts(dt);     // 巖嶽槍王の特殊・特式（飛ぶ斧槍・岩の鎖・降る岩の槍）
+      updateFireArts(dt);      // 紅焔鎚王の特殊・特式（天焔の炎の柱・咆焔の炎・炎の尾）
 
       // ---- 風（颶風一矢） ----
       for (const f of fighters) {
@@ -1768,9 +1969,10 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       for (let i = blasts.length - 1; i >= 0; i--) {
         const B = blasts[i];
         B.t += dt;
+        if (B.t < 0) continue;   // まだ噴き上がらない（噴火は前へ順に）
         if (B.t >= B.life) { blasts.splice(i, 1); continue; }
         const k = 1 - B.t / B.life;
-        for (let n = 0; n < 6; n++) {
+        for (let n = 0; n < (B.n ?? 6); n++) {
           const th = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * B.r * 0.7;
           fx.spark(B.x + Math.cos(th) * r, B.y + 0.1, B.z + Math.sin(th) * r, (rnd() - 0.5) * 0.8, 3 + rnd() * 4 * k, (rnd() - 0.5) * 0.8, 0.35 + rnd() * 0.3,
             0.16 + rnd() * 0.16 * k, rnd() < 0.6 ? [1, 0.38, 0.06] : [1, 0.7, 0.2], { grav: -1, drag: 0.8 });
@@ -1845,7 +2047,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       }
       fx.glow(x, y, z, 2.5, 0.3, [0.85, 1, 0.9]);
     },
-    get stats() { return { lines: lineUsed, cages: cages.length, thrown: thrown.length, flyers: flyers.length, falls: falls.length, chips: chips.filter((c) => c.life > 0).length, active: active.length, veils: veilOf.size, spikes: spikes.length, fire: fireActs.length, gates: gates.length,
+    get stats() { return { lines: lineUsed, cages: cages.length, thrown: thrown.length, flyers: flyers.length, falls: falls.length, chips: chips.filter((c) => c.life > 0).length, active: active.length, veils: veilOf.size, spikes: spikes.length, fire: fireActs.length, firePillars: pillarActs.length, gates: gates.length,
       whips: whips.length, blasts: blasts.length, gales: galeTubes.filter((g) => g.busy).length,
       arts: { pools: artPools.filter((x) => x.busy).length, mirrors: artMirrors.filter((x) => x.busy).length, spheres: artSpheres.filter((x) => x.busy).length,
         crests: artCrests.filter((x) => x.busy).length + artCrestBodies.filter((x) => x.busy).length, dragons: dragons.length, wakes: wakes.size } }; },
