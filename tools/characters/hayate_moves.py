@@ -158,8 +158,8 @@ def bash_keys():
             (0.44, kick, 'l'), (0.50, back, 'io'), (0.55, land, 'io'), (0.61, air, 'o'), (0.68, crouch, 'i'), (0.90, St, 'io')]
 
 
-def build(rig, sources=None, info=None):
-    """天翔弓聖の新しい動きを作る。返り値：[(ゲームの名前, action, 情報)]"""
+def build_dg2(rig, sources=None, info=None):
+    """② の天翔弓聖の動き（dg2_・bw_bash）を作る（2026-12-28。今は使っていない。残している）。返り値：[(ゲームの名前, action, 情報)]"""
     out = []
 
     def make(name, keys, lead=0.03):
@@ -175,4 +175,655 @@ def build(rig, sources=None, info=None):
     make('dg2_back_r', back_keys(), lead=0.02)
     make('dg2_back_l', back_keys_left(), lead=0.02)
     make('bw_bash', bash_keys())
+    return out
+
+
+# =====================================================================================
+# 11 回目：天翔弓聖の新しい技の動き（ts2_。2026-12-30。docs/DESIGN.md の「11 回目：天翔弓聖の動き」。形・秒は Claude の案 ❓）
+#   技の名前と効き目は「英雄の戰い方の作り直し（案）」の天翔弓聖の表（利用者が「この案で」）。回る技は「回る技の決まり」（利用者の指示）。
+#   短劍の技は右手に短劍「疾風」、弓の技は左手に長弓「天穹」（ゲームは 1 度に 1 つしか持たないので、技の途中で持ち替える物は SWAP に時刻を書く）
+#     ts2_lead 飛びかかる構え（風に乗って低く飛ぶ）・ts2_n1 風穿・n2 斜斬・n3 斬上・n4 旋斬（跳んで斜めに 2 回転）・n5 蹴射（蹴って後ろへ跳び、宙で射る）
+#     ts2_h1_in / h1_hold / h1_out 引絞・ts2_h2 三連・ts2_h3 天翔射（後ろへ宙返りし、宙で止まって下へ射る）
+#     ts2_s1 前蹴（跳び蹴り）・s2 回蹴（その場で一気に回って横蹴り）・s3 踏跳（頭を踏んで跳び上がり、後ろへ宙返り）
+#     ts2_hawk 鷹眼・天眼・ts2_shadow 影矢・ts2_shadow2 影連矢・ts2_soar 風翔・ts2_tornado 龍卷・ts2_glide_in / glide / glide_out 凌雲
+# =====================================================================================
+HIP0 = 0.95    # 休みの腰の高さ（m）。build で模型から測り直す（宙返りの足の高さに使う）
+BALL0 = 0.04   # 足の指の付け根の高さ（m）
+
+# 次の段へ移れる時刻（秒。技の表の chain の目安）
+TS_CHAIN = {'ts2_n1': 0.72, 'ts2_n2': 0.30, 'ts2_n3': 0.31, 'ts2_n4': 0.80, 'ts2_s1': 0.66, 'ts2_s2': 0.60}
+# 技の途中で持ち替える時刻（動作監督の画面とゲームの持ち替え。[秒, 'dagger' | 'longbow']）
+SWAP = {'ts2_n5': [(0.0, 'dagger'), (0.36, 'longbow')], 'ts2_shadow': [(0.0, 'longbow'), (0.36, 'dagger')],
+        'ts2_shadow2': [(0.0, 'longbow'), (0.36, 'dagger')]}
+ARM_KEYS = ('grip', 'blade', 'edge', 'pole', 'wrist', 'bow_up', 'bow_x')
+
+
+def rot_x(v, deg):
+    """体の向きの座標のまま、前へ deg 度倒す（右の軸のまわり。上 → 前）"""
+    a = math.radians(deg)
+    r, u, f = v
+    return (r, u * math.cos(a) - f * math.sin(a), u * math.sin(a) + f * math.cos(a))
+
+
+def rot_z(v, deg):
+    """前の軸のまわりに、右へ deg 度傾ける（上 → 右）"""
+    a = math.radians(deg)
+    r, u, f = v
+    return (r * math.cos(a) + u * math.sin(a), -r * math.sin(a) + u * math.cos(a), f)
+
+
+def body_v(v, yaw=0.0, pitch=0.0, roll=0.0):
+    """まっすぐ立った体の向きで書いた向き・所を、体と同じに回す（傾け → 前へ倒す → 右へ回す。ik_rig の body_q と同じ順）"""
+    return rot_y(rot_x(rot_z(v, roll), pitch), yaw)
+
+
+def turn_spec(spec, yaw=0.0, pitch=0.0, roll=0.0):
+    """腕（短劍・弓）の書き方を、体と一緒に回す"""
+    return {k: (body_v(v, yaw, pitch, roll) if k in ARM_KEYS else v) for k, v in spec.items()}
+
+
+def norm_yaw(Pz, d):
+    """向きの数だけ d 度ずらす（1 回転した後の姿を、同じ向きの小さい数に戻す。姿は変わらない）"""
+    out = P(Pz, hip_rot=(Pz['hip_rot'][0] + d,) + tuple(Pz['hip_rot'][1:]), look=(Pz['look'][0] + d,) + tuple(Pz['look'][1:]))
+    for s in 'RL':
+        ft = list(Pz[s + '_foot'])
+        ft[2] += d
+        out[s + '_foot'] = tuple(ft)
+    return out
+
+
+def lerp3(a, b, u):
+    return tuple(a[i] + (b[i] - a[i]) * u for i in range(3))
+
+
+S_BOW = _stand()   # 弓を持って立つ（ゲームの待機と同じ形）
+
+
+# ---- 弓を引く腕 ----
+RW_NOCK = (-0.42, 0.06, 0.80)    # 弦に手を掛けた所（右の肩から）
+RW_FULL = (-0.18, 0.16, 0.06)    # 耳の後ろまで引き切った所
+RW_LOOSE = (0.22, 0.20, -0.30)   # 放って後ろへはねた所
+
+
+def draw_hand(draw):
+    """draw：0＝弦に手を掛けた・1＝引き切った・2＝放って後ろへはねた"""
+    if draw <= 1:
+        return lerp3(RW_NOCK, RW_FULL, max(0.0, draw))
+    return lerp3(RW_FULL, RW_LOOSE, min(1.0, draw - 1))
+
+
+def bow_side(aim=0.0, draw=1.0, cant=12, az=0.0):
+    """体を右へ開いて左肩を相手へ向けた弓の腕（地面の向きで書く）。aim：狙いの下向き（度）、az：狙いの左右（右 +）"""
+    c = math.radians(cant)
+
+    def w(v):
+        return rot_y(rot_x(v, aim), az)
+    L = {'wrist': w((0.02, 0.08, 1.0)), 'pole': w((-0.6, -0.8, -0.2)), 'bow_up': w((math.sin(c), math.cos(c), 0.0)), 'bow_x': w((0.0, 0.0, -1.0))}
+    R = {'wrist': w(draw_hand(draw)), 'pole': w((0.6, 0.5, -1.0))}
+    return R, L
+
+
+def bowp(hip=(0.0, -0.20, -0.04), yaw=68, pitch=-3, roll=0.0, chest=(14, -4, 0), aim=0.0, draw=1.0, az=0.0, feet=None, cant=12):
+    """弓を引く姿（体を右へ開く）。feet：(左の足, 右の足)。目は狙う向き"""
+    R, L = bow_side(aim, draw, cant, az)
+    lf, rf = feet or ((-0.32, 0.24, 10, 0, 0), (0.32, -0.26, 76, 0, 0))
+    return {'hip': hip, 'hip_rot': (yaw + az, pitch, roll), 'chest': chest, 'look': (az, aim * 0.8 + 2), 'look_k': 0.9,
+            'R': R, 'L': L, 'R_clav': 0.0, 'L_clav': 0.0, 'L_foot': lf, 'R_foot': rf, 'L_knee': (-0.12, 0, 1), 'R_knee': (0.12, 0, 1)}
+
+
+def bow_front(aim=0.0, draw=1.0, cant=55):
+    """体を相手へまっすぐ向けたまま、弓を横へ大きく傾けて引く腕（まっすぐ立った体の向きで書く。宙返りの中で射る）"""
+    c = math.radians(cant)
+
+    def w(v):
+        return rot_x(v, aim)
+    full = lerp3((-0.30, 0.02, 0.85), (-0.22, 0.24, 0.12), min(1.0, max(0.0, draw)))
+    if draw > 1:
+        full = lerp3((-0.22, 0.24, 0.12), (0.20, 0.30, -0.20), min(1.0, draw - 1))
+    L = {'wrist': w((0.30, 0.04, 0.95)), 'pole': w((-0.8, -0.6, 0.0)), 'bow_up': w((math.sin(c), math.cos(c), 0.0)), 'bow_x': w((0.0, 0.0, -1.0))}
+    R = {'wrist': w(full), 'pole': w((0.8, 0.2, -0.8))}
+    return R, L
+
+
+def flip_pose(base, pitch, hip_u, feet, R, L, hip_f=0.0, yaw=0.0, roll=0.0, chest=(0, 0, 0), look_p=0.0):
+    """宙返りの姿：体を前へ pitch 度回す（後ろへ回るのは負）。
+    feet：{'L': (右, 上, 前, 向き, かかと), 'R': …} 腰から見た足の指の付け根（m。まっすぐ立った体の向きで）。
+    R・L：まっすぐ立った体の向きで書いた腕（体と一緒に回す）"""
+    out = P(base, hip=(0.0, hip_u, hip_f), hip_rot=(yaw, pitch, roll), chest=chest, look=(yaw + chest[0], pitch + chest[1] + look_p), look_k=1.0)
+    hy = HIP0 + hip_u
+    for s in 'LR':
+        fr, fu, ff, fy, heel = feet[s]
+        r, u, f = body_v((fr, fu, ff), yaw, pitch, roll)
+        out[s + '_foot'] = (r, hip_f + f, yaw + fy, heel + pitch, max(-0.02, hy + u - BALL0))
+        out[s + '_knee'] = body_v((0.12 if s == 'R' else -0.12, 0.0, 1.0), yaw, pitch, roll)
+    out['R'] = turn_spec(R, yaw, pitch, roll)
+    out['L'] = turn_spec(L, yaw, pitch, roll)
+    return out
+
+
+TUCK_FEET = {'L': (-0.12, -0.36, 0.18, 0, 30), 'R': (0.12, -0.38, 0.14, 0, 30)}
+TUCK_BOW_L = {'wrist': (0.20, -0.30, 0.55), 'pole': (-1, -0.4, 0), 'bow_up': (0.25, 0.97, 0.0), 'bow_x': (0.0, 0.0, -1.0)}
+TUCK_BOW_R = {'wrist': (-0.20, -0.45, 0.55), 'pole': (1, -0.4, 0)}
+
+
+def spunD(base, yaw, R, L, hip=(0.0, -0.18, 0.1), pitch=8, roll=0.0, chest=(0, 4, 0), lift=None, center=(0.0, 0.0), look_lead=0.0, y0=0.0):
+    """体ごと右へ yaw 度回った姿（短劍の回る技）。足は center のまわりを回る（base の足は y0 の向きで書く）。
+    R・L はまっすぐ立った体の向きで書き、体と一緒に回して傾ける"""
+    d = yaw - y0
+    out = P(base, hip=hip, hip_rot=(yaw, pitch, roll), chest=chest, look=(yaw + chest[0] + look_lead, 4))
+    for s in 'RL':
+        r, f, fy, heel = (list(base[s + '_foot']) + [0, 0, 0, 0])[:4]
+        rr, _, ff = rot_y((r - center[0], 0, f - center[1]), d)
+        up = (lift or {}).get(s, 0.0)
+        out[s + '_foot'] = (center[0] + rr, center[1] + ff, fy + d, 30 if up else heel, up)
+    out['R'] = turn_spec(R, yaw, 0, roll)
+    out['L'] = turn_spec(L, yaw, 0, roll)
+    return out
+
+
+# ======================= 飛びかかる構え・通常 =======================
+DAG_BACK = _R((0.40, -0.30, -0.30), (0.15, -0.20, 0.97), (0.95, 0, -0.25), (0.9, -0.6, -0.3))   # 短劍を右の腰の後ろへ引く（切っ先は前）
+
+
+def ts_air():
+    """宙（風に乗って低く飛ぶ。鷹が獲物へ降りる形）：体を前へ深く倒し、左手は相手へまっすぐ伸ばして狙い、
+    短劍は右の腰の後ろで切っ先を前へ。前（左）の膝を胸へ引きつけ、後ろ（右）の脚は後ろへ流す"""
+    return P(STANCE, hip=(0.0, 0.14, 0.10), hip_rot=(8, 42, 0), chest=(-4, 14, 0), look=(0, 14), R_clav=0.0, L_clav=0.0,
+             R=DAG_BACK, L={'wrist': (0.05, 0.05, 0.98), 'pole': (-1, -0.4, 0)},
+             L_foot=(-0.14, 0.30, 4, 30, 0.58), R_foot=(0.16, -0.55, 24, 80, 0.50))
+
+
+def lead_keys():
+    """飛びかかる：沈んで短劍を腰へ引き、左手を相手へ向ける → 後ろ足で地面を蹴る → 宙（体を運ぶ・浮かせるのはゲーム）"""
+    S = STANCE
+    crouch = P(S, hip=(0.0, -0.32, -0.04), hip_rot=(16, 30, 0), chest=(4, 12, 0), look=(0, 6),
+               R=_R((0.38, -0.55, -0.15), (0.15, -0.10, 0.98), (0.95, 0, -0.25), (0.9, -0.6, -0.3)),
+               L={'wrist': (-0.05, -0.35, 0.70)},
+               L_foot=(-0.22, 0.16, 8, 0, 0), R_foot=(0.22, -0.36, 34, 0, 0))
+    push = P(crouch, hip=(0.0, -0.02, 0.18), hip_rot=(10, 36, 0), chest=(0, 10, 0), L={'wrist': (0.0, -0.10, 0.90)},
+             L_foot=(-0.20, 0.16, 8, 40, 0.02), R_foot=(0.20, -0.38, 34, 70, 0.05))
+    A = ts_air()
+    A2 = P(A, hip=(0.0, 0.16, 0.12), chest=(-6, 12, 0),
+           R=_R((0.42, -0.22, -0.40), (0.15, -0.25, 0.96), (0.95, 0, -0.25), (0.9, -0.6, -0.3)))
+    return [(0.0, S, None), (0.07, crouch, 'io'), (0.13, push, 'i'), (0.24, A, 'o'), (0.42, A2, 'io')]
+
+
+def n1_keys():
+    """風穿：宙から降りながら左足を前へ伸ばし、着地と同時に深く踏み込んで、腰の後ろから短劍を真っすぐ突き刺す（0.14 秒）。
+    刺したまま刃をひねり（風の渦）、左手は後ろへ流して釣り合いを取る。引き抜いて構え直すまでが長い（隙が大きい）"""
+    S = STANCE
+    A2 = lead_keys()[-1][1]
+    reach = P(A2, hip=(0.0, 0.02, 0.18), hip_rot=(4, 30, 0), chest=(-4, 10, 0), look=(0, 10),
+              R=_R((0.30, -0.30, 0.10), (0.05, -0.15, 0.99), (0.95, 0, -0.25), (0.8, -0.8, -0.2)),
+              L={'wrist': (-0.30, -0.10, 0.80)},
+              L_foot=(-0.20, 0.50, 4, 10, 0.18), R_foot=(0.18, -0.45, 24, 50, 0.22))
+    stab = P(S, hip=(0.0, -0.36, 0.32), hip_rot=(-10, 24, 0), chest=(-10, 10, 0), look=(0, 10), R_clav=4.0,
+             R=_R((-0.02, -0.22, 1.12), (0.0, -0.05, 1.0), (0.95, 0, -0.3), (0.4, -1, 0)),
+             L={'wrist': (-0.55, -0.50, -0.10), 'pole': (-1, -0.4, 0)},
+             L_foot=(-0.22, 0.62, 6, 0, 0), R_foot=(0.22, -0.42, 30, 40, 0))
+    twist = P(stab, hip=(0.0, -0.38, 0.33), hip_rot=(-14, 26, 0),
+              R=_R((-0.03, -0.24, 1.10), (0.0, -0.08, 1.0), (0.0, -1.0, 0.0), (0.4, -1, 0)))
+    hold = P(twist, hip=(0.0, -0.37, 0.32))
+    pull = P(S, hip=(0.0, -0.26, 0.18), hip_rot=(18, 18, 0), chest=(6, 8, 0),
+             R=_R((0.35, -0.45, 0.30), (0.1, 0.25, 0.96), (0.95, 0, -0.3)), L={'wrist': (-0.25, -0.35, 0.50)},
+             L_foot=(-0.20, 0.40, 8, 0, 0), R_foot=(0.22, -0.34, 34, 0, 0))
+    rise = P(S, hip=(0.0, -0.16, 0.10), L_foot=(-0.20, 0.24, 10, 0, 0))
+    return [(0.0, A2, None), (0.06, reach, 'i'), (0.14, stab, 'l'), (0.24, twist, 'o'), (0.42, hold, 'io'), (0.56, pull, 'io'),
+            (0.72, rise, 'io'), (0.92, S, 'io')]
+
+
+def n2_keys(start):
+    """斜斬：② の dg2_cut1 の形を、風穿の続きから始める"""
+    return [(0.0, start, None)] + cut1_keys()[1:]
+
+
+DR_OUT = _R((0.92, -0.02, 0.22), (0.97, -0.05, 0.20), (-0.20, 0.0, 0.98), (0.3, -1, -0.4))   # 右へ水平に伸ばす（刃先は外・刃は前＝左へ回ると前を斬る）
+DL_OUT = {'wrist': (-0.92, 0.06, 0.18), 'pole': (-0.3, -1, -0.3)}
+
+
+def n4_keys(start):
+    """旋斬（回る技の決まり：跳んで前へ進みながら、体を斜めに傾けて速く回る）：体を右へ巻いて沈み、跳び上がって体を右へ 38° 傾け、
+    短劍を右へ、左手を左へ伸ばして左へ一気に 2 回転（0.24〜0.60 秒。1 回転 0.18 秒）。短劍が前を通るたびに当たる（0.31・0.48 秒）。
+    着地して低く構え、構え直す（体を前へ運ぶ・浮かせるのはゲーム）"""
+    S = STANCE
+    y0 = 50.0
+    base = P(start, L_foot=(-0.22, 0.12, 8, 0, 0), R_foot=(0.22, -0.20, 40, 0, 0))
+    coil = P(base, hip=(0.0, -0.30, 0.02), hip_rot=(y0, 20, 0), chest=(16, 10, 0), look=(0, 6), R_clav=0.0,
+             R=_R((0.45, -0.45, -0.20), (0.65, -0.30, -0.70), (-0.30, 0.10, 0.95), (0.8, -0.6, -0.4)),
+             L={'wrist': (0.10, -0.25, 0.70), 'pole': (-1, -0.5, 0)})
+    coil['L_foot'] = base['L_foot']
+    coil['R_foot'] = base['R_foot']
+    take = P(coil, hip=(0.0, 0.0, 0.08), hip_rot=(y0 - 8, 10, 0), L_foot=(-0.22, 0.12, 8, 40, 0), R_foot=(0.22, -0.20, 40, 46, 0))
+    keys = [(0.0, start, None), (0.13, coil, 'io'), (0.21, take, 'i')]
+    n = 14
+    for i in range(1, n + 1):
+        u = i / n
+        yaw = y0 - 740 * u
+        roll = 38 * math.sin(math.pi * min(1.0, u * 1.08))
+        hip_u = 0.30 + 0.05 * math.sin(math.pi * u)
+        keys.append((0.24 + 0.36 * u, spunD(base, yaw, DR_OUT, DL_OUT, hip=(0.0, hip_u, 0.10), pitch=6, roll=roll, chest=(-4, 2, 0),
+                                            lift={'R': 0.58, 'L': 0.66}, center=(0.0, -0.04), look_lead=-30, y0=y0), 'l'))
+    ye = y0 - 740
+    land = spunD(base, ye - 10, _R((0.55, -0.50, 0.45), (0.80, -0.30, 0.50), (-0.3, 0.2, 0.9), (0.3, -1, 0.2)),
+                 {'wrist': (-0.55, -0.45, 0.45), 'pole': (-0.3, -1, 0.2)},
+                 hip=(0.0, -0.32, 0.14), pitch=20, chest=(-6, 12, 0), center=(0.0, -0.04), look_lead=12, y0=y0)
+    keys.append((0.68, land, 'o'))
+    keys.append((0.80, P(land, hip=(0.0, -0.30, 0.13)), 'io'))
+    keys.append((0.98, norm_yaw(P(S, hip=(0.0, -0.12, 0.04)), -720), 'io'))
+    return keys
+
+
+def n5_keys(start):
+    """蹴射：右の膝を引き上げて前蹴りで相手を押し離し（0.20 秒）、その足で相手を蹴って後ろへ跳ぶ。跳びながら短劍を右の腰へ納め、
+    左手で背の弓を抜く（0.36 秒に持ち替え）。宙で体を開いて弓を引き絞り、相手へ下向きに射る（0.60 秒）。低く滑って着地し、弓で構える
+    （体を後ろへ運ぶ・浮かせるのはゲーム）"""
+    pull = _R((0.35, -0.55, 0.10), (0.15, 0.30, 0.94), (0.95, 0, -0.3), (0.8, -1, -0.4))
+    chamber = P(start, hip=(0.0, -0.08, -0.04), hip_rot=(6, -4, 0), chest=(2, -2, 0), look=(0, 0), R=pull, R_clav=0.0,
+                L={'wrist': (-0.30, -0.20, 0.55)}, R_foot=(0.10, 0.16, 0, 30, 0.42), L_foot=(-0.20, 0.12, 10, 0, 0))
+    kick = P(chamber, hip=(0.0, -0.08, -0.18), hip_rot=(4, -24, 0), chest=(0, -6, 0), look=(0, 8),
+             L={'wrist': (-0.62, -0.25, 0.30)}, R_foot=(0.08, 0.72, 0, -75, 0.82), R_knee=(0.0, 1, 0.3))
+    off = P(kick, hip=(0.0, -0.02, -0.20), hip_rot=(22, -14, 0), chest=(6, -6, 0), look=(0, 6),
+            R=_R((0.30, -0.78, -0.02), (0.05, -0.95, 0.25), (0.95, 0, 0.1), (0.8, -0.4, -0.6)),
+            L={'wrist': (0.05, 0.60, -0.12), 'pole': (-1, 0.2, 0)},
+            R_foot=(0.14, 0.24, 10, 20, 0.40), L_foot=(-0.18, 0.02, 10, 40, 0.12), R_knee=(0.1, 0.3, 1))
+    # ここから弓（0.36 秒に持ち替え）：宙で体を右へ開いて引く。脚は畳む
+    air_feet = ((-0.22, 0.26, 10, 30, 0.42), (0.22, -0.22, 50, 50, 0.30))
+    nock = bowp(hip=(0.0, 0.02, -0.12), yaw=50, pitch=-10, chest=(10, -6, 0), aim=10, draw=0.05, feet=air_feet)
+    full = bowp(hip=(0.0, 0.04, -0.14), yaw=64, pitch=-6, roll=-6, chest=(14, -4, 0), aim=16, draw=1.0, feet=air_feet)
+    loose = bowp(hip=(0.0, 0.03, -0.18), yaw=66, pitch=-10, roll=-6, chest=(16, -8, 0), aim=14, draw=1.8, feet=air_feet)
+    after = bowp(hip=(0.0, -0.04, -0.20), yaw=62, pitch=-4, chest=(14, -4, 0), aim=8, draw=2.0,
+                 feet=((-0.28, 0.26, 10, 10, 0.18), (0.30, -0.30, 70, 20, 0.14)))
+    land = bowp(hip=(0.0, -0.32, -0.10), yaw=60, pitch=14, chest=(12, 6, 0), aim=10, draw=2.0,
+                feet=((-0.34, 0.28, 10, 0, 0), (0.36, -0.36, 78, 20, 0)))
+    land['L']['wrist'] = rot_x((0.03, 0.02, 0.96), 18)
+    rise = P(land, hip=(0.0, -0.16, -0.06), hip_rot=(40, 6, 0), chest=(6, 2, 0), R={'wrist': (0.10, -0.55, 0.30)})
+    return [(0.0, start, None), (0.10, chamber, 'io'), (0.20, kick, 'o'), (0.26, kick, 'l'), (0.33, off, 'io'), (0.36, nock, 'l'),
+            (0.50, full, 'io'), (0.60, loose, 'i'), (0.70, after, 'o'), (0.84, land, 'io'), (1.02, rise, 'io'), (1.25, S_BOW, 'io')]
+
+
+# ======================= 強（弓） =======================
+H_FEET = ((-0.36, 0.26, 10, 0, 0), (0.36, -0.28, 78, 0, 0))
+
+
+def h1_in_keys():
+    """引絞の構え：足を大きく開いて体を右へ開き、弓を前へ上げ、弦を耳の後ろまで引き絞る（深く沈む）"""
+    setp = bowp(hip=(0.0, -0.14, -0.02), yaw=56, chest=(10, 0, 0), aim=4, draw=0.0, feet=H_FEET)
+    nock = bowp(hip=(0.0, -0.20, -0.04), yaw=66, chest=(14, -2, 0), aim=2, draw=0.2, feet=H_FEET)
+    return [(0.0, S_BOW, None), (0.14, setp, 'io'), (0.24, nock, 'io'), (0.40, h1_full(0.0), 'io')]
+
+
+def h1_full(t):
+    """引き絞った姿（溜めている間）：息で少し上下し、引いた右手が風で細かく震える（1 秒で繰り返す）"""
+    br = math.sin(2 * math.pi * t)
+    tr = 0.006 * math.sin(2 * math.pi * 11 * t) + 0.004 * math.sin(2 * math.pi * 17 * t + 1)
+    Pz = bowp(hip=(0.0, -0.25 + 0.008 * br, -0.06), yaw=70, pitch=-4, chest=(16, -6 + 1.0 * br, 0), aim=0, draw=1.0, feet=H_FEET)
+    w = Pz['R']['wrist']
+    Pz['R']['wrist'] = (w[0] + tr, w[1] + tr * 0.6, w[2])
+    return Pz
+
+
+def h1_out_keys():
+    """引絞の放つ所（0.04 秒）：右手が後ろへはね、弓の手は前へ押し出し、反動で体が後ろへ少し滑る。弓を下ろして立つ"""
+    loose = bowp(hip=(0.0, -0.24, -0.16), yaw=72, pitch=-10, chest=(18, -10, 0), aim=-3, draw=1.8, feet=H_FEET)
+    after = bowp(hip=(0.0, -0.22, -0.26), yaw=72, pitch=-6, chest=(18, -8, 0), aim=-2, draw=2.0,
+                 feet=((-0.36, 0.24, 10, 0, 0), (0.36, -0.44, 78, 0, 0.02)))
+    low = P(after, hip=(0.0, -0.16, -0.24), R={'wrist': (0.10, -0.50, 0.20)})
+    low['L']['wrist'] = (0.06, -0.30, 0.80)
+    return [(0.0, h1_full(0.0), None), (0.04, loose, 'i'), (0.14, after, 'o'), (0.40, low, 'io'), (0.70, S_BOW, 'io')]
+
+
+def h2_keys():
+    """三連：体を右へ開き、弦を頬まで引いて放つのを 3 回続ける（0.20・0.40・0.60 秒）。放つたびに右手を弓へ戻して次の矢をつがえ、
+    右足から少しずつ後ろへ下がる"""
+    def at(n, draw, aim=2):
+        back = -0.04 - 0.05 * n
+        return bowp(hip=(0.0, -0.18, back), yaw=66, chest=(14, -4, 0), aim=aim, draw=draw,
+                    feet=((-0.32, 0.24 - 0.04 * n, 10, 0, 0), (0.34, -0.28 - 0.06 * n, 76, 0, 0)))
+    keys = [(0.0, S_BOW, None), (0.10, at(0, 0.05), 'io')]
+    for n, t in enumerate((0.20, 0.40, 0.60)):
+        keys.append((t - 0.05, at(n, 0.85), 'io'))
+        keys.append((t, at(n, 1.55, aim=0), 'i'))
+        if n < 2:
+            keys.append((t + 0.08, at(n + 1, 0.05), 'io'))
+    keys.append((0.70, at(2, 2.0, aim=-1), 'o'))
+    keys.append((0.98, S_BOW, 'io'))
+    return keys
+
+
+def h3_keys():
+    """天翔射：深く沈んで跳び、後ろへ宙返り（0.24〜0.52 秒で 290°。膝を胸へ抱える）。頭が前下を向いた所で回るのを止め、
+    脚を後ろへ伸ばして宙に浮いたまま、弓を横へ傾けて相手へ下向きに引き絞り、放つ（0.70 秒。ゲームは 5 本の矢を降らせる）。
+    残りの 70° を回って脚を下ろし、着地する（体を後ろへ運ぶ・浮かせるのはゲーム）"""
+    crouch = P(S_BOW, hip=(0.0, -0.38, 0.0), hip_rot=(0, 26, 0), chest=(0, 12, 0), look=(0, 8),
+               L={'wrist': (0.10, -0.75, 0.10), 'bow_up': (0.30, 0.95, 0.0), 'bow_x': (0, 0, -1)}, R={'wrist': (0.0, -0.75, -0.10)},
+               L_foot=(-0.18, 0.06, 0, 0, 0), R_foot=(0.18, -0.06, 6, 0, 0))
+    take = P(crouch, hip=(0.0, -0.02, -0.06), hip_rot=(0, -16, 0), chest=(0, -10, 0), look=(0, -10),
+             L={'wrist': (0.05, 0.70, 0.40)}, R={'wrist': (-0.05, 0.75, 0.30)},
+             L_foot=(-0.18, 0.06, 0, 50, 0.04), R_foot=(0.18, -0.06, 6, 50, 0.04))
+    keys = [(0.0, S_BOW, None), (0.12, crouch, 'io'), (0.20, take, 'i')]
+    n = 8
+    for i in range(1, n + 1):
+        u = i / n
+        pitch = -20 - 270 * u
+        hu = 0.06 + 0.10 * math.sin(math.pi * min(1.0, u * 1.2))
+        keys.append((0.20 + 0.32 * u, flip_pose(S_BOW, pitch, hu, TUCK_FEET, TUCK_BOW_R, TUCK_BOW_L, hip_f=-0.05 * u), 'l'))
+    # 宙で止まって射る（体は前へ 60° 倒れた向き＝-300°。体から見て 23° 上へ狙う＝地面から見て 37° 下）
+    dive = {'L': (-0.12, -0.80, -0.14, 0, 40), 'R': (0.12, -0.70, -0.32, 0, 50)}
+
+    def shot(draw, pitch=-300, hu=0.14):
+        R, L = bow_front(aim=-23, draw=draw)
+        return flip_pose(S_BOW, pitch, hu, dive, R, L, hip_f=-0.06, chest=(0, -6, 0), look_p=-14)
+    keys += [(0.58, shot(0.1, -296), 'o'), (0.64, shot(1.0, -300), 'io'), (0.70, shot(1.7, -302), 'i'), (0.78, shot(2.0, -305, 0.12), 'o')]
+    fall = {'L': (-0.16, -0.70, 0.08, 0, 20), 'R': (0.16, -0.62, -0.10, 0, 30)}
+    R2, L2 = bow_front(aim=0, draw=2.0)
+    L2 = dict(L2, wrist=(0.25, -0.30, 0.80))
+    R2 = dict(R2, wrist=(0.10, -0.40, 0.40))
+    keys.append((0.88, flip_pose(S_BOW, -332, 0.08, fall, R2, L2, hip_f=-0.04), 'l'))
+    keys.append((0.96, flip_pose(S_BOW, -356, 0.02, {'L': (-0.18, -0.80, 0.10, 0, 10), 'R': (0.18, -0.78, -0.08, 6, 10)}, R2, L2), 'o'))
+    land = norm_yaw(P(S_BOW, hip=(0.0, -0.34, 0.02), hip_rot=(0, 22, 0), chest=(0, 10, 0), look=(0, 8),
+                      L={'wrist': (0.15, -0.55, 0.55)}, R={'wrist': (0.05, -0.60, 0.30)},
+                      L_foot=(-0.20, 0.10, 0, 0, 0), R_foot=(0.20, -0.12, 10, 10, 0)), 0)
+    land['hip_rot'] = (0, -360 + 22, 0)
+    land['look'] = (0, 8)
+    end = dict(S_BOW)
+    end['hip_rot'] = (0, -360 + S_BOW['hip_rot'][1], 0) + tuple(S_BOW['hip_rot'][3:])
+    keys += [(1.04, land, 'o'), (1.30, end, 'io')]
+    return keys
+
+
+# ======================= 副（蹴擊） =======================
+def s1_keys(start):
+    """前蹴：前へかがんで駆け出し、左足で踏み切って跳び、宙で右の膝を胸へ引き上げ、足の裏で相手の胸を蹴る（跳び蹴り。0.32 秒）。
+    右足から着地して構え直す（体を前へ運ぶ・浮かせるのはゲーム）"""
+    S = STANCE
+    dash = P(start, hip=(0.0, -0.20, 0.10), hip_rot=(14, 24, 0), chest=(2, 8, 0), look=(0, 6), R=DAG_BACK,
+             L={'wrist': (-0.10, -0.25, 0.70)}, L_foot=(-0.20, 0.28, 8, 0, 0), R_foot=(0.20, -0.30, 30, 30, 0))
+    takeoff = P(dash, hip=(0.0, -0.02, 0.16), hip_rot=(8, 10, 0), chest=(0, 2, 0),
+                L={'wrist': (-0.40, -0.30, 0.30)}, L_foot=(-0.18, 0.28, 8, 60, 0.06), R_foot=(0.12, 0.20, 0, 30, 0.40), R_knee=(0.1, 0.5, 1))
+    tuck = P(takeoff, hip=(0.0, 0.12, 0.06), hip_rot=(4, -6, 0), chest=(0, -4, 0), look=(0, 4),
+             L={'wrist': (-0.50, -0.20, 0.25)}, L_foot=(-0.14, -0.16, 0, 60, 0.36), R_foot=(0.10, 0.26, 0, 40, 0.58), L_knee=(-0.1, -0.4, 1))
+    kick = P(tuck, hip=(0.0, 0.10, -0.10), hip_rot=(2, -22, 0), chest=(0, -8, 0), look=(0, 10),
+             L={'wrist': (-0.70, -0.30, -0.05)}, R=_R((0.42, -0.30, -0.35), (0.20, -0.30, 0.93), (0.95, 0, -0.25), (0.9, -0.6, -0.3)),
+             L_foot=(-0.14, -0.14, 0, 60, 0.30), R_foot=(0.06, 0.82, 0, -70, 0.86), R_knee=(0.0, 1, 0.3))
+    hold = P(kick, hip=(0.0, 0.08, -0.08))
+    land = P(S, hip=(0.0, -0.26, 0.10), hip_rot=(-6, 16, 0), chest=(-4, 8, 0), look=(0, 6),
+             L_foot=(-0.20, -0.08, 10, 20, 0), R_foot=(0.20, 0.30, 20, 0, 0))
+    rise = P(S, hip=(0.0, -0.16, 0.06), L_foot=(-0.20, 0.06, 10, 0, 0), R_foot=(0.20, -0.10, 30, 0, 0))
+    return [(0.0, start, None), (0.08, dash, 'io'), (0.16, takeoff, 'i'), (0.25, tuck, 'o'), (0.32, kick, 'o'), (0.40, hold, 'l'),
+            (0.50, land, 'io'), (0.66, rise, 'io'), (0.85, S, 'io')]
+
+
+def s2_keys(start):
+    """回蹴（その場で回る技の決まり：回る瞬間だけ速く）：左足に体重を移して少し左へ巻き、左足のつま先を軸に右へ一気に 270° 回り（0.10〜0.24 秒）、
+    右足を相手へまっすぐ伸ばして、かかとで蹴る（横蹴り。0.27 秒）。足を畳んで前へ下ろし、残りの 90° を回って相手へ向き直る"""
+    S = STANCE
+    piv = (-0.06, 0.06)
+    G = {'wrist': (-0.20, -0.25, 0.50), 'pole': (-1, -0.6, 0)}
+    Rg = _R((0.10, -0.40, 0.45), (0.0, 0.40, 0.92), (0.95, 0, -0.3), (0.8, -1, -0.4))
+    coil = P(start, hip=(-0.04, -0.18, 0.02), hip_rot=(-12, 10, 0), chest=(-10, 6, 0), look=(0, 2),
+             L_foot=(piv[0], piv[1], -10, 0, 0), R_foot=(0.22, -0.24, 30, 20, 0))
+
+    def spin(yaw, rf, hu=-0.12, roll=0.0, look=None):
+        out = P(coil, hip=(-0.02, hu, 0.0), hip_rot=(yaw, 4, roll), chest=(0, 2, 0), look=(look if look is not None else min(360, yaw + 70), 2),
+                L_foot=(piv[0], piv[1], yaw - 10, 20, 0), R_foot=rf)
+        out['R'] = turn_spec(Rg, yaw)
+        out['L'] = turn_spec(G, yaw)
+        return out
+    k = [(0.0, start, None), (0.10, coil, 'io')]
+    k.append((0.15, spin(80, (0.30, 0.10, 90, 20, 0.20)), 'l'))
+    k.append((0.20, spin(175, (0.05, 0.20, 180, 10, 0.45), hu=-0.10), 'l'))
+    k.append((0.24, spin(250, (-0.10, 0.45, 270, -20, 0.62), hu=-0.10, roll=-14, look=340), 'l'))
+    kick = spin(270, (0.06, 0.78, 300, -40, 0.74), hu=-0.12, roll=-26, look=360)
+    kick['R_knee'] = (0.0, 1.0, 0.0)
+    kick['L'] = turn_spec({'wrist': (-0.70, -0.15, -0.10), 'pole': (-0.4, -1, 0)}, 270)
+    k.append((0.27, kick, 'o'))
+    k.append((0.33, P(kick, R_foot=(0.10, 0.74, 300, -40, 0.72)), 'l'))
+    fold = spin(290, (0.30, 0.40, 300, -10, 0.45), hu=-0.12, roll=-12, look=360)
+    k.append((0.42, fold, 'io'))
+    step = P(fold, hip=(-0.02, -0.16, 0.04), hip_rot=(330, 10, 0), R_foot=(0.24, 0.10, 330, 10, 0))
+    k.append((0.52, step, 'io'))
+    k.append((0.66, norm_yaw(P(S, hip=(0.0, -0.16, 0.04)), 360), 'io'))
+    k.append((0.80, norm_yaw(S, 360), 'io'))
+    return k
+
+
+def s3_keys(start):
+    """踏跳：低く駆けて跳び、相手の頭を左足で踏みつけ（0.28 秒）、その足で蹴って高く跳び上がり、膝を抱えて後ろへ宙返り（0.40〜0.76 秒）。
+    相手の前へ低く着地して構える（体を運ぶ・浮かせるのはゲーム）"""
+    S = STANCE
+    dash = P(start, hip=(0.0, -0.22, 0.10), hip_rot=(12, 22, 0), chest=(2, 8, 0), look=(0, 0), R=DAG_BACK,
+             L={'wrist': (-0.10, -0.30, 0.65)}, L_foot=(-0.20, 0.30, 8, 0, 0), R_foot=(0.20, -0.30, 30, 30, 0))
+    takeoff = P(dash, hip=(0.0, 0.0, 0.14), hip_rot=(6, 4, 0), chest=(0, -4, 0), look=(0, -8),
+                L={'wrist': (-0.40, 0.50, 0.40)}, R=_R((0.45, 0.30, 0.20), (0.20, 0.60, 0.77), (0.95, 0, -0.25), (0.9, -0.3, -0.3)),
+                L_foot=(-0.14, 0.36, 0, 20, 0.45), R_foot=(0.20, -0.30, 30, 60, 0.04), L_knee=(-0.1, 0.4, 1))
+    stomp = P(takeoff, hip=(0.0, 0.0, 0.06), hip_rot=(4, 20, 0), chest=(0, 10, 0), look=(0, 30),
+              L={'wrist': (-0.75, -0.30, -0.20)}, R=_R((0.70, -0.30, -0.25), (0.55, -0.30, 0.78), (0.95, 0, -0.25), (0.9, -0.3, -0.3)),
+              L_foot=(-0.10, 0.34, 0, -10, 0.16), R_foot=(0.14, -0.12, 10, 50, 0.50), R_knee=(0.1, -0.2, 1))
+    spring = P(stomp, hip=(0.0, 0.26, 0.02), hip_rot=(2, -12, 0), chest=(0, -8, 0), look=(0, -14),
+               L={'wrist': (-0.55, 0.65, 0.10)}, R=_R((0.55, 0.65, 0.10), (0.30, 0.90, 0.30), (0.95, 0, -0.25), (0.9, 0.3, -0.3)),
+               L_foot=(-0.10, 0.20, 0, 50, 0.05), R_foot=(0.14, -0.14, 10, 60, 0.36))
+    keys = [(0.0, start, None), (0.08, dash, 'io'), (0.17, takeoff, 'i'), (0.28, stomp, 'o'), (0.36, spring, 'io')]
+    tR = _R((0.10, -0.45, 0.45), (0.10, 0.20, 0.97), (0.95, 0, -0.25), (0.9, -0.6, -0.3))
+    tL = {'wrist': (-0.10, -0.45, 0.50), 'pole': (-1, -0.4, 0)}
+    n = 8
+    for i in range(1, n + 1):
+        u = i / n
+        pitch = -12 - 348 * u
+        hu = 0.18 + 0.06 * math.sin(math.pi * u)
+        keys.append((0.36 + 0.40 * u, flip_pose(S, pitch, hu, TUCK_FEET, tR, tL, hip_f=-0.06 * u, yaw=0), 'l'))
+    land = P(S, hip=(0.0, -0.34, 0.0), hip_rot=(14, -360 + 24, 0), chest=(4, 10, 0), look=(0, 6),
+             L={'wrist': (-0.30, -0.55, 0.45)}, L_foot=(-0.22, 0.14, 10, 0, 0), R_foot=(0.22, -0.30, 34, 20, 0))
+    end = dict(S)
+    end['hip_rot'] = (S['hip_rot'][0], -360 + S['hip_rot'][1], 0)
+    keys += [(0.84, land, 'o'), (1.10, end, 'io')]
+    return keys
+
+
+# ======================= 特殊・特式 =======================
+def hawk_keys():
+    """鷹眼・天眼：右手の 2 本の指をこめかみへ当て（目が光るのはゲーム）、頭を左から右へゆっくり巡らせて遠くを見渡し、手を下ろす"""
+    brow = P(S_BOW, chest=(0, -4, 0), look=(0, -4), R={'wrist': (-0.22, 0.50, 0.26), 'pole': (1, -0.2, -0.6)})
+    left = P(brow, hip_rot=(-6, 4, 0), chest=(-10, -4, 0), look=(-30, 0))
+    right = P(brow, hip_rot=(6, 4, 0), chest=(10, -4, 0), look=(30, 0))
+    return [(0.0, S_BOW, None), (0.16, brow, 'io'), (0.36, left, 'io'), (0.58, right, 'io'), (0.72, brow, 'io'), (0.95, S_BOW, 'io')]
+
+
+ICE_UP = _R((0.25, 0.80, 0.15), (0.05, -0.55, 0.83), (0.0, 0.83, 0.55), (1, 0.3, -0.4))       # 逆手で短劍を頭の上へ（切っ先は前下）
+ICE_DOWN = _R((0.02, -0.12, 0.72), (0.0, -0.85, 0.52), (0.0, 0.52, 0.85), (0.8, -0.4, -0.4))  # 背中へ振り下ろして刺した所
+
+
+def shadow_parts():
+    """影矢の形：風の姿（低く前へ倒れて駆ける）・背後に現れる・振りかぶる・刺す"""
+    S = STANCE
+    crouch = P(S, hip=(0.0, -0.36, 0.02), hip_rot=(10, 34, 0), chest=(0, 12, 0), look=(0, 10),
+               R=_R((0.40, -0.55, -0.05), (0.10, -0.95, 0.25), (0.0, 0.25, 0.97), (0.8, -0.6, -0.4)),
+               L={'wrist': (-0.10, -0.50, 0.60)}, L_foot=(-0.22, 0.20, 8, 0, 0), R_foot=(0.22, -0.36, 34, 30, 0))
+    wind = P(crouch, hip=(0.0, -0.18, 0.18), hip_rot=(6, 50, 0), chest=(0, 12, 0), look=(0, 20),
+             L={'wrist': (-0.20, -0.40, 0.75)}, L_foot=(-0.18, 0.34, 4, 30, 0.20), R_foot=(0.18, -0.50, 24, 80, 0.30))
+    rise = P(S, hip=(0.0, -0.06, 0.06), hip_rot=(4, 10, 0), chest=(-4, -4, 0), look=(0, 12), R_clav=10.0,
+             R=ICE_UP, L={'wrist': (0.25, 0.08, 0.85), 'pole': (-1, -0.3, 0)},
+             L_foot=(-0.18, 0.20, 8, 0, 0), R_foot=(0.20, -0.20, 26, 20, 0))
+    stab = P(rise, hip=(0.0, -0.22, 0.14), hip_rot=(-4, 26, 0), chest=(-4, 12, 0), look=(0, 22), R_clav=0.0,
+             R=ICE_DOWN, L={'wrist': (0.20, -0.10, 0.78)})
+    return crouch, wind, rise, stab
+
+
+def shadow_keys():
+    """影矢：体を右へ開いて素早く引き、放つ（0.22 秒。矢が相手に刺さる）。弓を離して低く身をかがめ、風になって駆ける（0.36 秒に短劍へ持ち替え。
+    相手の背後へ移るのはゲーム）。背後で伸び上がり、左手で相手の肩をつかんで、逆手の短劍を背中へ振り下ろす（0.86 秒）。引き抜いて構える"""
+    S = STANCE
+    crouch, wind, rise, stab = shadow_parts()
+    deep = P(stab, hip=(0.0, -0.26, 0.15), R={'grip': (0.0, -0.20, 0.70)})
+    pull = P(S, hip=(0.0, -0.18, 0.04), R=_R((0.30, -0.40, 0.30), (0.10, 0.25, 0.96), (0.95, 0, -0.3)))
+    return [(0.0, S_BOW, None), (0.08, bowp(hip=(0.0, -0.12, -0.02), yaw=60, aim=2, draw=0.05), 'io'),
+            (0.18, bowp(hip=(0.0, -0.16, -0.04), yaw=66, aim=2, draw=1.0), 'io'), (0.22, bowp(hip=(0.0, -0.16, -0.08), yaw=68, aim=0, draw=1.7), 'i'),
+            (0.30, bowp(hip=(0.0, -0.18, -0.10), yaw=66, aim=0, draw=2.0), 'o'), (0.36, crouch, 'io'), (0.48, wind, 'o'), (0.66, wind, 'l'),
+            (0.76, rise, 'o'), (0.86, stab, 'i'), (0.98, deep, 'o'), (1.14, pull, 'io'), (1.40, S, 'io')]
+
+
+def shadow2_keys():
+    """影連矢：左の相手へ放ち（0.17 秒）、体を右へ振ってもう 1 人へ放つ（0.29 秒）。風になって 1 人目の背後へ移り、逆手で背中を刺す（0.72 秒）。
+    引き抜いてまた風になり、2 人目の背後で、右の腰から背中へ真っすぐ突き刺す（1.26 秒）。引き抜いて構える"""
+    S = STANCE
+    crouch, wind, rise, stab = shadow_parts()
+    thrust_in = P(S, hip=(0.0, -0.14, 0.04), hip_rot=(30, 14, 0), chest=(10, 6, 0), look=(0, 10),
+                  R=_R((0.28, -0.50, 0.05), (0.05, 0.10, 0.99), (0.95, 0, -0.3), (0.8, -1, -0.4)), L={'wrist': (0.10, 0.02, 0.85), 'pole': (-1, -0.3, 0)},
+                  L_foot=(-0.20, 0.20, 8, 0, 0), R_foot=(0.22, -0.30, 34, 20, 0))
+    thrust = P(thrust_in, hip=(0.0, -0.24, 0.26), hip_rot=(-8, 20, 0), chest=(-8, 8, 0),
+               R=_R((-0.02, -0.25, 1.10), (0.0, -0.05, 1.0), (0.95, 0, -0.3), (0.4, -1, 0)), L={'wrist': (0.10, -0.05, 0.70)},
+               L_foot=(-0.22, 0.44, 6, 0, 0), R_foot=(0.22, -0.34, 30, 30, 0))
+    return [(0.0, S_BOW, None), (0.07, bowp(hip=(0.0, -0.12, -0.02), yaw=44, aim=2, draw=0.05, az=-22), 'io'),
+            (0.14, bowp(hip=(0.0, -0.16, -0.04), yaw=46, aim=2, draw=1.0, az=-22), 'io'), (0.17, bowp(hip=(0.0, -0.16, -0.06), yaw=46, aim=0, draw=1.6, az=-22), 'i'),
+            (0.25, bowp(hip=(0.0, -0.16, -0.06), yaw=46, aim=2, draw=0.9, az=24), 'io'), (0.29, bowp(hip=(0.0, -0.16, -0.08), yaw=46, aim=0, draw=1.7, az=24), 'i'),
+            (0.36, crouch, 'io'), (0.46, wind, 'o'), (0.56, wind, 'l'), (0.64, rise, 'o'), (0.72, stab, 'i'), (0.82, P(stab, hip=(0.0, -0.26, 0.15)), 'o'),
+            (0.92, crouch, 'io'), (1.00, wind, 'o'), (1.10, wind, 'l'), (1.18, thrust_in, 'o'), (1.26, thrust, 'i'), (1.40, P(thrust, hip=(0.0, -0.26, 0.27)), 'o'),
+            (1.58, P(S, hip=(0.0, -0.18, 0.06)), 'io'), (1.85, S, 'io')]
+
+
+def soar_keys():
+    """風翔：深く沈んで風を溜め、真上へ跳ぶ（0.24 秒。腕を上へ伸ばし、つま先まで伸びる）。昇りきる所で体を右へ開き、片膝を上げて、
+    宙で弓を引き絞って下へ射る（0.86 秒）。脚を下ろして、低く着地する（浮かせるのはゲーム）"""
+    crouch = P(S_BOW, hip=(0.0, -0.40, 0.0), hip_rot=(8, 24, 0), chest=(0, 12, 0), look=(0, 0),
+               L={'wrist': (0.20, -0.80, 0.20)}, R={'wrist': (-0.10, -0.80, 0.05)},
+               L_foot=(-0.22, 0.06, 0, 0, 0), R_foot=(0.22, -0.06, 10, 0, 0))
+    launch = P(crouch, hip=(0.0, 0.06, 0.0), hip_rot=(8, -4, 0), chest=(0, -6, 0), look=(0, -16),
+               L={'wrist': (0.10, 0.95, 0.20), 'bow_up': (0.95, 0.0, -0.30), 'bow_x': (0, 0.3, -0.95)}, R={'wrist': (-0.10, 0.95, 0.15)},
+               L_foot=(-0.10, 0.04, 0, 70, 0.10), R_foot=(0.10, -0.04, 10, 70, 0.10))
+    rising = P(launch, hip=(0.0, 0.10, 0.0), L_foot=(-0.12, 0.10, 0, 50, 0.20), R_foot=(0.12, -0.08, 10, 60, 0.18))
+    air = ((-0.22, 0.24, 10, 10, 0.50), (0.22, -0.30, 70, 50, 0.16))
+    keys = [(0.0, S_BOW, None), (0.14, crouch, 'io'), (0.24, launch, 'i'), (0.42, rising, 'o'),
+            (0.62, bowp(hip=(0.0, 0.04, -0.02), yaw=62, pitch=4, roll=-8, chest=(12, 4, 0), aim=24, draw=0.05, feet=air), 'io'),
+            (0.76, bowp(hip=(0.0, 0.04, -0.04), yaw=68, pitch=6, roll=-10, chest=(14, 6, 0), aim=30, draw=1.0, feet=air), 'io'),
+            (0.86, bowp(hip=(0.0, 0.03, -0.08), yaw=70, pitch=2, roll=-10, chest=(16, 2, 0), aim=28, draw=1.7, feet=air), 'i'),
+            (0.96, bowp(hip=(0.0, 0.02, -0.08), yaw=66, pitch=2, roll=-6, chest=(14, 2, 0), aim=24, draw=2.0, feet=air), 'o')]
+    fall = P(S_BOW, hip=(0.0, 0.0, 0.0), hip_rot=(20, 6, 0), chest=(6, 4, 0), look=(0, 14),
+             L={'wrist': (-0.30, -0.10, 0.80), 'bow_up': (0.2, 0.98, 0), 'bow_x': (0, 0, -1)}, R={'wrist': (0.40, -0.10, 0.30)},
+             L_foot=(-0.24, 0.12, 0, 20, 0.20), R_foot=(0.24, -0.16, 20, 30, 0.14))
+    land = P(fall, hip=(0.0, -0.42, 0.04), hip_rot=(14, 28, 0), chest=(4, 12, 0), look=(0, 6),
+             L={'wrist': (-0.75, -0.30, 0.25)}, R={'wrist': (0.10, -0.85, 0.20)},
+             L_foot=(-0.30, 0.18, 0, 0, 0), R_foot=(0.24, -0.34, 30, 70, 0))
+    keys += [(1.14, fall, 'io'), (1.34, land, 'i'), (1.48, P(land, hip=(0.0, -0.40, 0.04)), 'o'), (1.75, S_BOW, 'io')]
+    return keys
+
+
+def tornado_keys():
+    """龍卷（その場で回る技の決まり）：体を左へ巻いて低く沈み、両手を左の低い所へ寄せる。右へ一気に 1 回転しながら伸び上がり
+    （0.20〜0.42 秒。弓の手を外へ広げて風を巻き込む）、正面で右の手のひらを天へ突き上げ、弓の手を左へ伸ばして天を仰ぐ（0.50 秒。竜巻が立つ）"""
+    y0 = -50.0
+    coil = P(S_BOW, hip=(0.0, -0.30, 0.0), hip_rot=(y0, 14, 0), chest=(-20, 8, 0), look=(0, 4),
+             L={'wrist': (0.40, -0.45, 0.40), 'bow_up': (0.2, 0.98, 0), 'bow_x': (0, 0, -1)}, R={'wrist': (0.30, -0.55, 0.40), 'pole': (1, -0.4, 0)},
+             L_foot=(-0.26, 0.06, -20, 0, 0), R_foot=(0.26, -0.08, 0, 20, 0))
+    keys = [(0.0, S_BOW, None), (0.16, coil, 'io')]
+    WL = {'wrist': (-0.92, -0.05, 0.25), 'pole': (-0.3, -1, 0), 'bow_up': (0.0, 0.98, 0.2), 'bow_x': (0, 0, -1)}
+    WR = {'wrist': (0.92, -0.10, 0.20), 'pole': (0.3, -1, 0)}
+    n = 6
+    for i in range(1, n + 1):
+        u = i / n
+        yaw = y0 + 410 * u
+        base = P(coil, hip=(0.0, -0.30 + 0.24 * u, 0.0), hip_rot=(yaw, 10 - 8 * u, 0), chest=(4, 2, 0), look=(yaw + 20, 0),
+                 L_foot=(-0.26, 0.06, -20 + 410 * u * 0.15, 20, 0.0), R_foot=(0.26, -0.08, 410 * u * 0.15, 30, 0.04 if i < n else 0.0))
+        base['L'] = turn_spec(WL, yaw)
+        base['R'] = turn_spec(WR, yaw)
+        keys.append((0.20 + 0.22 * u, base, 'l'))
+    sky = P(S_BOW, hip=(0.0, -0.04, 0.0), hip_rot=(360, -6, 0), chest=(0, -12, 0), look=(360, -38), look_k=1.0,
+            L={'wrist': (-0.95, 0.10, 0.10), 'pole': (-0.2, -1, 0), 'bow_up': (0.0, 0.98, 0.2), 'bow_x': (0, 0, -1)},
+            R={'wrist': (0.08, 1.0, 0.10), 'pole': (1, 0, -0.3)}, R_clav=14.0,
+            L_foot=(-0.30, 0.06, 360 + 0, 0, 0), R_foot=(0.30, -0.06, 360 + 8, 0, 0))
+    keys += [(0.50, sky, 'o'), (0.90, P(sky, hip=(0.0, -0.02, 0.0), R={'wrist': (0.06, 1.02, 0.12)}), 'io'), (1.12, norm_yaw(P(S_BOW, hip=(0.0, -0.10, 0.0)), 360), 'io'),
+             (1.45, norm_yaw(S_BOW, 360), 'io')]
+    return keys
+
+
+GLIDE_FEET = ((-0.20, 0.28, 20, 20, 0.30), (0.22, -0.34, 80, 40, 0.42))
+
+
+def glide_pose(t=0.0, draw=0.0, aim=34):
+    """凌雲の宙の姿：風に乗る板に立つように、体を右へ開いて少し前へ倒し、左足を前・右足を後ろに膝を曲げる。弓は下へ向ける"""
+    b = math.sin(2 * math.pi * t)
+    return bowp(hip=(0.0, 0.02 + 0.03 * b, 0.0), yaw=64, pitch=8, roll=-8 + 5 * b, chest=(12, 4, 0), aim=aim, draw=draw, feet=GLIDE_FEET)
+
+
+def glide_draw(t):
+    """凌雲の 1 秒に 2 回射る引き方：半分（0.5 秒）ごとに 0 → 引き切る（0.20）→ 放つ（0.25）→ はねる → つがえ直す"""
+    p = (t % 0.5) / 0.5
+    if p < 0.40:
+        u = p / 0.40
+        return u * u * (3 - 2 * u)
+    if p < 0.50:
+        return 1.0 + 0.7 * (p - 0.40) / 0.10
+    if p < 0.70:
+        return 1.7 + 0.3 * (p - 0.50) / 0.20
+    u = (p - 0.70) / 0.30
+    return 2.0 * (1 - u * u * (3 - 2 * u))
+
+
+def glide_in_keys():
+    """凌雲の始め：沈んで跳び上がり、風に乗る姿になる"""
+    crouch = P(S_BOW, hip=(0.0, -0.36, 0.0), hip_rot=(10, 22, 0), chest=(0, 10, 0), look=(0, 4),
+               L={'wrist': (0.20, -0.75, 0.25)}, R={'wrist': (-0.10, -0.75, 0.05)},
+               L_foot=(-0.22, 0.06, 0, 0, 0), R_foot=(0.22, -0.06, 10, 0, 0))
+    launch = P(crouch, hip=(0.0, 0.06, 0.0), hip_rot=(20, -4, 0), chest=(4, -6, 0), look=(0, -10),
+               L={'wrist': (-0.10, 0.40, 0.80)}, R={'wrist': (0.10, 0.30, 0.50)},
+               L_foot=(-0.12, 0.06, 0, 60, 0.10), R_foot=(0.12, -0.06, 10, 60, 0.10))
+    return [(0.0, S_BOW, None), (0.14, crouch, 'io'), (0.24, launch, 'i'), (0.42, P(launch, L_foot=(-0.16, 0.20, 10, 30, 0.30), R_foot=(0.18, -0.22, 60, 40, 0.34)), 'o'),
+            (0.60, glide_pose(0.0, 0.0), 'io')]
+
+
+def glide_out_keys():
+    """凌雲の終わり：弓を下ろし、脚を下ろして低く着地し、立つ"""
+    G = glide_pose(0.0, 0.0)
+    down = P(S_BOW, hip=(0.0, 0.0, 0.0), hip_rot=(30, 6, 0), chest=(6, 4, 0), look=(0, 12),
+             L={'wrist': (-0.20, -0.30, 0.80)}, R={'wrist': (0.30, -0.30, 0.30)},
+             L_foot=(-0.26, 0.16, 10, 20, 0.22), R_foot=(0.26, -0.20, 40, 30, 0.16))
+    land = P(down, hip=(0.0, -0.38, 0.04), hip_rot=(20, 26, 0), chest=(4, 12, 0), look=(0, 6),
+             L={'wrist': (-0.70, -0.35, 0.30)}, R={'wrist': (0.20, -0.80, 0.20)},
+             L_foot=(-0.30, 0.18, 0, 0, 0), R_foot=(0.26, -0.30, 30, 50, 0))
+    return [(0.0, G, None), (0.20, down, 'io'), (0.40, land, 'i'), (0.52, P(land, hip=(0.0, -0.36, 0.04)), 'o'), (0.75, S_BOW, 'io')]
+
+
+def build(rig, sources=None, info=None):
+    """天翔弓聖の新しい技の動き（ts2_）を作る。返り値：[(ゲームの名前, action, 情報)]"""
+    import os
+    global HIP0, BALL0
+    HIP0 = rig.rest_h['Hip'].z / rig.K
+    BALL0 = rig.ball_z / rig.K
+    only = set(filter(None, os.environ.get('TS_ONLY', '').split(',')))   # 作業用：名前を書いた動きだけ作る（撮る・測るのを速く）
+    out = []
+
+    def make(name, keys, air=None, **kw):
+        """air：(始め, 終わり) の間は足もなめらかにつなぐ（宙返り・宙で回る間。step_foot は区切りごとに止まるので）"""
+        if not only or name in only:
+            def fn(t, k=keys):
+                feet = not (air and air[0] <= t <= air[1])
+                return sample_whip(k, t, feet=feet, **kw)
+            out.append(make_clip(rig, name, fn, keys[-1][0]))
+        return keys
+
+    def at_(keys, t):
+        return sample(keys, t)
+
+    make('ts2_lead', lead_keys())
+    k1 = make('ts2_n1', n1_keys())
+    k2 = make('ts2_n2', n2_keys(at_(k1, TS_CHAIN['ts2_n1'])))
+    k3 = make('ts2_n3', cut2_keys(at_(k2, TS_CHAIN['ts2_n2'])))
+    k4 = make('ts2_n4', n4_keys(at_(k3, TS_CHAIN['ts2_n3'])), air=(0.21, 0.68), lead=0.012, lag=0.015)
+    make('ts2_n5', n5_keys(norm_yaw(at_(k4, TS_CHAIN['ts2_n4']), 720)))
+    kin = make('ts2_h1_in', h1_in_keys())
+    if not only or 'ts2_h1_hold' in only:
+        out.append(make_clip(rig, 'ts2_h1_hold', lambda t: h1_full(t), 1.0, loop=True))
+    make('ts2_h1_out', h1_out_keys())
+    make('ts2_h2', h2_keys(), lead=0.015, lag=0.0)
+    make('ts2_h3', h3_keys(), air=(0.20, 0.96), lead=0.004, lag=0.0)
+    ks1 = make('ts2_s1', s1_keys(STANCE))
+    ks2 = make('ts2_s2', s2_keys(at_(ks1, TS_CHAIN['ts2_s1'])), air=(0.10, 0.42), lead=0.012, lag=0.015)
+    make('ts2_s3', s3_keys(norm_yaw(at_(ks2, TS_CHAIN['ts2_s2']), -360)), air=(0.36, 0.76), lead=0.004, lag=0.0)
+    make('ts2_hawk', hawk_keys())
+    make('ts2_shadow', shadow_keys())
+    make('ts2_shadow2', shadow2_keys())
+    make('ts2_soar', soar_keys())
+    make('ts2_tornado', tornado_keys(), air=(0.16, 0.50), lead=0.012, lag=0.0)
+    make('ts2_glide_in', glide_in_keys())
+    if not only or 'ts2_glide' in only:
+        out.append(make_clip(rig, 'ts2_glide', lambda t: glide_pose(t, glide_draw(t)), 1.0, loop=True))
+    make('ts2_glide_out', glide_out_keys())
     return out
