@@ -212,9 +212,14 @@
       ゲームでも斧槍の模型を持ち手の点で握り、柄のまわりに 180° 回して持つ（`character-view.js` の `showWeapon`。0.55 m ずらすのは模型の無い仮の槍だけ）。当たる向きを体の向きから回すのは技の表の `face`（石突の後ろ突き）、地穿・千岩の岩の槍の知らせは `fx.spikes`。
       地走・越背・越嶽背・投槍・大地割・岩城・岩槍雨は `hero-arts.js`（知らせ `earthArt`）。投げた斧槍は `f.bladeOut`、岩城の壁の輪は `controls.js` の `fortRing`（岩壁と同じ `raiseWall`）。
       見た目は `ult-hero-fx.js` の「巖嶽槍王の特殊・特式」（飛ぶ斧槍は `createWeaponModel('spear')`・鎖の根もとは `character-view.js` の `handPos`）、音は `sfx.js` の earthCrack・spearThrow・chainPull・quakeSlam。確かめは作業用の場所の `m30/speartest.mjs`（計算だけ 60 項目）と `m30/spearshot.js`（訓練場で撮る。ONLY=技）
-    - **9 回目：紅焔鎚王の動き**（2026-12-30。作って、動作監督の画面で見てもらっている所。まだゲームに入れていない）：`tools/characters/kouen_moves.py`（ko2_。戰鎚を両手で持つ＝右手は持ち手の点・左手は 0.3 m 柄頭の側。
+    - **9 回目：紅焔鎚王の動き**（2026-12-30。動作監督の画面で見てもらい、10 回目でゲームに入れた）：`tools/characters/kouen_moves.py`（ko2_。戰鎚を両手で持つ＝右手は持ち手の点・左手は 0.3 m 柄頭の側。
       鎚の面（灼天の +X の四角い面）はこぶしの甲の側を向くので、叩きつけは柄を寝かせて肘を張る `slam` と、振り下ろす途中の `down` で面を下へ向ける。面の向きは技ごとの `face` と `fix_face`）。
       面が進む向きを向いて当たるかは作業用の場所の `m31/facecheck.py`（SUM=1 で動きごとの平均）、左手が柄から離れていないかは `m28/gripcheck.py`
+    - **10 回目：紅焔鎚王をゲームへ**（2026-12-30。版 2026-12-30.2。利用者の「次行きましょう」。`docs/DESIGN.md` の「10 回目：紅焔鎚王をゲームへ」）：ko2_ を模型に焼き込み（`"moves2": "kouen_moves"`）、`KITS.blunt` を新しい動きに替えた（灼天の持つ所は前と同じ＝持ち方は変えていない）。
+      技の炎は技の表の `fx.flames`（見た目だけの知らせ）。焦背・灼背は越背と同じ流れ（`ARTS.crush`・知らせ `ARTS.crush.ev`）。咆焔・炎走・焔獄走・大爆炎・天焔は `hero-arts.js`（知らせ `fireArt`）。
+      咆焔の炎の中の矢は `heroArts.burns`（`combat.js` の `stepProjectile`）、焔獄走の炎の壁は `heroArts.step`（`combat.js` の update が毎フレーム呼ぶ）。地面の火は前からある `kindle`。
+      見た目は `ult-hero-fx.js` の「紅焔鎚王の特殊・特式」（天焔の炎の柱は紅蓮崩天と同じ筒）、炎の壁は `miracle-fx.js` の炎の舌（地面の火と同じ 1 つの形）。音は `sfx.js` の fireRoar・fireDash。
+      確かめは作業用の場所の `m32/hammertest.mjs`（計算だけ 57 項目）と `m32/hammershot.js`（訓練場で撮る。ONLY=技）
 - **英雄の名前と専用の武器**（2026-12-01。利用者が選んだ）：蒼溟聖騎（前の楯劍騎士）・紫電劍聖（劍騎士）・巖嶽槍王（長柄騎士）・紅焔鎚王（打擊騎士）・天翔弓聖（弓兵）・天啓聖者（祓魔僧）。
   中の名前（shield・sword…）と、注釈・文書の古い所の名前は前のまま（読み替える）。武器は選ばず英雄ごとに 1 つ（`LOADOUTS`・名前は `HERO_ARMS`）：
   片手劍「蒼牙」と中楯「溟淵」・雙劍「霹靂」・斧槍「穿嶽」（新しい模型まで槍の形。中は spear）・戰鎚「灼天」・長弓「天穹」と短劍「疾風」・鎚矛「聖裁」と護符「聖印」。
