@@ -733,7 +733,7 @@ blender -b --python tools/characters/make_motions.py -- source_models/motions/cr
 - `tools/characters/warhammer_moves.py`：戰鎚の技（薙擊・返擊・天墜・袈裟返・旋擊・碎顱）と、両手で持つ待機・歩き・後ろ歩き・走り。`"warhammer": true` のキャラ（打擊騎士）
 - `tools/characters/lucerne_moves.py`：長柄鎚の技（打落・撥上・大薙・車輪・碎顱）と、柄の先を持って立てる待機・歩きなど。`"lucerne": true` のキャラ（打擊騎士）
 - `tools/characters/dagger_moves.py`：短劍の技（斜斬・斬上・刺突・亂斬・雙斬・暗殺の背刺）。`"dagger": true` のキャラ（弓兵）
-- `tools/characters/soumei_moves.py`・`shiden_moves.py`・`gangaku_moves.py`・`kouen_moves.py`：英雄の戰い方の作り直しの新しい技（蒼溟聖騎 sh2_・紫電劍聖 sd2_・巖嶽槍王 gk2_・紅焔鎚王 ko2_）。`characters.json` の `"moves2"` で呼ぶ。紅焔鎚王の ko2_ も 2026-12-30 に模型に入れた（6 人のうち 4 人が新しい技）
+- `tools/characters/soumei_moves.py`・`shiden_moves.py`・`gangaku_moves.py`・`kouen_moves.py`：英雄の戰い方の作り直しの新しい技（蒼溟聖騎 sh2_・紫電劍聖 sd2_・巖嶽槍王 gk2_・紅焔鎚王 ko2_）。`characters.json` の `"moves2"` で呼ぶ。紅焔鎚王の ko2_ も 2026-12-30 に模型に入れた（6 人のうち 4 人が新しい技）。天翔弓聖の ts2_（`hayate_moves.py` の `build`）は作って動作監督の画面で見てもらっている所（まだ模型に入れていない）
 - `tools/characters/build_creature.py`：クリーチャーの体（2026-12-04）。`blender -b --python tools/characters/build_creature.py -- <名前> assets/creatures`。
   設定は `tools/characters/creatures.json`（元の模型・骨の種類・三角形・画像の大きさ・指の握り・道具を付ける点・動きの割り当て）。Meshy の骨（Mixamo の名前）は英雄と同じ名前に直し、
   動きは耕屍の模型に入った Meshy の動きと英雄の動きから、骨ごとの休みの向きの違いを直して移す（腰の高さの違いも合わせる）。腰の前後左右の動きは消し、動きごとにいちばん低い足を地面へそろえる（浮く・沈むのを直す）
