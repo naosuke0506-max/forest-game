@@ -153,6 +153,116 @@
    "loop": false,
    "speed": 0.0
   },
+  "ts2_lead": {
+   "duration": 0.4333,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_n1": {
+   "duration": 0.9333,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_n2": {
+   "duration": 0.5667,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_n3": {
+   "duration": 0.6,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_n4": {
+   "duration": 0.9667,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_n5": {
+   "duration": 1.2667,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_h1_in": {
+   "duration": 0.4,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_h1_hold": {
+   "duration": 1.0,
+   "loop": true,
+   "speed": 0.0
+  },
+  "ts2_h1_out": {
+   "duration": 0.7,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_h2": {
+   "duration": 0.9667,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_h3": {
+   "duration": 1.3,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_s1": {
+   "duration": 0.8667,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_s2": {
+   "duration": 0.8,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_s3": {
+   "duration": 1.1,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_hawk": {
+   "duration": 0.9333,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_shadow": {
+   "duration": 1.4,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_shadow2": {
+   "duration": 1.8667,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_soar": {
+   "duration": 1.7333,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_tornado": {
+   "duration": 1.4667,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_glide_in": {
+   "duration": 0.6,
+   "loop": false,
+   "speed": 0.0
+  },
+  "ts2_glide": {
+   "duration": 1.0,
+   "loop": true,
+   "speed": 0.0
+  },
+  "ts2_glide_out": {
+   "duration": 0.7333,
+   "loop": false,
+   "speed": 0.0
+  },
   "hit_l_f": {
    "duration": 0.4667,
    "loop": false,

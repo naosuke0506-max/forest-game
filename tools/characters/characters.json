@@ -113,6 +113,7 @@
       "source": "archer_hero.glb",
       "group": "bw",
       "dagger": true,
+      "moves2": "hayate_moves",
       "cape": {
         "source": "archer_cape.glb",
         "mount": "waist",
