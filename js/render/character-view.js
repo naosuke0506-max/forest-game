@@ -7,7 +7,7 @@ import { WEAPONS, DODGE, STANCE_TIME, TECHNIQUES, CRITICAL, ULT_POSE, ULT_BURST,
 import { attackStats } from '../game/combat.js';
 import { techSetOf } from '../game/techniques.js';
 import { stanceShape } from '../game/stance.js';
-import { createWeaponModel, createShieldModel, createArrowModel } from './weapons.js';
+import { createWeaponModel, createShieldModel, createArrowModel, hasWeaponModel } from './weapons.js';
 import { COVER_SPEED } from '../game/cover.js';
 import { ATTACK_KINDS } from '../game/movement.js';
 import { KITS, JUST } from '../game/kits.js';
@@ -210,8 +210,12 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     if (WEAPONS[id].kind === 'bow') {
       weaponHolder = attach('socket_bow', model, null, [0, 0, 0], BOW_HOLD);
     } else {
-      // 武器は -Z の向きへ伸びているので、+Y（刃先）へ起こす。槍は後ろ寄りを持つ
-      weaponHolder = attach('socket_R', model, [90, 0, 0], id === 'spear' ? [0, 0, 0.55] : [0, 0, 0]);
+      // 武器は -Z の向きへ伸びているので、+Y（刃先）へ起こす。仮の形の槍は後ろ寄りを持つ
+      // 斧槍「穿嶽」の模型（2026-12-30。8 回目）：柄のまわりに 180° 回して持つ（利用者の指示「ハルバートの持っている向きが上下逆」。
+      //   前は刃が上・鉤が下だった）。右手は模型の持ち手の点（石突きから 0.625 m）を握る＝新しい動き gk2_ はこの握りで作った（tools/characters/gangaku_moves.py の MOUNT）
+      const halberd = id === 'spear' && hasWeaponModel(id);
+      weaponHolder = attach('socket_R', model, [90, 0, 0], id === 'spear' && !halberd ? [0, 0, 0.55] : [0, 0, 0]);
+      if (halberd) model.setLocalEulerAngles(0, 0, 180);
       // 二刀流（雙劍）：左手にもう 1 本（模型の socket_L2。右手の持ち手の点を映した所。tools/characters/build_character.py）
       if (WEAPONS[id].dual) leftHolder = attach('socket_L2', createWeaponModel(id), [90, 0, 0]);
     }

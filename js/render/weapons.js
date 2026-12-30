@@ -35,6 +35,8 @@ export function loadWeaponModels(app, weaponIds) {
     app.assets.load(asset);
   })));
 }
+/** その武器の模型を読み込めているか（読めなかった物は仮の形） */
+export function hasWeaponModel(id) { return models.has(MODEL_FILES[id]); }
 function modelOf(id, shadows) {
   const res = models.get(MODEL_FILES[id]);
   return res ? res.instantiateRenderEntity({ castShadows: shadows, receiveShadows: true }) : null;
