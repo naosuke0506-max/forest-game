@@ -1137,7 +1137,8 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
         ailWater: 0.9, ailEarth: 1.0, ailWind: 1.0, ailHoly: 0.8, enchant: 0.45, comboShock: 1.0, comboFan: 1.0,
         whip: 1.0, step: 1.1, rockWall: 1.4, rockHit: 0.6, rockBreak: 1.2, blast: 1.4, gale: 1.2, galeDeflect: 0.6, ctrlNot: 0.35,
         diveIn: 0.9, diveOut: 1.2, mirrorOpen: 0.7, waterParry: 0.9, surf: 1.0, dragonLash: 1.3, sphereIn: 0.9, sphereBurst: 1.4, tideCall: 1.2, tideSlam: 1.6,
-        boltCage: 1.4, bladeThrow: 0.9, earthCrack: 1.3, spearThrow: 1.0, chainPull: 0.9, quakeSlam: 1.8, fireRoar: 1.7, fireDash: 1.2 }[kind] ?? 1;
+        boltCage: 1.4, bladeThrow: 0.9, earthCrack: 1.3, spearThrow: 1.0, chainPull: 0.9, quakeSlam: 1.8, fireRoar: 1.7, fireDash: 1.2,
+        windShot: 0.7, windDash: 1.0, windRise: 1.2, twister: 1.6, hawkEye: 0.6 }[kind] ?? 1;
       const d = at(src, loud, { ref: 25, max: 200 });
       if (!d) return;
       const c = audio.ctx;
@@ -1319,6 +1320,30 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
         noiseHit(d, { t: 0, dur: 1.1, type: 'bandpass', freq: 220, freqEnd: 1100, q: 0.7, attack: 0.08, gain: 0.75 });
         noiseHit(d, { t: 0, dur: 0.6, type: 'lowpass', freq: 1600, freqEnd: 250, attack: 0.002, gain: 0.5 });
         for (let i = 0; i < 12; i++) noiseHit(d, { t: R() * 0.9, dur: 0.02, type: 'highpass', freq: 2400, attack: 0.001, gain: 0.1 });
+      } else if (kind === 'windShot') {
+        // 天翔弓聖（2026-12-30 の 12 回目）：風をまとう矢を放つ（弦の音と、ひゅうっと抜ける風）
+        noiseHit(d, { t: 0, dur: 0.05, type: 'bandpass', freq: 900, q: 2, attack: 0.001, gain: 0.35 });
+        noiseHit(d, { t: 0.01, dur: 0.35, type: 'bandpass', freq: 3200, freqEnd: 1400, q: 2.2, attack: 0.01, gain: 0.4 });
+      } else if (kind === 'windDash') {
+        // 影矢：風になって相手の背後へ（短い突風が通り抜ける）
+        verb(0.3);
+        noiseHit(d, { t: 0, dur: 0.3, type: 'bandpass', freq: 1200, freqEnd: 3800, q: 1.4, attack: 0.01, gain: 0.55 });
+        noiseHit(d, { t: 0.15, dur: 0.25, type: 'bandpass', freq: 3000, freqEnd: 900, q: 1.6, attack: 0.01, gain: 0.35 });
+      } else if (kind === 'windRise') {
+        // 風翔・凌雲：足もとから吹き上がる風（低い唸りが高く昇る）
+        verb(0.45);
+        noiseHit(d, { t: 0, dur: dur, type: 'bandpass', freq: 350, freqEnd: 2200, q: 1.2, attack: 0.04, gain: 0.6 });
+        noiseHit(d, { t: 0, dur: 0.25, type: 'lowpass', freq: 600, attack: 0.003, gain: 0.45 });
+      } else if (kind === 'twister') {
+        // 龍卷：竜巻が立ち、うなり続ける（dur 秒。ゆっくり揺れる）
+        verb(0.6);
+        noiseHit(d, { t: 0, dur: 0.6, type: 'bandpass', freq: 3000, freqEnd: 500, q: 1.0, attack: 0.005, gain: 0.7 });
+        for (let i = 0; i < 4; i++) noiseHit(d, { t: 0.1 + (i * dur) / 4, dur: dur / 4 + 0.3, type: 'bandpass', freq: 450 + R() * 300, freqEnd: 700 + R() * 400, q: 1.5, attack: 0.25, gain: 0.4 });
+        toneHit(d, { t: 0, dur: dur, f0: 70, f1: 55, type: 'sine', attack: 0.3, gain: 0.25 });
+      } else if (kind === 'hawkEye') {
+        // 鷹眼・天眼：澄んだ高い音と、遠くへ広がる風
+        toneHit(d, { t: 0, dur: 0.6, f0: 1800, f1: 2400, type: 'sine', attack: 0.01, gain: 0.08 });
+        noiseHit(d, { t: 0.05, dur: 0.7, type: 'bandpass', freq: 1500, freqEnd: 600, q: 1.4, attack: 0.08, gain: 0.25 });
       } else if (kind === 'fireDash') {
         // 炎走・焔獄走：炎を引いて突っ走る（ごうっと流れる）
         verb(0.3);
@@ -1594,6 +1619,17 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
     else if (art === 'wall' && phase === 'burn') sfx.ultHero('auraBurst', null, here);
     else if (art === 'blast3' && phase === 'boom') { sfx.ultHero('blast', null, here); if (n === 2) sfx.ultHero('quakeSlam', null, here); }
     else if (art === 'pillar' && phase === 'rise') { sfx.ultHero('fireRise', null, { dur: 1.4, ...here }); sfx.ultHero('blast', null, here); }
+  });
+  // 天翔弓聖の特殊・特式と技の風（2026-12-30 の 12 回目。game/hero-arts.js・hero-moves.js の windArt）
+  combat.on('windArt', ({ fighter: f, art, phase, x, y, z, target, life }) => {
+    const here = { x, y: (y ?? f?.y ?? 0) + 0.6, z };
+    if (art === 'gust') sfx.ultHero('galeDeflect', f);
+    else if (art === 'hawk' && phase === 'open') sfx.ultHero('hawkEye', f);
+    else if ((art === 'shadow' || art === 'shadow2' || art === 'soar' || art === 'glide') && phase === 'shot') sfx.ultHero('windShot', f);
+    else if ((art === 'shadow' || art === 'shadow2') && phase === 'dash') sfx.ultHero('windDash', f);
+    else if ((art === 'shadow' || art === 'shadow2') && (phase === 'stick' || phase === 'thrust') && target) sfx.ultHero('auraBurst', null, here);
+    else if ((art === 'soar' || art === 'glide') && phase === 'start') sfx.ultHero('windRise', f, { dur: art === 'glide' ? 1.0 : 0.7 });
+    else if (art === 'tornado' && phase === 'rise') sfx.ultHero('twister', null, { dur: life || 4.5, ...here });
   });
   combat.on('controlDenied', ({ fighter }) => { if (fighter.isPlayer) sfx.ultHero('ctrlNot', fighter); });
   combat.on('ignite', ({ fighter }) => sfx.miracle('ignite', fighter));

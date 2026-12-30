@@ -1343,6 +1343,255 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
     }
   }
 
+  // ---- 天翔弓聖の特殊・特式（2026-12-30 の 12 回目。game/hero-arts.js と hero-moves.js の windArt）----
+  //   技の風（技の表の gust）：風穿＝突いた先へ伸びる風の錐・旋斬＝回る体のまわりの風の輪／鷹眼・天眼＝目の光と、まわりへ広がる見る風の輪・舞う羽根／
+  //   影矢・影連矢＝風をまとって飛ぶ矢（追う間の筋）・刺さった所の弾け・風になって移る間の渦（体は隠れる）と通った跡の筋／
+  //   風翔・凌雲＝足もとから吹き上げる風・宙を飛ぶ間に後ろへ残る 2 本の筋・舞い落ちる木の葉／龍卷＝渦を巻く大きな竜巻の筒（2 枚）と、昇る渦の筋・巻き上がる木の葉と砂ぼこり。
+  //   描画命令：竜巻の筒は立っている間だけ 2 つ（1 つの竜巻に 2 枚。同じ時に 2 つまで）。筋は線、粒は render/ult-fx.js の粒
+  const W2 = [0.9, 1, 0.94], FEATHER = [0.96, 0.98, 0.94];
+  const twistMesh = twisterMesh(device, (v) => 0.3 + 0.7 * Math.pow(v, 1.2), 40, 14, 2.4);
+  const artTwisters = Array.from({ length: 2 }, () => ({ a: makeEnt(twistMesh, waterMat([0.72, 0.98, 0.8], 0.55), 'art-twister-a'),
+    b: makeEnt(twistMesh, waterMat([0.9, 1.0, 0.93], 0.36), 'art-twister-b'), busy: false }));
+  const twistActs = [];   // { p, id, x, y, z, R, t, life, end }
+  const streaks = [];     // { pts, t, life, w, c }：通った跡の風の筋
+  const arrowLast = new WeakMap();   // 影矢の飛ぶ矢 → 前のフレームの所
+  const airTrail = new Map();        // 宙を飛ぶ人 → [{x, y, z, yaw, t}]
+  const leaf = (x, y, z, vx, vy, vz, life) => fx.spark(x, y, z, vx, vy, vz, life, 0.05 + rnd() * 0.04, rnd() < 0.6 ? leafCol() : W2, { grav: 1.5, drag: 0.5 });
+  const feather = (x, y, z) => fx.spark(x, y, z, (rnd() - 0.5) * 1.2, 0.4 + rnd() * 0.8, (rnd() - 0.5) * 1.2, 1.2 + rnd() * 0.8, 0.06 + rnd() * 0.03, FEATHER, { grav: 0.6, drag: 1.2 });
+  /** まわりへ吹き出す風（輪と木の葉） */
+  function windPuff(x, y, z, R, n = 14) {
+    fx.ring(x, y + 0.1, z, R, 0.35, WIND, 2.0);
+    fx.glow(x, y + 0.9, z, 1.6, 0.2, W2);
+    for (let i = 0; i < n; i++) { const th = rnd() * 6.28, sp = 3 + rnd() * 4; leaf(x + Math.cos(th) * 0.4, y + 0.3 + rnd() * 1.2, z + Math.sin(th) * 0.4, Math.cos(th) * sp - Math.sin(th) * 2, 1 + rnd() * 2, Math.sin(th) * sp + Math.cos(th) * 2, 0.7 + rnd() * 0.5); }
+  }
+  combat.on('windArt', (e) => {
+    const f = e.fighter, y = e.y ?? yOf(f), ph = e.phase, yaw = e.dir ?? f.yaw;
+    const fx0 = -Math.sin(yaw * DEGR), fz0 = -Math.cos(yaw * DEGR);
+    if (e.art === 'gust') {
+      const R = e.reach || 1.8, hy = y + (e.lift || 0);
+      if (ph === 'pierce') {
+        // 風穿：短劍の先から前へ伸びる風の錐（3 本の筋が先で 1 つに）
+        const ex = e.x + fx0 * (R + 1.6), ez = e.z + fz0 * (R + 1.6);
+        for (let j = 0; j < 3; j++) {
+          const pts = [];
+          for (let n = 0; n <= 8; n++) {
+            const u = n / 8, th = j * 2.094 + u * 5, r = 0.35 * (1 - u);
+            pts.push({ x: e.x + fx0 * (0.4 + (R + 1.2) * u) - fz0 * Math.cos(th) * r, y: hy + 1.15 + Math.sin(th) * r, z: e.z + fz0 * (0.4 + (R + 1.2) * u) + fx0 * Math.cos(th) * r });
+          }
+          streaks.push({ pts, t: 0, life: 0.3, w: 0.08, c: j ? WIND : W2 });
+        }
+        fx.glow(ex, hy + 1.15, ez, 1.2, 0.15, W2);
+        for (let i = 0; i < 10; i++) fx.spark(e.x + fx0 * 0.8, hy + 1.15, e.z + fz0 * 0.8, fx0 * (6 + rnd() * 6) + (rnd() - 0.5) * 2, (rnd() - 0.5) * 2, fz0 * (6 + rnd() * 6) + (rnd() - 0.5) * 2, 0.25 + rnd() * 0.2, 0.04, rnd() < 0.5 ? WIND : W2, { drag: 1.5 });
+      } else if (ph === 'spin') {
+        // 旋斬：宙で回る体のまわりの風の輪（回る向きへ流れる木の葉）
+        const s = e.n ? -1 : 1;
+        fx.ring(e.x, hy + 1.0, e.z, R, 0.25, WIND, 1.8);
+        for (let n = 0; n < 18; n++) {
+          const th = (n / 18) * 6.28, r = R * (0.6 + rnd() * 0.3);
+          leaf(e.x + Math.cos(th) * r, hy + 0.7 + rnd() * 0.8, e.z + Math.sin(th) * r, -Math.sin(th) * 6 * s, 0.5 + rnd(), Math.cos(th) * 6 * s, 0.35 + rnd() * 0.25);
+        }
+      }
+      return;
+    }
+    if (e.art === 'hawk' && ph === 'open') {
+      // 鷹眼・天眼：目が光り、見る風の輪がまわりへ広がる（天眼は 2 重で、羽根が多い）
+      const big = !!e.keen;
+      fx.glow(e.x, y + 1.65, e.z, big ? 2.2 : 1.5, 0.35, W2);
+      fx.ring(e.x, y + 0.08, e.z, big ? 14 : 9, big ? 0.9 : 0.7, WIND, 1.6, true);
+      if (big) fx.ring(e.x, y + 1.6, e.z, 6, 0.7, W2, 1.4, true);
+      for (let i = 0; i < (big ? 22 : 12); i++) { const th = rnd() * 6.28, r = 0.6 + rnd() * 1.6; feather(e.x + Math.cos(th) * r, y + 1.2 + rnd() * 1.4, e.z + Math.sin(th) * r); }
+      return;
+    }
+    if (e.art === 'shadow' || e.art === 'shadow2') {
+      if (ph === 'shot') {
+        fx.glow(e.x, e.y, e.z, 1.1, 0.15, W2);
+        for (let i = 0; i < 8; i++) burstSpark(e.x, e.y, e.z, i % 2 ? WIND : W2, 3);
+      } else if (ph === 'stick' && e.target) {
+        // 刺さった：風の弾けと、相手に絡む風の輪（ここへ移る印）
+        fx.glow(e.x, e.y, e.z, 1.4, 0.25, W2);
+        for (let i = 0; i < 16; i++) burstSpark(e.x, e.y, e.z, i % 2 ? WIND : W2, 5);
+        fx.ring(e.target.x, yOf(e.target) + 1.0, e.target.z, 0.9, 0.35, WIND, 1.4);
+      } else if (ph === 'lost') {
+        for (let i = 0; i < 8; i++) leaf(e.x, e.y, e.z, (rnd() - 0.5) * 3, rnd() * 2, (rnd() - 0.5) * 3, 0.5);
+      } else if (ph === 'dash') {
+        // 風になる：立っていた所から渦が立ち、木の葉が舞う
+        windPuff(e.x, y, e.z, 1.4, 16);
+        dust?.burst({ x: e.x, y, z: e.z, lift: 0.1 });
+      } else if (ph === 'arrive') {
+        // 背後に現れる：通った跡の 2 本の筋と、現れた所の風の輪
+        for (let j = 0; j < 2; j++) {
+          const pts = [], dx = e.x - e.x0, dz = e.z - e.z0, L = Math.hypot(dx, dz) || 1, nx = -dz / L, nz = dx / L;
+          for (let n = 0; n <= 10; n++) { const u = n / 10, s = Math.sin(u * Math.PI) * 0.5 * (j ? -1 : 1); pts.push({ x: e.x0 + dx * u + nx * s, y: lerp(e.y0, e.y, u) + 1.0 + Math.sin(u * 9 + j) * 0.15, z: e.z0 + dz * u + nz * s }); }
+          streaks.push({ pts, t: 0, life: 0.45, w: j ? 0.1 : 0.16, c: j ? W2 : WIND });
+        }
+        windPuff(e.x, y, e.z, 1.6, 12);
+      } else if ((ph === 'thrust' || ph === 'stab') && e.target) {
+        const t = e.target;
+        fx.glow(t.x, yOf(t) + 1.1, t.z, 1.6, 0.22, W2);
+        for (let i = 0; i < 16; i++) burstSpark(t.x, yOf(t) + 1.1, t.z, i % 2 ? WIND : W2, 6);
+      }
+      return;
+    }
+    if (e.art === 'soar' || e.art === 'glide') {
+      if (ph === 'start') {
+        // 足もとから吹き上げる風
+        windPuff(e.x, y, e.z, e.art === 'glide' ? 3.2 : 2.4, e.art === 'glide' ? 26 : 18);
+        for (let i = 0; i < 16; i++) { const th = rnd() * 6.28, r = rnd() * 1.2; leaf(e.x + Math.cos(th) * r, y + 0.1, e.z + Math.sin(th) * r, Math.cos(th) * 1.5, 6 + rnd() * 6, Math.sin(th) * 1.5, 0.8 + rnd() * 0.5); }
+        dust?.burst({ x: e.x, y, z: e.z, lift: 0.2 });
+      } else if (ph === 'shot') {
+        fx.glow(e.x, e.y, e.z, 1.4, 0.15, W2);
+        for (let i = 0; i < 10; i++) burstSpark(e.x, e.y, e.z, i % 2 ? WIND : W2, 4);
+      }
+      return;
+    }
+    if (e.art === 'tornado') {
+      if (ph === 'start') {
+        windPuff(e.x, y, e.z, 2.0, 12);
+      } else if (ph === 'rise') {
+        const p = artTwisters.find((it) => !it.busy);
+        if (p) { p.busy = true; p.a.e.enabled = true; p.b.e.enabled = true; }
+        twistActs.push({ p, id: e.id, x: e.x, y, z: e.z, R: e.radius || 5, t: 0, life: e.life || 4.5, end: -1 });
+        fx.ring(e.x, y + 0.1, e.z, (e.radius || 5) + 1.5, 0.5, WIND, 2.6, true);
+        fx.glow(e.x, y + 2, e.z, 4, 0.35, W2);
+        for (let i = 0; i < 40; i++) { const th = rnd() * 6.28, r = rnd() * (e.radius || 5); leaf(e.x + Math.cos(th) * r, y + 0.2, e.z + Math.sin(th) * r, -Math.sin(th) * 7, 3 + rnd() * 6, Math.cos(th) * 7, 1 + rnd() * 0.8); }
+        dust?.burst({ x: e.x, y, z: e.z, lift: 0.35 });
+      } else if (ph === 'hit' && e.target) {
+        const t = e.target;
+        for (let i = 0; i < 6; i++) burstSpark(t.x, yOf(t) + 1.0 + (t.lift || 0), t.z, i % 2 ? WIND : W2, 4);
+      } else if (ph === 'end') {
+        const T = twistActs.find((it) => it.id === e.id);
+        if (T && T.end < 0) T.end = T.t;
+      }
+    }
+  });
+  /** 毎フレーム：竜巻・影矢の飛ぶ矢・風になった体・宙を飛ぶ間の風・通った跡の筋 */
+  function updateWindArts(dt) {
+    const cp = camera.getPosition();
+    for (let i = twistActs.length - 1; i >= 0; i--) {
+      const T = twistActs[i];
+      T.t += dt;
+      // 立つ（0.4 秒で高く）→ 保つ → 消える（知らせが来てから 0.6 秒。来なければ life 秒の後）
+      const up = ease(Math.min(1, T.t / 0.4)), endT = T.end >= 0 ? T.end : T.life, out = Math.max(0, (T.t - endT) / 0.6), fade = 1 - ease(Math.min(1, out));
+      const H = lerp(2, 13, up), R = T.R * lerp(0.4, 1.1, up);
+      // カメラが筒の中に入る時は薄く（中から見ると画面がかすむ）
+      const inside = Math.hypot(cp.x - T.x, cp.z - T.z) < R * 0.9 && cp.y < T.y + H;
+      if (T.p) {
+        for (const [it, dir, sp, sc, op] of [[T.p.a, 1, 640, 1, 0.55], [T.p.b, -1, 460, 0.68, 0.36]]) {
+          it.e.setPosition(T.x, T.y - 0.05, T.z);
+          it.e.setLocalScale(R * sc, H * (sc > 0.9 ? 1 : 1.12), R * sc);
+          it.e.setEulerAngles(0, time * sp * dir, 0);
+          it.mat.emissiveMapOffset.set(0, -time * 2.6); it.mat.opacityMapOffset.set(0, -time * 2.6);
+          it.mat.opacity = op * fade * Math.min(1, T.t / 0.15) * (inside ? 0.3 : 1); it.mat.update();
+        }
+      }
+      if (fade > 0.05 && dt > 0) {
+        // 昇る渦の筋（下は細く、上は広い）
+        for (let n = 0; n < 9; n++) {
+          const v0 = ((time * 0.9 + n * 0.113) % 1), a0 = time * 9 + n * 0.7;
+          let px = 0, py = 0, pz = 0;
+          for (let j = 0; j <= 4; j++) {
+            const v = Math.min(1, v0 + j * 0.035), r = R * (0.3 + 0.7 * Math.pow(v, 1.2)) * 0.92, a = a0 + j * 0.35;
+            const x = T.x + Math.cos(a) * r, yy = T.y + v * H, z = T.z + Math.sin(a) * r;
+            if (j) { const c = 0.7 * fade * (j / 4); segment(px, py, pz, x, yy, z, 0.07 + 0.05 * v, WIND[0] * c + 0.2 * c, WIND[1] * c + 0.2 * c, WIND[2] * c + 0.2 * c); }
+            px = x; py = yy; pz = z;
+          }
+        }
+        // 巻き上がる木の葉と砂ぼこり
+        for (let n = 0; n < 4; n++) {
+          const th = rnd() * 6.28, v = rnd(), r = R * (0.3 + 0.7 * v) * (0.6 + rnd() * 0.4);
+          leaf(T.x + Math.cos(th) * r, T.y + 0.2 + v * H * 0.8, T.z + Math.sin(th) * r, -Math.sin(th) * 9, 3 + rnd() * 4, Math.cos(th) * 9, 0.45 + rnd() * 0.3);
+        }
+        if (rnd() < dt * 3) dust?.burst({ x: T.x + (rnd() - 0.5) * R, y: T.y, z: T.z + (rnd() - 0.5) * R, lift: 0.15 });
+        fx.glow(T.x, T.y + 2, T.z, 3 * fade + 1, 1e-3, W2.map((c) => c * 0.35 * fade));
+      }
+      if (out >= 1 || T.t > T.life + 2) { if (T.p) { T.p.a.e.enabled = false; T.p.b.e.enabled = false; T.p.busy = false; } twistActs.splice(i, 1); }
+    }
+    for (const f of fighters) {
+      const a = f.action, y = yOf(f), fp = f === me && firstPerson();
+      // 影矢の飛ぶ矢：風をまとう光の筋（相手を追う）
+      if (a?.kind === 'art' && (a.art === 'shadow' || a.art === 'shadow2') && a.arrows) {
+        for (const b of a.arrows) {
+          if (b.state !== 'fly') continue;
+          const L = arrowLast.get(b) || { x: f.x, y: y + 1.5, z: f.z };
+          const dx = b.x - L.x, dy = b.y - L.y, dz = b.z - L.z, d = Math.hypot(dx, dy, dz) || 1;
+          const bx = b.x - (dx / d) * 1.4, by = b.y - (dy / d) * 1.4, bz = b.z - (dz / d) * 1.4;
+          segment(bx, by, bz, b.x, b.y, b.z, 0.2, WIND[0] * 0.6, WIND[1] * 0.6, WIND[2] * 0.6);
+          segment(b.x - (dx / d) * 0.7, b.y - (dy / d) * 0.7, b.z - (dz / d) * 0.7, b.x, b.y, b.z, 0.05, 1, 1, 1);
+          fx.glow(b.x, b.y, b.z, 0.9, 1e-3, W2.map((c) => c * 0.6));
+          if (dt > 0) fx.spark(b.x, b.y, b.z, (rnd() - 0.5) * 1.5, (rnd() - 0.5) * 1.5, (rnd() - 0.5) * 1.5, 0.25, 0.035, rnd() < 0.5 ? WIND : W2, { drag: 1 });
+          arrowLast.set(b, { x: b.x, y: b.y, z: b.z });
+        }
+      }
+      // 風になって移る間：体の形の渦（体は character-view.js が隠す）
+      if (f.windForm && f.alive && !fp) {
+        for (let j = 0; j < 3; j++) {
+          let px = 0, py = 0, pz = 0;
+          for (let n = 0; n <= 10; n++) {
+            const v = n / 10, th = time * 14 + v * 6 + j * 2.094, r = 0.35 + Math.sin(v * Math.PI) * 0.25;
+            const x = f.x + Math.cos(th) * r, yy = y + 0.1 + v * 1.7, z = f.z + Math.sin(th) * r;
+            if (n) { const k = Math.sin(v * Math.PI); segment(px, py, pz, x, yy, z, 0.07, WIND[0] * k + 0.15 * k, WIND[1] * k + 0.15 * k, WIND[2] * k + 0.15 * k); }
+            px = x; py = yy; pz = z;
+          }
+        }
+        if (dt > 0) for (let n = 0; n < 2; n++) leaf(f.x + (rnd() - 0.5) * 0.6, y + 0.3 + rnd() * 1.4, f.z + (rnd() - 0.5) * 0.6, (rnd() - 0.5) * 2, rnd() * 2, (rnd() - 0.5) * 2, 0.4);
+        fx.glow(f.x, y + 1, f.z, 1.4, 1e-3, W2.map((c) => c * 0.5));
+      }
+      // 風翔・凌雲：足もとから吹き上げる風・宙を飛ぶ間に後ろへ残る 2 本の筋
+      const air = a?.kind === 'art' && (a.art === 'soar' || a.art === 'glide') && (f.lift || 0) > 0.3 && f.alive;
+      let tr = airTrail.get(f);
+      if (air) {
+        const hy = y + (f.lift || 0);
+        if (!tr) { tr = []; airTrail.set(f, tr); }
+        const last = tr[tr.length - 1];
+        if (!last || time - last.t > 0.04) tr.push({ x: f.x, y: hy, z: f.z, yaw: f.yaw, t: time });
+        if (!fp) {
+          // 吹き上げる風（地面から体の下まで、回りながら昇る 2 本）
+          for (let j = 0; j < 2; j++) {
+            let px = 0, py = 0, pz = 0;
+            for (let n = 0; n <= 12; n++) {
+              const v = n / 12, th = time * 11 + v * 7 + j * Math.PI, r = 0.9 - v * 0.5;
+              const x = f.x + Math.cos(th) * r, yy = y + v * Math.max(0.2, (f.lift || 0) - 0.1), z = f.z + Math.sin(th) * r;
+              if (n) { const k = 0.55 * Math.sin(v * Math.PI); segment(px, py, pz, x, yy, z, 0.06, WIND[0] * k, WIND[1] * k, WIND[2] * k); }
+              px = x; py = yy; pz = z;
+            }
+          }
+        }
+        if (dt > 0 && rnd() < dt * 14) leaf(f.x + (rnd() - 0.5) * 1.4, hy + 0.5 + rnd(), f.z + (rnd() - 0.5) * 1.4, (rnd() - 0.5) * 1.5, -1 - rnd(), (rnd() - 0.5) * 1.5, 1.2);
+      }
+      if (tr) {
+        while (tr.length && time - tr[0].t > 0.6) tr.shift();
+        if (!tr.length && !air) { airTrail.delete(f); continue; }
+        // 肩の左右から後ろへ流れる 2 本（三人称・相手の画面。自分の一人称では見えない所）
+        if (!fp) for (const side of [-1, 1]) {
+          for (let n = 1; n < tr.length; n++) {
+            const p = tr[n - 1], q = tr[n], k = 1 - (time - q.t) / 0.6;
+            const rp = p.yaw * DEGR, rq = q.yaw * DEGR;
+            segment(p.x + Math.cos(rp) * 0.45 * side, p.y + 1.35, p.z - Math.sin(rp) * 0.45 * side, q.x + Math.cos(rq) * 0.45 * side, q.y + 1.35, q.z - Math.sin(rq) * 0.45 * side,
+              0.06 + 0.06 * k, WIND[0] * k * 0.7 + 0.15 * k, WIND[1] * k * 0.7 + 0.15 * k, WIND[2] * k * 0.7 + 0.15 * k);
+          }
+        }
+      }
+    }
+    // 風の矢（三連・天翔射・宙からの矢）：細い風の筋が後ろへ
+    for (const p of combat.projectiles) {
+      if (!p.wind || p.stuck || p.storm) continue;
+      const sp = Math.hypot(p.vx, p.vy, p.vz) || 1, dx = p.vx / sp, dy = p.vy / sp, dz = p.vz / sp;
+      const back = Math.min(2.2, Math.hypot(p.x - p.x0, p.y - p.y0, p.z - p.z0));
+      segment(p.x - dx * back, p.y - dy * back, p.z - dz * back, p.x, p.y, p.z, 0.12, WIND[0] * 0.5, WIND[1] * 0.5, WIND[2] * 0.5);
+    }
+    // 通った跡の筋
+    for (let i = streaks.length - 1; i >= 0; i--) {
+      const S = streaks[i];
+      S.t += dt;
+      const k = Math.max(0, 1 - S.t / S.life);
+      for (let j = 1; j < S.pts.length; j++) {
+        const a = S.pts[j - 1], b = S.pts[j], c = k * (0.5 + 0.5 * (j / S.pts.length));
+        segment(a.x, a.y, a.z, b.x, b.y, b.z, S.w * (0.4 + 0.6 * k), S.c[0] * c + 0.15 * c, S.c[1] * c + 0.15 * c, S.c[2] * c + 0.15 * c);
+      }
+      if (S.t >= S.life) streaks.splice(i, 1);
+    }
+  }
+
   /** 毎フレーム：技の間の体に付いた物・残る筋・水龍・水たまり */
   function updateArts(dt) {
     for (const f of fighters) {
@@ -1712,6 +1961,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       updateThunderArts(dt);   // 紫電劍聖の特殊・特式の雷
       updateEarthArts(dt);     // 巖嶽槍王の特殊・特式（飛ぶ斧槍・岩の鎖・降る岩の槍）
       updateFireArts(dt);      // 紅焔鎚王の特殊・特式（天焔の炎の柱・咆焔の炎・炎の尾）
+      updateWindArts(dt);      // 天翔弓聖の特殊・特式（龍卷の竜巻・影矢の飛ぶ矢・風になった体・宙の風）
 
       // ---- 風（颶風一矢） ----
       for (const f of fighters) {
@@ -2075,7 +2325,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       fx.glow(x, y, z, 2.5, 0.3, [0.85, 1, 0.9]);
     },
     get stats() { return { lines: lineUsed, cages: cages.length, thrown: thrown.length, flyers: flyers.length, falls: falls.length, chips: chips.filter((c) => c.life > 0).length, active: active.length, veils: veilOf.size, spikes: spikes.length, fire: fireActs.length, firePillars: pillarActs.length, gates: gates.length,
-      whips: whips.length, blasts: blasts.length, gales: galeTubes.filter((g) => g.busy).length,
+      whips: whips.length, blasts: blasts.length, gales: galeTubes.filter((g) => g.busy).length, twisters: twistActs.length, streaks: streaks.length,
       arts: { pools: artPools.filter((x) => x.busy).length, mirrors: artMirrors.filter((x) => x.busy).length, spheres: artSpheres.filter((x) => x.busy).length,
         crests: artCrests.filter((x) => x.busy).length + artCrestBodies.filter((x) => x.busy).length, dragons: dragons.length, wakes: wakes.size } }; },
   };
