@@ -220,9 +220,14 @@
       咆焔の炎の中の矢は `heroArts.burns`（`combat.js` の `stepProjectile`）、焔獄走の炎の壁は `heroArts.step`（`combat.js` の update が毎フレーム呼ぶ）。地面の火は前からある `kindle`。
       見た目は `ult-hero-fx.js` の「紅焔鎚王の特殊・特式」（天焔の炎の柱は紅蓮崩天と同じ筒）、炎の壁と技の一瞬の炎（`flare`。火の粉だけだと明るい地面で金色の粒に見えた）は `miracle-fx.js` の炎の舌（地面の火と同じ 1 つの形）。音は `sfx.js` の fireRoar・fireDash。
       確かめは作業用の場所の `m32/hammertest.mjs`（計算だけ 57 項目）と `m32/hammershot.js`（訓練場で撮る。ONLY=技）
-    - **11 回目：天翔弓聖の動き**（2026-12-30。作って、動作監督の画面で見てもらっている所。まだゲームに入れていない）：`tools/characters/hayate_moves.py` の `build`（ts2_。② の dg2_ は `build_dg2` に残した）。
+    - **11 回目：天翔弓聖の動き**（2026-12-30。動作監督の画面で見てもらい、12 回目でゲームに入れた）：`tools/characters/hayate_moves.py` の `build`（ts2_。② の dg2_ は `build_dg2` に残した）。
       短劍の技は右手・弓の技は左手。技の途中で持ち替える時刻は `SWAP`（動作監督の画面も同じ表で武器を替える）。宙返りは `flip_pose`（脚・腕を体と一緒に回す）、宙の間は足を地面へ合わせない（`make` の `air`）。
       作業用の場所の `m22/quick.py` は、弓をゲームと同じ向き（BOW_HOLD を骨の向きに直した物）で `socket_bow` に付ける。撮った絵を並べるのは `m33/tile.py`、動作監督の画面へは `m33/tools/mkart.py`
+    - **12 回目：天翔弓聖をゲームへ**（2026-12-30。版 2026-12-30.3。利用者の「次に行きましょう」。`docs/DESIGN.md` の「12 回目：天翔弓聖をゲームへ」）：ts2_ を模型に焼き込み（`"moves2": "hayate_moves"`）、`KITS.archer` を新しい動きに替えた。
+      引絞は前の弓を引く仕組みのまま、動きを技の表の `draw`（in・hold・out）に替えた（`character-view.js` の `drawClip`）。技の途中の持ち替えは技の表の `swap`、宙で射る矢は `fx.down`（体の高さ `f.lift` から斜め下へ）、跳ぶ高さの折れ線は `jump.lift`・下がる道のりは `jump.back`。
+      鷹眼・天眼・影矢・影連矢・風翔・龍卷・凌雲は `hero-arts.js`（知らせ `windArt`）。風になって移る間は `f.windForm`（傷を受けない・体を隠す）、2 m より高い間は `f.aloft`（近接が届かない）、天眼の傷 1.2 倍は `f.keenEye`。
+      龍卷は `heroArts.step` が吸い込み・打ち上げ、矢と奇跡をそらすのは `heroArts.twisterAt`（`combat.js` の旋風と同じ所）。見た目は `ult-hero-fx.js` の「天翔弓聖の特殊・特式」、音は `sfx.js` の windShot・windDash・windRise・twister・hawkEye。
+      確かめは作業用の場所の `m34/bowtest.mjs`（計算だけ 60 項目）と `m34/bowshot.js`（訓練場で撮る。ONLY=技）
 - **英雄の名前と専用の武器**（2026-12-01。利用者が選んだ）：蒼溟聖騎（前の楯劍騎士）・紫電劍聖（劍騎士）・巖嶽槍王（長柄騎士）・紅焔鎚王（打擊騎士）・天翔弓聖（弓兵）・天啓聖者（祓魔僧）。
   中の名前（shield・sword…）と、注釈・文書の古い所の名前は前のまま（読み替える）。武器は選ばず英雄ごとに 1 つ（`LOADOUTS`・名前は `HERO_ARMS`）：
   片手劍「蒼牙」と中楯「溟淵」・雙劍「霹靂」・斧槍「穿嶽」（新しい模型まで槍の形。中は spear）・戰鎚「灼天」・長弓「天穹」と短劍「疾風」・鎚矛「聖裁」と護符「聖印」。
