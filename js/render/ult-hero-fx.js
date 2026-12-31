@@ -1357,6 +1357,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
   const twistActs = [];   // { p, id, x, y, z, R, t, life, end }
   const streaks = [];     // { pts, t, life, w, c }：通った跡の風の筋
   const arrowLast = new WeakMap();   // 影矢の飛ぶ矢 → 前のフレームの所
+  const unwound = new WeakSet();     // 刺さって風にほどけた矢（1 度だけ粒を出す）
   const airTrail = new Map();        // 宙を飛ぶ人 → [{x, y, z, yaw, t}]
   const leaf = (x, y, z, vx, vy, vz, life) => fx.spark(x, y, z, vx, vy, vz, life, 0.05 + rnd() * 0.04, rnd() < 0.6 ? leafCol() : W2, { grav: 1.5, drag: 0.5 });
   /** 広がる細い輪（線の輪。r1 m まで life 秒で広がって消える。w は線の太さ） */
@@ -1605,6 +1606,12 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
     }
     // 風の矢（三連・天翔射・宙からの矢）：細い風の筋が後ろへ
     for (const p of combat.projectiles) {
+      // 刺さった風の矢は 1.2 秒で消える（combat.js）。消える少し前に小さな風になってほどける
+      if (p.el === 'wind' && p.stuck > 1.05 && !unwound.has(p)) {
+        unwound.add(p);
+        fx.glow(p.x, p.y + 0.1, p.z, 0.6, 0.2, W2);
+        for (let i = 0; i < 6; i++) fx.spark(p.x, p.y + 0.1, p.z, (rnd() - 0.5) * 2, 0.6 + rnd() * 1.2, (rnd() - 0.5) * 2, 0.35 + rnd() * 0.2, 0.035, i % 2 ? WIND : W2, { drag: 2 });
+      }
       if (!p.wind || p.stuck || p.storm) continue;
       const sp = Math.hypot(p.vx, p.vy, p.vz) || 1, dx = p.vx / sp, dy = p.vy / sp, dz = p.vz / sp;
       const back = Math.min(2.2, Math.hypot(p.x - p.x0, p.y - p.y0, p.z - p.z0));

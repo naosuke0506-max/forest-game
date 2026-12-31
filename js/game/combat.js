@@ -2135,6 +2135,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
    *   天翔弓聖の技（2026-12-30 の 12 回目）：at この相手へ向ける（疾風の締め・bot の宙からの矢）・pitch 見る向きの代わりの上下の度（宙から前の下へ）・
    *   lift 矢の出る所を上げる m（浮いた体の高さ）・el と buildup 当たると属性を溜める・wind 風の矢（見た目）
    */
+  const WIND_ARROW_STAY = 1.2;   // 風の矢が刺さってから消えるまでの秒
   function fire(f, w, power, opts = null) {
     const yaw = f.yaw * DEG, pitch = (opts?.pitch != null ? opts.pitch : f.pitch || 0) * DEG, up = opts?.lift || 0;
     // 貫く矢（f.pierceArrow が付いているときの 1 本）：人も木も壁も貫く（傷 2 倍・防禦できない。速く飛ぶ）。
@@ -2207,7 +2208,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   }
 
   function stepProjectile(p, dt) {
-    if (p.stuck) { p.stuck += dt; return p.kind === 'axe' ? axeOnGround(p) : p.stuck < 6; }   // 斧屍の手斧は、拾うまで残る
+    // 斧屍の手斧は、拾うまで残る。天翔弓聖の風の矢（el 'wind'）は刺さって 1.2 秒で風にほどけて消える
+    //   （矢は 1 本で描画命令が 3〜4 つ。凌雲・天翔射は矢が多く、6 秒残すと描画命令が 30 ほど増えた）
+    if (p.stuck) { p.stuck += dt; return p.kind === 'axe' ? axeOnGround(p) : p.stuck < (p.el === 'wind' ? WIND_ARROW_STAY : 6); }
     p.life -= dt;
     if (p.life <= 0) return false;
     const ox = p.x, oz = p.z;
