@@ -1350,8 +1350,10 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
   //   描画命令：竜巻の筒は立っている間だけ 2 つ（1 つの竜巻に 2 枚。同じ時に 2 つまで）。筋は線、粒は render/ult-fx.js の粒
   const W2 = [0.9, 1, 0.94], FEATHER = [0.96, 0.98, 0.94];
   const twistMesh = twisterMesh(device, (v) => 0.3 + 0.7 * Math.pow(v, 1.2), 40, 14, 2.4);
-  const artTwisters = Array.from({ length: 2 }, () => ({ a: makeEnt(twistMesh, waterMat([0.72, 0.98, 0.8], 0.55), 'art-twister-a'),
-    b: makeEnt(twistMesh, waterMat([0.9, 1.0, 0.93], 0.36), 'art-twister-b'), busy: false }));
+  // 外の筒は砂ぼこりの濃い灰緑（明るい空の前でも見える）、内の筒は明るい風の色（暗い所で見える）。
+  //   （前は両方とも明るい緑で薄く、昼の空の前ではほとんど見えなかった）
+  const artTwisters = Array.from({ length: 2 }, () => ({ a: makeEnt(twistMesh, waterMat([0.4, 0.47, 0.41], 0.85), 'art-twister-a'),
+    b: makeEnt(twistMesh, waterMat([0.86, 0.97, 0.88], 0.6), 'art-twister-b'), busy: false }));
   const twistActs = [];   // { p, id, x, y, z, R, t, life, end }
   const streaks = [];     // { pts, t, life, w, c }：通った跡の風の筋
   const arrowLast = new WeakMap();   // 影矢の飛ぶ矢 → 前のフレームの所
@@ -1378,7 +1380,13 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
             const u = n / 8, th = j * 2.094 + u * 5, r = 0.35 * (1 - u);
             pts.push({ x: e.x + fx0 * (0.4 + (R + 1.2) * u) - fz0 * Math.cos(th) * r, y: hy + 1.15 + Math.sin(th) * r, z: e.z + fz0 * (0.4 + (R + 1.2) * u) + fx0 * Math.cos(th) * r });
           }
-          streaks.push({ pts, t: 0, life: 0.3, w: 0.08, c: j ? WIND : W2 });
+          streaks.push({ pts, t: 0, life: 0.42, w: j ? 0.12 : 0.17, c: j ? WIND : W2 });
+        }
+        // 先で弾ける空気の輪（突いた向きに立つ輪。明るい地面の上でも見えるよう太く）
+        for (const [d, r, w] of [[R + 0.5, 0.55, 0.14], [R + 1.3, 0.9, 0.09]]) {
+          const pts = [], cx = e.x + fx0 * d, cz = e.z + fz0 * d;
+          for (let n = 0; n <= 16; n++) { const th = (n / 16) * 6.283; pts.push({ x: cx - fz0 * Math.cos(th) * r, y: hy + 1.15 + Math.sin(th) * r, z: cz + fx0 * Math.cos(th) * r }); }
+          streaks.push({ pts, t: 0, life: 0.38, w, c: WIND });
         }
         fx.glow(ex, hy + 1.15, ez, 1.2, 0.15, W2);
         for (let i = 0; i < 10; i++) fx.spark(e.x + fx0 * 0.8, hy + 1.15, e.z + fz0 * 0.8, fx0 * (6 + rnd() * 6) + (rnd() - 0.5) * 2, (rnd() - 0.5) * 2, fz0 * (6 + rnd() * 6) + (rnd() - 0.5) * 2, 0.25 + rnd() * 0.2, 0.04, rnd() < 0.5 ? WIND : W2, { drag: 1.5 });
@@ -1397,8 +1405,10 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       // 鷹眼・天眼：目が光り、見る風の輪がまわりへ広がる（天眼は 2 重で、羽根が多い）
       const big = !!e.keen;
       fx.glow(e.x, y + 1.65, e.z, big ? 2.2 : 1.5, 0.35, W2);
-      fx.ring(e.x, y + 0.08, e.z, big ? 14 : 9, big ? 0.9 : 0.7, WIND, 1.6, true);
-      if (big) fx.ring(e.x, y + 1.6, e.z, 6, 0.7, W2, 1.4, true);
+      // 広がる見る風の輪（細い輪を 2 つ。太い輪は明るい地面の上で白い帯に見えた）
+      fx.ring(e.x, y + 0.08, e.z, big ? 14 : 9, big ? 0.9 : 0.7, WIND, 1.6);
+      fx.ring(e.x, y + 0.08, e.z, big ? 9 : 6, big ? 0.7 : 0.55, W2, 1.8);
+      if (big) fx.ring(e.x, y + 1.6, e.z, 6, 0.7, W2, 1.4);
       for (let i = 0; i < (big ? 22 : 12); i++) { const th = rnd() * 6.28, r = 0.6 + rnd() * 1.6; feather(e.x + Math.cos(th) * r, y + 1.2 + rnd() * 1.4, e.z + Math.sin(th) * r); }
       return;
     }
@@ -1451,7 +1461,8 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         const p = artTwisters.find((it) => !it.busy);
         if (p) { p.busy = true; p.a.e.enabled = true; p.b.e.enabled = true; }
         twistActs.push({ p, id: e.id, x: e.x, y, z: e.z, R: e.radius || 5, t: 0, life: e.life || 4.5, end: -1 });
-        fx.ring(e.x, y + 0.1, e.z, (e.radius || 5) + 1.5, 0.5, WIND, 2.6, true);
+        fx.ring(e.x, y + 0.1, e.z, (e.radius || 5) + 1.5, 0.5, WIND, 2.6);
+        fx.ring(e.x, y + 0.1, e.z, (e.radius || 5) * 0.7, 0.4, W2, 2.2);
         fx.glow(e.x, y + 2, e.z, 4, 0.35, W2);
         for (let i = 0; i < 40; i++) { const th = rnd() * 6.28, r = rnd() * (e.radius || 5); leaf(e.x + Math.cos(th) * r, y + 0.2, e.z + Math.sin(th) * r, -Math.sin(th) * 7, 3 + rnd() * 6, Math.cos(th) * 7, 1 + rnd() * 0.8); }
         dust?.burst({ x: e.x, y, z: e.z, lift: 0.35 });
@@ -1476,7 +1487,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       // カメラが筒の中に入る時は薄く（中から見ると画面がかすむ）
       const inside = Math.hypot(cp.x - T.x, cp.z - T.z) < R * 0.9 && cp.y < T.y + H;
       if (T.p) {
-        for (const [it, dir, sp, sc, op] of [[T.p.a, 1, 640, 1, 0.55], [T.p.b, -1, 460, 0.68, 0.36]]) {
+        for (const [it, dir, sp, sc, op] of [[T.p.a, 1, 640, 1, 0.85], [T.p.b, -1, 460, 0.68, 0.6]]) {
           it.e.setPosition(T.x, T.y - 0.05, T.z);
           it.e.setLocalScale(R * sc, H * (sc > 0.9 ? 1 : 1.12), R * sc);
           it.e.setEulerAngles(0, time * sp * dir, 0);
@@ -1485,14 +1496,14 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         }
       }
       if (fade > 0.05 && dt > 0) {
-        // 昇る渦の筋（下は細く、上は広い）
-        for (let n = 0; n < 9; n++) {
-          const v0 = ((time * 0.9 + n * 0.113) % 1), a0 = time * 9 + n * 0.7;
+        // 昇る渦の筋（下は細く、上は広い）。細く・淡く・数を多く（前は 9 本の白い太い線で、切れた白い破線に見えた）
+        for (let n = 0; n < 14; n++) {
+          const v0 = ((time * 0.7 + n * 0.0714) % 1), a0 = time * 7 + n * 1.3;
           let px = 0, py = 0, pz = 0;
-          for (let j = 0; j <= 4; j++) {
-            const v = Math.min(1, v0 + j * 0.035), r = R * (0.3 + 0.7 * Math.pow(v, 1.2)) * 0.92, a = a0 + j * 0.35;
+          for (let j = 0; j <= 7; j++) {
+            const v = Math.min(1, v0 + j * 0.022), r = R * (0.3 + 0.7 * Math.pow(v, 1.2)) * 0.96, a = a0 + j * 0.22;
             const x = T.x + Math.cos(a) * r, yy = T.y + v * H, z = T.z + Math.sin(a) * r;
-            if (j) { const c = 0.7 * fade * (j / 4); segment(px, py, pz, x, yy, z, 0.07 + 0.05 * v, WIND[0] * c + 0.2 * c, WIND[1] * c + 0.2 * c, WIND[2] * c + 0.2 * c); }
+            if (j) { const c = 0.42 * fade * Math.sin((j / 7) * Math.PI); segment(px, py, pz, x, yy, z, 0.04 + 0.04 * v, WIND[0] * c + 0.06 * c, WIND[1] * c + 0.06 * c, WIND[2] * c + 0.06 * c); }
             px = x; py = yy; pz = z;
           }
         }
@@ -1514,9 +1525,23 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
           if (b.state !== 'fly') continue;
           const L = arrowLast.get(b) || { x: f.x, y: y + 1.5, z: f.z };
           const dx = b.x - L.x, dy = b.y - L.y, dz = b.z - L.z, d = Math.hypot(dx, dy, dz) || 1;
-          const bx = b.x - (dx / d) * 1.4, by = b.y - (dy / d) * 1.4, bz = b.z - (dz / d) * 1.4;
-          segment(bx, by, bz, b.x, b.y, b.z, 0.2, WIND[0] * 0.6, WIND[1] * 0.6, WIND[2] * 0.6);
-          segment(b.x - (dx / d) * 0.7, b.y - (dy / d) * 0.7, b.z - (dz / d) * 0.7, b.x, b.y, b.z, 0.05, 1, 1, 1);
+          // 後ろほど細く薄い尾（4 つに分けて細める）と、まわりを巻く細い風の筋
+          const ux = dx / d, uy = dy / d, uz = dz / d;
+          let qx = -uz, qz = ux; const qn = Math.hypot(qx, qz) || 1; qx /= qn; qz /= qn;   // 横の向き
+          for (let n = 0; n < 4; n++) {
+            const a0 = 0.4 * n, a1 = 0.4 * (n + 1), k = 1 - n / 4;
+            segment(b.x - ux * a1, b.y - uy * a1, b.z - uz * a1, b.x - ux * a0, b.y - uy * a0, b.z - uz * a0, 0.04 + 0.1 * k, WIND[0] * 0.55 * k, WIND[1] * 0.55 * k, WIND[2] * 0.55 * k);
+          }
+          for (let j = 0; j < 2; j++) {
+            let px = 0, py = 0, pz = 0;
+            for (let n = 0; n <= 8; n++) {
+              const u = n * 0.22, th = time * 30 + u * 7 + j * Math.PI, r = 0.12 + u * 0.06;
+              const x = b.x - ux * u + qx * Math.cos(th) * r, yy = b.y - uy * u + Math.sin(th) * r, z = b.z - uz * u + qz * Math.cos(th) * r;
+              if (n) { const k = 1 - n / 9; segment(px, py, pz, x, yy, z, 0.03, WIND[0] * k * 0.8, WIND[1] * k * 0.8, WIND[2] * k * 0.8); }
+              px = x; py = yy; pz = z;
+            }
+          }
+          segment(b.x - ux * 0.7, b.y - uy * 0.7, b.z - uz * 0.7, b.x, b.y, b.z, 0.05, 1, 1, 1);
           fx.glow(b.x, b.y, b.z, 0.9, 1e-3, W2.map((c) => c * 0.6));
           if (dt > 0) fx.spark(b.x, b.y, b.z, (rnd() - 0.5) * 1.5, (rnd() - 0.5) * 1.5, (rnd() - 0.5) * 1.5, 0.25, 0.035, rnd() < 0.5 ? WIND : W2, { drag: 1 });
           arrowLast.set(b, { x: b.x, y: b.y, z: b.z });
@@ -1545,13 +1570,15 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         const last = tr[tr.length - 1];
         if (!last || time - last.t > 0.04) tr.push({ x: f.x, y: hy, z: f.z, yaw: f.yaw, t: time });
         if (!fp) {
-          // 吹き上げる風（地面から体の下まで、回りながら昇る 2 本）
-          for (let j = 0; j < 2; j++) {
+          // 吹き上げる風（地面から体の下まで、回りながら昇る 3 本）。高さ 1 m で 1 回り弱、点を細かく
+          //   （前は点が 12 で、高く飛ぶと 1 本の線が長くまっすぐになり、稲妻のように見えた）
+          const H = Math.max(0.2, (f.lift || 0) - 0.1), N = Math.min(40, Math.max(12, Math.round(H * 6)));
+          for (let j = 0; j < 3; j++) {
             let px = 0, py = 0, pz = 0;
-            for (let n = 0; n <= 12; n++) {
-              const v = n / 12, th = time * 11 + v * 7 + j * Math.PI, r = 0.9 - v * 0.5;
-              const x = f.x + Math.cos(th) * r, yy = y + v * Math.max(0.2, (f.lift || 0) - 0.1), z = f.z + Math.sin(th) * r;
-              if (n) { const k = 0.55 * Math.sin(v * Math.PI); segment(px, py, pz, x, yy, z, 0.06, WIND[0] * k, WIND[1] * k, WIND[2] * k); }
+            for (let n = 0; n <= N; n++) {
+              const v = n / N, th = time * 9 + v * H * 5.5 + j * 2.094, r = (0.95 - v * 0.55) * (1 + 0.15 * Math.sin(time * 5 + j + v * 6));
+              const x = f.x + Math.cos(th) * r, yy = y + v * H, z = f.z + Math.sin(th) * r;
+              if (n) { const k = 0.4 * Math.sin(v * Math.PI) * (j ? 0.7 : 1); segment(px, py, pz, x, yy, z, 0.05, WIND[0] * k, WIND[1] * k, WIND[2] * k); }
               px = x; py = yy; pz = z;
             }
           }
@@ -1559,15 +1586,16 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         if (dt > 0 && rnd() < dt * 14) leaf(f.x + (rnd() - 0.5) * 1.4, hy + 0.5 + rnd(), f.z + (rnd() - 0.5) * 1.4, (rnd() - 0.5) * 1.5, -1 - rnd(), (rnd() - 0.5) * 1.5, 1.2);
       }
       if (tr) {
-        while (tr.length && time - tr[0].t > 0.6) tr.shift();
+        while (tr.length && time - tr[0].t > 0.5) tr.shift();
         if (!tr.length && !air) { airTrail.delete(f); continue; }
         // 肩の左右から後ろへ流れる 2 本（三人称・相手の画面。自分の一人称では見えない所）
         if (!fp) for (const side of [-1, 1]) {
+          // 古い所ほど早く細く薄く（k の 2 乗）。真下へ降りる時に白い 2 本の柱に見えたので、明るさも抑えた
           for (let n = 1; n < tr.length; n++) {
-            const p = tr[n - 1], q = tr[n], k = 1 - (time - q.t) / 0.6;
+            const p = tr[n - 1], q = tr[n], k0 = Math.max(0, 1 - (time - q.t) / 0.5), k = k0 * k0;
             const rp = p.yaw * DEGR, rq = q.yaw * DEGR;
             segment(p.x + Math.cos(rp) * 0.45 * side, p.y + 1.35, p.z - Math.sin(rp) * 0.45 * side, q.x + Math.cos(rq) * 0.45 * side, q.y + 1.35, q.z - Math.sin(rq) * 0.45 * side,
-              0.06 + 0.06 * k, WIND[0] * k * 0.7 + 0.15 * k, WIND[1] * k * 0.7 + 0.15 * k, WIND[2] * k * 0.7 + 0.15 * k);
+              0.025 + 0.05 * k, WIND[0] * k * 0.5, WIND[1] * k * 0.5, WIND[2] * k * 0.5);
           }
         }
       }
