@@ -105,7 +105,11 @@ export const FATAL_SPECIAL = { reach: 8, behind: 1.1, time: 0.32, aware: 60, dmg
  *   soar 風翔：go（[始め, 終わり, m]）の間に倒した横へ流れ、lift の高さ（m）へ舞い上がる。aloftAt m より高い間は近接が届かない。at 秒に前の下 down 度へ射る（捕捉していればその相手へ）
  *   tornado 龍卷：at 秒にその場へ半径 radius m の竜巻（life 秒）。中の敵を pull m/秒で芯へ吸い込み、every 秒ごとに dmg・崩、芯 core m の中は浮かせて離さない。
  *     竜巻の中を通る矢・奇跡はそれる
- *   glide 凌雲：liftIn の高さへ舞い上がり（go の間に倒した横へ）、hold 秒の間 liftHold の高さで、スティックの向きへ speed m/秒で飛びながら 0.5 秒ごとに下へ射る。liftOut で降りる
+ *   glide 凌雲：liftIn の高さへ舞い上がり（go の間に倒した横へ）、hold 秒の間 liftHold の高さで、スティックの向きへ speed m/秒で飛びながら 0.5 秒ごとに下へ射る。liftOut で降りる * 天啓聖者（2026-12-31 の 14 回目。動きは tools/characters/seisai_moves.py の tk2_）：
+ *   judge 斷罪・judge2 大斷罪：casts の秒に左の拳から光の鎖を投げる（reach m の中の敵へ、speed m/秒で追う。当たると武器の chainDmg 倍の軽い傷・聖を chainBuildup・
+ *     打つまで足が止まる＝pin）。避けられた・ジャストガードで弾かれたら、鎖は消えて技も終わる。dashes（[始め, 終わり]）の間に、鎖に引かれるように
+ *     相手のまわりを回って背中の behind m 後ろへ（半ばで swing m 外へふくらむ）。最後の 1 人は背刺を取れれば背刺、ほかは smites の秒に
+ *     鎚矛で打つ（背中側から back 倍・前から dmg 倍。聖を buildup）。大斷罪は 2 本目の鎖で 2 人目へ（いなければ同じ敵へもう一度）
  */
 export const ARTS = {
   dive: { clipIn: 'sh2_dive_in', inTime: 0.4, clipOut: 'sh2_dive_out', outTime: 0.8667, depth: -1.1, hide: [0.2, 0.1], speed: 14, swimMax: 0.8, behind: 0.9,
@@ -161,14 +165,18 @@ export const ARTS = {
   tornado: { clip: 'ts2_tornado', time: 1.4667, at: 0.42, radius: 5, life: 4.5, every: 0.5, pull: 6, core: 1.6, lift: 1.2, dmg: 0.15, buildup: 12, armor: 'heavy' },
   glide: { clipIn: 'ts2_glide_in', inTime: 0.6, clipHold: 'ts2_glide', hold: 4, clipOut: 'ts2_glide_out', outTime: 0.7333, go: [0, 0.6, 3], speed: 3.5, aloftAt: 2,
     down: 50, reach: 22, dmg: 1.0, buildup: 12,
-    liftIn: [[0, 0], [0.12, 0.5], [0.6, 10]], liftHold: [[0, 10], [1, 10.4], [2, 10], [3, 10.4], [4, 10]], liftOut: [[0, 10], [0.5, 0.8], [0.7333, 0]], armor: null },
+    liftIn: [[0, 0], [0.12, 0.5], [0.6, 10]], liftHold: [[0, 10], [1, 10.4], [2, 10], [3, 10.4], [4, 10]], liftOut: [[0, 10], [0.5, 0.8], [0.7333, 0]], armor: null },  // 天啓聖者（14 回目）
+  judge: { clip: 'tk2_judge', time: 1.5, casts: [0.16], dashes: [[0.40, 0.76]], smites: [0.90], reach: 10, speed: 60, chainDmg: 0.15, chainBuildup: 10,
+    behind: 1.0, swing: 0.6, smiteReach: 1.9, dmg: 1.6, back: 2.2, buildup: 30, push: 1.0, stun: 0.6, armor: 'super' },
+  judge2: { clip: 'tk2_judge2', time: 2.4333, casts: [0.16, 1.14], dashes: [[0.40, 0.76], [1.26, 1.60]], smites: [0.90, 1.76], reach: 10, speed: 60, chainDmg: 0.15, chainBuildup: 10,
+    behind: 1.0, swing: 0.6, smiteReach: 1.9, dmg: 1.6, back: 2.2, buildup: 30, push: 1.0, stun: 0.6, armor: 'super' },
 };
 
 // 段を作る（足りない項目はふつうの値）
 const step = (o) => ({ dmg: 1, reach: 2.1, arc: 110, power: 'l', stamina: 12, leap: 0, ...o, chain: o.chain ?? Math.min(o.time - 0.1, (o.hits?.at(-1) ?? 0.3) + 0.2) });
 
 /**
- * 6 人の技。2 回目から 1 人ずつ新しい動きに替える（蒼溟聖騎は 2026-12-29 に sh2_、紫電劍聖は同じ日に sd2_、巖嶽槍王は 2026-12-30 に gk2_、紅焔鎚王は同じ日に ko2_、天翔弓聖は同じ日に ts2_ へ替えた。天啓聖者はまだ今の模型の動き＝仮）。
+ * 6 人の技。2 回目から 1 人ずつ新しい動きに替える（蒼溟聖騎は 2026-12-29 に sh2_、紫電劍聖は同じ日に sd2_、巖嶽槍王は 2026-12-30 に gk2_、紅焔鎚王は同じ日に ko2_、天翔弓聖は同じ日に ts2_、天啓聖者は 2026-12-31 に tk2_ へ替えた）。
  * sub：副ボタンの名前、guardClip：防禦の構えの動き（模型に guard が無い天翔弓聖だけ）、lead：跳ぶ間の動き（構え）
  */
 export const KITS = {
@@ -445,35 +453,51 @@ export const KITS = {
   // ===================== 天啓聖者（鎚矛・護符・聖）：光で守りながら打ち、奇跡で癒やし、裁く =====================
   //   前の奇跡 7 つは、特殊（治癒・聖火彈・神罰雷）・特式（蘇生・淨炎・天光柱）・副（光壁）に入れた。致命の斷罪は前（全員そろえる）
   cleric: {
-    sub: '光擊', lead: 'mc_c1_in',
+    // 動きは tools/characters/seisai_moves.py の build（tk2_。2026-12-31 の 14 回目。当たる時刻は動きの中で鎚矛・拳が当たる所）。
+    // 右手に鎚矛「聖裁」、左の拳に護符「聖印」の鎖（tk2_ の技の間は護符が拳から下がる＝render/character-view.js の placeTalisman）。
+    // fx.light：聖の光の見た目（render/ult-hero-fx.js の「天啓聖者の技」。slam 着地の光の輪・smite 天槌の光の柱・ring 光輪・pillar 聖柱・palm 光掌・back 背光）
+    sub: '光擊', lead: 'tk2_lead',
     n: [
-      step({ name: '光躍', clip: 'mc_c1_out', time: 0.97, hits: [0.16], dmg: 1.4, reach: 2.0, arc: 80, power: 'h', stamina: 18, leap: 6, chain: 0.55, fx: { el: 'holy', buildup: 10 } }),
-      step({ name: '橫打', clip: 'mc_cut1', time: 0.87, hits: [0.31], dmg: 1.0, reach: 1.9, arc: 130, stamina: 16, leap: 1, chain: 0.5 }),
-      step({ name: '返打', clip: 'mc_cut2', time: 0.83, hits: [0.27], dmg: 1.0, reach: 1.9, arc: 130, stamina: 16, leap: 1, chain: 0.46 }),
-      step({ name: '打上', clip: 'mc_cut3', time: 1.17, hits: [0.56], dmg: 1.2, reach: 1.9, arc: 60, power: 'h', stamina: 18, leap: 0.5, chain: 0.85, fx: { launch: 1.0 } }),
-      step({ name: '天槌', clip: 'mc_c2', time: 1.2, hits: [0.32], dmg: 1.6, reach: 3, arc: 360, power: 'h', stamina: 22, leap: 1, chain: 0.9, fx: { el: 'holy', buildup: 30 } }),
+      // 光躍：飛びかかりの宙（lead の構え）から頭の上を越えて振り下ろし、着地と同時に地面ごと叩く
+      step({ name: '光躍', clip: 'tk2_n1', time: 0.93, hits: [0.14], dmg: 1.4, reach: 2.0, arc: 80, power: 'h', stamina: 18, leap: 6, chain: 0.55,
+        fx: { el: 'holy', buildup: 10, light: 'slam' } }),
+      step({ name: '橫打', clip: 'tk2_n2', time: 0.87, hits: [0.32], dmg: 1.0, reach: 1.9, arc: 130, stamina: 16, leap: 1, chain: 0.50 }),
+      step({ name: '返打', clip: 'tk2_n3', time: 0.87, hits: [0.25], dmg: 1.0, reach: 1.9, arc: 130, stamina: 16, leap: 1, chain: 0.48 }),
+      step({ name: '打上', clip: 'tk2_n4', time: 1.07, hits: [0.38], dmg: 1.2, reach: 1.9, arc: 60, power: 'h', stamina: 18, leap: 0.5, chain: 0.62, fx: { launch: 1.0 } }),
+      // 天槌：鎚矛を振り上げて跳び、膝を抱えて前へ宙返り（回る技の決まり「跳んで前へ進みながら回る」）、回り終わりに叩きつけて着地。まわり全部に光の柱
+      step({ name: '天槌', clip: 'tk2_n5', time: 1.33, hits: [0.60], dmg: 1.6, reach: 3, arc: 360, power: 'h', stamina: 22, leap: 1.5, chain: 1.0,
+        jump: { at: [0.20, 0.60], h: 1.5, apex: 0.45, go: 1.5, near: 1.0 }, fx: { el: 'holy', buildup: 30, light: 'smite' } }),
     ],
     h: [
-      step({ name: '聖溜', clip: 'mc_c2', time: 1.2, hits: [0.32], dmg: 1.4, reach: 2.2, arc: 100, power: 'h', stamina: 22, leap: 1, chain: 0.9,
-        charge: { in: 'mc_c1_in', hold: 'mc_c2_hold', full: 1.0, dmg: [1.2, 2.0] }, fx: { el: 'holy', buildup: 20 } }),
-      step({ name: '光輪', clip: 'cl_cast', time: 0.9, hits: [0.5], dmg: 0.9, reach: 4, arc: 360, stamina: 20, chain: 0.75, fx: { el: 'holy', buildup: 30, push: 1.0 } }),
-      step({ name: '聖柱', clip: 'cl_heaven', time: 1.4, hits: [1.0], dmg: 1.4, reach: 3.2, arc: 70, power: 'h', stamina: 22, chain: 1.2, fx: { el: 'holy', buildup: 45 } }),
+      // 聖溜：鎚矛を頭の上へ掲げ、左の拳を鎚矛の頭へ差し上げて光を溜め（in → hold）、踏み込んで振り下ろす
+      step({ name: '聖溜', clip: 'tk2_h1_out', time: 0.93, hits: [0.16], dmg: 1.4, reach: 2.2, arc: 100, power: 'h', stamina: 22, leap: 1, chain: 0.70,
+        charge: { in: 'tk2_h1_in', hold: 'tk2_h1_hold', full: 1.0, dmg: [1.2, 2.0] }, fx: { el: 'holy', buildup: 20, light: 'slam' } }),
+      // 光輪：胸の前に集めて小さく跳び、両腕を広げて 0.18 秒で 1 回転（回る技の決まり「回る瞬間だけ速く」）、まわりへ光の輪
+      step({ name: '光輪', clip: 'tk2_h2', time: 0.97, hits: [0.46], dmg: 0.9, reach: 4, arc: 360, stamina: 20, chain: 0.62,
+        jump: { at: [0.26, 0.52], h: 0.2, apex: 0.5 }, fx: { el: 'holy', buildup: 30, push: 1.0, light: 'ring' } }),
+      // 聖柱：両手で掲げて小さく跳び、地面へ突き立てる。前に光の柱が立つ
+      step({ name: '聖柱', clip: 'tk2_h3', time: 1.33, hits: [0.40], dmg: 1.4, reach: 3.2, arc: 70, power: 'h', stamina: 22, leap: 1, chain: 0.95,
+        jump: { at: [0.16, 0.40], h: 0.3, apex: 0.5, go: 0.5, near: 1.2 }, fx: { el: 'holy', buildup: 45, light: 'pillar' } }),
     ],
     s: [
-      step({ name: '光掌', clip: 'cl_cast', time: 0.9, hits: [0.5], dmg: 0.6, reach: 1.8, arc: 70, power: 'h', stamina: 14, leap: 3, chain: 0.7, fx: { drain: 30, el: 'holy', buildup: 10 } }),
-      step({ name: '背光', clip: 'cl_throw', time: 1.0, hits: [0.62], dmg: 0.7, reach: 2.2, arc: 360, stamina: 14, chain: 0.8, fx: { el: 'holy', buildup: 15 } }),
-      step({ name: '光壁', clip: 'cl_wall', time: 0.9, hits: [0.55], dmg: 0, reach: 0, arc: 0, stamina: 16, chain: 0.75, fx: { cast: 'wall', guard: [0, 0.55], topple: true } }),
+      // 光掌：左の拳を腰へ引いて踏み込み、相手の胸へ突き出す（スタミナを奪う）
+      step({ name: '光掌', clip: 'tk2_s1', time: 0.77, hits: [0.24], dmg: 0.6, reach: 1.8, arc: 70, power: 'h', stamina: 14, leap: 3, chain: 0.52,
+        fx: { drain: 30, el: 'holy', buildup: 10, light: 'palm' } }),
+      // 背光：振り向かずに肩越しに後ろを見て、左の拳を後ろへ突き出す（光は拳から後ろへ、まわりへ広がる）
+      step({ name: '背光', clip: 'tk2_s2', time: 0.70, hits: [0.22], dmg: 0.7, reach: 2.2, arc: 360, stamina: 14, chain: 0.54, fx: { el: 'holy', buildup: 15, light: 'back' } }),
+      // 光壁：左の拳で右から左へ光の線を描き、前へ押し出して壁を立てる
+      step({ name: '光壁', clip: 'tk2_s3', time: 0.90, hits: [0.55], dmg: 0, reach: 0, arc: 0, stamina: 16, chain: 0.75, fx: { cast: 'wall', guard: [0, 0.55], topple: true } }),
     ],
     //   待ち時間は特殊としては前の奇跡（35〜40 秒）より短く 20 秒（2026-12-29。利用者が決めた）
     sp: [
       { name: '治癒', kind: 'miracle', id: 'heal', cd: 20 },
-      { name: '斷罪', kind: 'fatal', cd: 20 },
+      { name: '斷罪', kind: 'fatal', art: 'judge', cd: 20, reach: 10 },   // 光の鎖で捕らえ、鎖に引かれて背後へ回り込み、後頭部へ振り下ろす（背刺）
       { name: '聖火彈', kind: 'miracle', id: 'fireball', cd: 20 },
       { name: '神罰雷', kind: 'miracle', id: 'thunder', cd: 20 },
     ],
     ex: [
       { name: '蘇生', kind: 'miracle', id: 'revive', cd: 30 },   // 衣の 30 秒に 1 回
-      { name: '大斷罪', kind: 'fatal', cd: 12 },
+      { name: '大斷罪', kind: 'fatal', art: 'judge2', cd: 12, reach: 10 },   // 斷罪の後、2 本目の鎖で 2 人目へ（最後の 1 人は背刺）
       { name: '淨炎', kind: 'miracle', id: 'flame', cd: 10 },
       { name: '天光柱', kind: 'miracle', id: 'pillar', cd: 10 },
     ],

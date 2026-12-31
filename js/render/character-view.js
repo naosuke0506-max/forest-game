@@ -283,13 +283,19 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   const hand = new pc.Vec3(), bob = new pc.Vec3(), bobPrev = new pc.Vec3(), tv = new pc.Vec3(), tAxX = new pc.Vec3(), tAxY = new pc.Vec3(), tAxZ = new pc.Vec3();
   const tMat = new pc.Mat4(), tQuat = new pc.Quat(), cPos = new pc.Vec3(), cQuat = new pc.Quat();
   let bobReady = false, glowShown = -1;
-  let held = 0, heldWant = 0;   // 0＝胸・1＝左の拳（間は飛んでいる途中）
+  let held = 0, wasMiracle = false;   // held：0＝胸・1＝左の拳（間は飛んでいる途中）
+  let tkLeft = 0;   // 新しい技（tk2_）が終わってからも、この秒の間は拳に持ったまま（連擊の段の間で胸へ戻らないように）
   function placeTalisman(dt) {
     if (!talisman) return;
     // 唱えている間（圖鑑で奇跡の動きを流している間も）は拳へ
-    const want = (directed ? MIRACLE_CLIPS.has(directed) : fighter.alive && fighter.action?.kind === 'miracle') ? 1 : 0;
-    if (want !== heldWant) {
-      heldWant = want;
+    const miracle = directed ? MIRACLE_CLIPS.has(directed) : fighter.alive && fighter.action?.kind === 'miracle';
+    // 天啓聖者の新しい技（tk2_。2026-12-31 の 14 回目）：左の拳に護符の鎖を握って振るう技なので、技の間も拳へ（光るのは奇跡だけ）
+    const tk = directed ? directed.startsWith('tk2_') : fighter.alive && !!fighter.action && current.startsWith('tk2_');
+    if (tk) tkLeft = 0.35;
+    else if (dt > 0) tkLeft = Math.max(0, tkLeft - dt);
+    const want = miracle || tk || tkLeft > 0 ? 1 : 0;
+    if (miracle !== wasMiracle) {
+      wasMiracle = miracle;
       if (!directed && !paused) fighter.talismanFlash = Math.max(fighter.talismanFlash || 0, 0.6);   // 光りながら移る
     }
     if (directed || !chestHolder) held = want;

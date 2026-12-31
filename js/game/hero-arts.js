@@ -28,6 +28,9 @@
 //   風翔（soar）：風で真上へ舞い上がり（f.aloft＝近接は届かない）、宙で引き絞って下へ射る
 //   龍卷（tornado）：その場に大きな竜巻を置く（技が終わっても life 秒残る＝step で進める）。中の敵を吸い込んで離さず、飛んで来た矢・奇跡はそらす
 //   凌雲（glide）：風に乗って 10 m まで舞い上がり、4 秒の間、宙をスティックの向きへ飛びながら下へ射続ける
+//   天啓聖者（2026-12-31 の 14 回目。docs/DESIGN.md の「14 回目：天啓聖者をゲームへ」）：
+//   斷罪・大斷罪（judge・judge2）：左の拳から光の鎖を投げて相手を捕らえ（足が止まる）、鎖に引かれるように相手のまわりを回って背後へ駆け込み、
+//     後頭部へ鎚矛を振り下ろす（背刺を取れれば背刺）。大斷罪は 1 人目を打った後、2 本目の鎖で 2 人目へ（最後の 1 人だけ背刺）
 import { WEAPONS } from './data.js';
 import { ARTS } from './kits.js';
 
@@ -276,6 +279,18 @@ export function createHeroArts(c) {
       emit('windArt', { fighter: f, art: sp.art, phase: 'start', x: f.x, y: c.yOf(f), z: f.z, dir: f.action.dir });
       return true;
     }
+    // ---- 天啓聖者（14 回目） ----
+    if (sp.art === 'judge' || sp.art === 'judge2') {
+      const reach = sp.reach ?? A.reach;
+      const t1 = c.pick(f, reach);
+      if (!t1) return false;
+      f._focus = t1;
+      f.yaw = yawTo(t1.x - f.x, t1.z - f.z);
+      f.action = { ...base, reach, stage: 0, sub: 'aim', cur: t1, done: [], chain: null };
+      setPhase(f, f.action, 'go', A.clip, A.time);
+      emit('holyArt', { fighter: f, art: sp.art, phase: 'start', x: f.x, y: c.yOf(f), z: f.z, target: t1 });
+      return true;
+    }
     if (sp.art === 'tornado') {
       arm(f, f.primary);
       f.action = { ...base, dir: f.yaw, placed: false };
@@ -317,6 +332,7 @@ export function createHeroArts(c) {
     if (a.art === 'soar') return soar(f, a, A);
     if (a.art === 'glide') return glide(f, a, A, dt);
     if (a.art === 'tornado') return tornado(f, a, A);
+    if (a.art === 'judge' || a.art === 'judge2') return judge(f, a, A, dt);
   }
   function end(f) {
     f.action = null;
@@ -1620,6 +1636,128 @@ export function createHeroArts(c) {
       c.afflict(by, 'water', A.wet, t);
     }
     emit('waterArt', { fighter: t, art: how, phase: 'parry', x: t.x, y: c.yOf(t), z: t.z, by });
+  }
+
+  // ---------------- 天啓聖者（14 回目） ----------------
+  /** 聖の傷（崩ではなく眩を溜める） */
+  function holyHit(f, t, raw, buildup, fromX, fromZ, power = 'h') {
+    const res = c.hurt(t, raw, f, { fromX, fromZ, power, kind: 'melee' });
+    if (!res || res.just || !t.alive) return res;
+    if (buildup) c.afflict(t, 'holy', buildup * (res.guarded ? 0.5 : 1), f);
+    return res;
+  }
+  /** 左の拳の辺り（光の鎖が出る所） */
+  function fistAt(f) {
+    const [fx, fz] = fwd(f.yaw), rx = -fz, rz = fx;   // 右（向きの前を右へ 90°）
+    return { x: f.x + fx * 0.5 - rx * 0.25, y: c.yOf(f) + 1.35, z: f.z + fz * 0.5 - rz * 0.25 };
+  }
+  /**
+   * 斷罪・大斷罪：投げる（aim）→ 鎖が飛ぶ（fly）→ 捕らえて引き絞る（bound）→ 鎖に引かれて背後へ（dash）→ 打つ（strike）。
+   * 大斷罪は 1 人目を打った後、次の段（stage）で 2 人目へ。最後の段で背刺を取れれば背刺（致命の特殊）
+   */
+  function judge(f, a, A, dt) {
+    const i = a.stage, n = A.casts.length;
+    if (i >= n) { if (a.t >= a.dur) end(f); return; }
+    const last = i === n - 1;
+    let t = a.cur;
+    if (a.sub === 'aim') {
+      // 2 人目：まだ打っていない近くの敵。いなければ同じ敵へもう一度。誰もいなければ、ここで終わる
+      if (!t || !foe(f, t)) {
+        t = a.cur = nextFoe(f, a.reach, a.done) || a.done.find((o) => foe(f, o) && Math.hypot(o.x - f.x, o.z - f.z) <= a.reach) || null;
+        if (!t) { end(f); return; }
+        f._focus = t;
+      }
+      f.yaw = yawTo(t.x - f.x, t.z - f.z);
+      if (a.t < A.casts[i]) return;
+      const p = fistAt(f);
+      a.chain = { ...p, t: 0 };
+      a.sub = 'fly';
+      emit('holyArt', { fighter: f, art: a.art, phase: 'throw', n: i, x: p.x, y: p.y, z: p.z, target: t, speed: A.speed });
+      return;
+    }
+    if (!t || !foe(f, t)) {
+      // 相手が倒れた・消えた：次の段へ（最後なら終わる）
+      if (a.chain) emit('holyArt', { fighter: f, art: a.art, phase: 'lost', n: i, x: a.chain.x, y: a.chain.y, z: a.chain.z });
+      a.chain = null;
+      if (last) { end(f); return; }
+      a.stage++; a.sub = 'aim'; a.cur = null;
+      return;
+    }
+    if (a.sub === 'fly') {
+      const b = a.chain;
+      b.t += dt;
+      const gx = t.x, gy = c.yOf(t) + 1.2, gz = t.z;
+      const dx = gx - b.x, dy = gy - b.y, dz = gz - b.z, d = Math.hypot(dx, dy, dz), stepL = A.speed * dt, R = c.hitRadius(t) * 0.6;
+      if (d > stepL + R && b.t < 0.5) { b.x += (dx / d) * stepL; b.y += (dy / d) * stepL; b.z += (dz / d) * stepL; return; }
+      const res = d <= stepL + R ? holyHit(f, t, weaponDmg(f) * (A.chainDmg ?? 0.15), A.chainBuildup, f.x, f.z, 'l') : null;
+      if (!res || res.just) {
+        // 避けられた・ジャストガードで弾かれた：鎖は光になって散り、技も終わる
+        emit('holyArt', { fighter: f, art: a.art, phase: 'lost', n: i, x: b.x, y: b.y, z: b.z });
+        end(f);
+        return;
+      }
+      // 捕らえた：打つまで足が止まる。背中の向きは捕らえた時の向き（回り込む所が逃げていかない）
+      c.pin(t, f, Math.max(0.3, A.smites[i] - a.t + 0.25));
+      a.backYaw = t.yaw;
+      a.sub = 'bound';
+      emit('holyArt', { fighter: f, art: a.art, phase: 'bind', n: i, x: gx, y: gy, z: gz, target: t, guarded: !!res.guarded });
+      return;
+    }
+    const [d0, d1] = A.dashes[i];
+    if (a.sub === 'bound') {
+      f.yaw = yawTo(t.x - f.x, t.z - f.z);
+      if (a.t < d0) return;
+      a.sub = 'dash';
+      a.th0 = Math.atan2(f.z - t.z, f.x - t.x);
+      a.r0 = Math.hypot(f.x - t.x, f.z - t.z);
+      emit('holyArt', { fighter: f, art: a.art, phase: 'dash', n: i, x: f.x, y: c.yOf(f), z: f.z, target: t });
+    }
+    if (a.sub === 'dash') {
+      // 鎖に引かれるように、相手のまわりを回って背中の behind m 後ろへ（半ばで swing m 外へふくらむ）
+      a.moving = true;
+      const u = Math.min(1, (a.t - d0) / Math.max(0.05, d1 - d0)), e = u * u * (3 - 2 * u);
+      const [bx, bz] = fwd(a.backYaw), r1 = c.hitRadius(t) + A.behind;
+      const th1 = Math.atan2(-bz, -bx);   // 相手から見た背中の向き
+      let dth = th1 - a.th0;
+      dth = Math.atan2(Math.sin(dth), Math.cos(dth));   // 近い回り方
+      const th = a.th0 + dth * e, r = a.r0 + (r1 - a.r0) * e + (A.swing ?? 0) * Math.sin(Math.PI * e);
+      const px = t.x + Math.cos(th) * r, pz = t.z + Math.sin(th) * r;
+      const mx = px - f.x, mz = pz - f.z;
+      if (Math.hypot(mx, mz) > 0.01) { f.yaw = yawTo(mx, mz); c.shove(f, mx, mz); }
+      if (u < 1) return;
+      a.moving = false;
+      f.yaw = yawTo(t.x - f.x, t.z - f.z);
+      a.sub = 'strike';
+      a.chain = null;
+      emit('holyArt', { fighter: f, art: a.art, phase: 'arrive', n: i, x: f.x, y: c.yOf(f), z: f.z, target: t });
+      // 最後の 1 人：背後から入れられれば背刺（致命の特殊）
+      if (last) {
+        const type = c.critical.check(f, t);
+        if (type) {
+          f.action = null; f.lift = 0;
+          c.critical.start(f, t, type);
+          c.critGuard(f); c.critGuard(t);
+          emit('holyArt', { fighter: f, art: a.art, phase: 'stab', x: f.x, y: c.yOf(f), z: f.z, target: t });
+          return;
+        }
+      }
+      return;
+    }
+    if (a.sub === 'strike') {
+      const at = A.smites[i];
+      if (a.t < at) { f.yaw = yawTo(t.x - f.x, t.z - f.z); return; }
+      // 後頭部へ振り下ろす：背中側からは深く（楯では受けられない向き）
+      if (Math.hypot(t.x - f.x, t.z - f.z) <= c.hitRadius(t) + A.smiteReach && Math.abs(c.yOf(t) - c.yOf(f)) <= 2) {
+        const behind = Math.abs(wrap(yawTo(f.x - t.x, f.z - t.z) - t.yaw)) > 90;
+        const res = holyHit(f, t, weaponDmg(f) * (behind ? A.back : A.dmg), A.buildup, f.x, f.z, 'h');
+        if (res && !res.just && t.alive) { a.hits++; if (!res.steady && !res.guarded) c.knock(t, f.x, f.z, A.push, A.stun, 0.4); }
+        emit('holyArt', { fighter: f, art: a.art, phase: 'smite', n: i, x: t.x, y: c.yOf(t), z: t.z, target: t, hit: !!res, behind });
+      } else emit('holyArt', { fighter: f, art: a.art, phase: 'smite', n: i, x: f.x, y: c.yOf(f), z: f.z, hit: false });
+      a.done.push(t);
+      a.stage++;
+      a.sub = 'aim';
+      a.cur = null;
+    }
   }
 
   return {

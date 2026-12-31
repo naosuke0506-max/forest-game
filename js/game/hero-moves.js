@@ -390,6 +390,7 @@ export function createHeroMoves(c) {
       if (f.sp) for (let i = 0; i < 4; i++) if (f.sp[i] > 0) f.sp[i] = Math.max(0, f.sp[i] - dt);
       if (f._leapLift && f.action?.kind !== 'leap') { f._leapLift = false; f.lift = 0; }
       if (f._jumpLift && !(f.action?.kind === 'attack' && f.action.jump)) { f._jumpLift = false; f.lift = 0; }   // 跳ぶ技が途切れた（ひるんだ・倒れた）
+      if (f._hopLift && f.action?.kind !== 'miracle') { f._hopLift = false; f.lift = 0; }   // 跳びながら唱える奇跡（聖火彈）が途切れた
       c.arts.tick(f, dt);   // 沈む・波に乗る技が途切れた：体を戻す。雷獄の籠を進める
     },
     /** 隠れている・壁裏から、特殊ボタンで背刺（致命の特殊の向きでなくても） */

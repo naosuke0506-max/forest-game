@@ -776,6 +776,23 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   }
 
   /** 奇跡の効き目（唱える動きの at 秒に出る） */
+  /**
+   * 奇跡を唱えながら跳ぶ（MIRACLES の hop。聖火彈は後ろへ跳びながら放つ）：at の秒の間に見た目の高さ f.lift を h m まで上げ下げし
+   * （頂は apex）、後ろへ back m 下がる（始めは速く、だんだん遅く）。途切れたら game/hero-moves.js の tick が高さを戻す
+   */
+  function miracleHop(f, a, H) {
+    const [t0, t1] = H.at;
+    if (a.t < t0) return;
+    const u = Math.min(1, (a.t - t0) / Math.max(0.05, t1 - t0)), ap = H.apex ?? 0.5;
+    const y = u < ap ? 1 - (1 - u / ap) ** 2 : 1 - ((u - ap) / (1 - ap)) ** 2;
+    f.lift = u < 1 ? H.h * Math.max(0, y) : 0;
+    f._hopLift = u < 1;
+    a.moving = u < 1;
+    const e = 1 - (1 - u) * (1 - u), k = (H.back || 0) * (e - (a.hopDone || 0));
+    a.hopDone = e;
+    if (k > 0) { const r = f.yaw * DEG; shove(f, Math.sin(r) * k, Math.cos(r) * k); }
+  }
+
   function castMiracle(f, id) {
     const M = MIRACLES[id];
     startCool(f, id);
@@ -2766,8 +2783,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
           } else if (a.kind === 'miracle') {
             // 奇跡を唱える：動きの at 秒に効き目が出る（data.js の MIRACLES）
             const M = MIRACLES[a.id];
+            if (M.hop) miracleHop(f, a, M.hop);   // 聖火彈：後ろへ跳びながら放つ（2026-12-31 の 14 回目）
             if (!a.done && a.t >= M.at) { a.done = true; castMiracle(f, a.id); }
-            if (a.t >= M.time) f.action = null;
+            if (a.t >= M.time) { f.action = null; if (f._hopLift) { f._hopLift = false; f.lift = 0; } }
           } else if (a.kind === 'revive') {
             if (a.t >= REVIVE_TIME) f.action = null;   // 蘇る動き（cl_rise）の間は何もできない
           } else if (a.kind === 'getup') {

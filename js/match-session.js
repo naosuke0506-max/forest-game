@@ -891,7 +891,8 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
    */
   const combatDriven = (f) => {
     const a = f.action, k = a?.kind;
-    if (SCRIPTED.has(k) || k === 'dodge' || k === 'ult' || k === 'control' || k === 'art' || f.huggedBy) return true;   // art：英雄の特殊・特式（潜る・滑る・波に乗る。game/hero-arts.js）   // huggedBy：叢鬼に抱えられている（2026-12-06）
+    if (SCRIPTED.has(k) || k === 'dodge' || k === 'ult' || k === 'control' || k === 'art' || f.huggedBy) return true;
+    if (k === 'miracle' && a.moving) return true;   // 跳びながら唱える奇跡（聖火彈。2026-12-31）   // art：英雄の特殊・特式（潜る・滑る・波に乗る。game/hero-arts.js）   // huggedBy：叢鬼に抱えられている（2026-12-06）
     if (f.react && f.react.push > 0 && f.react.t <= f.react.time) return true;
     return (k === 'attack' && ((a.tech?.dash && a.t <= DASH.lungeTime + 0.05) || !!a.tech?.slide)) || clawLunge(f) || assistLunge(f);
   };
