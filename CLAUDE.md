@@ -227,7 +227,7 @@
       引絞は前の弓を引く仕組みのまま、動きを技の表の `draw`（in・hold・out）に替えた（`character-view.js` の `drawClip`）。技の途中の持ち替えは技の表の `swap`、宙で射る矢は `fx.down`（体の高さ `f.lift` から斜め下へ）、跳ぶ高さの折れ線は `jump.lift`・下がる道のりは `jump.back`。
       鷹眼・天眼・影矢・影連矢・風翔・龍卷・凌雲は `hero-arts.js`（知らせ `windArt`）。風になって移る間は `f.windForm`（傷を受けない・体を隠す）、2 m より高い間は `f.aloft`（近接が届かない）、天眼の傷 1.2 倍は `f.keenEye`。
       龍卷は `heroArts.step` が吸い込み・打ち上げ、矢と奇跡をそらすのは `heroArts.twisterAt`（`combat.js` の旋風と同じ所）。見た目は `ult-hero-fx.js` の「天翔弓聖の特殊・特式」、音は `sfx.js` の windShot・windDash・windRise・twister・hawkEye。
-      確かめは作業用の場所の `m34/bowtest.mjs`（計算だけ 60 項目）と `m34/bowshot.js`（訓練場で撮る。ONLY=技）
+      確かめは作業用の場所の `m34/bowtest.mjs`（計算だけ 61 項目）と `m34/bowshot.js`（訓練場で撮る。ONLY=技）
 - **英雄の名前と専用の武器**（2026-12-01。利用者が選んだ）：蒼溟聖騎（前の楯劍騎士）・紫電劍聖（劍騎士）・巖嶽槍王（長柄騎士）・紅焔鎚王（打擊騎士）・天翔弓聖（弓兵）・天啓聖者（祓魔僧）。
   中の名前（shield・sword…）と、注釈・文書の古い所の名前は前のまま（読み替える）。武器は選ばず英雄ごとに 1 つ（`LOADOUTS`・名前は `HERO_ARMS`）：
   片手劍「蒼牙」と中楯「溟淵」・雙劍「霹靂」・斧槍「穿嶽」（新しい模型まで槍の形。中は spear）・戰鎚「灼天」・長弓「天穹」と短劍「疾風」・鎚矛「聖裁」と護符「聖印」。

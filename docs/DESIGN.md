@@ -4271,7 +4271,7 @@ Claude が 2 つの案（Cloudflare で続ける＝鍵を作り直してもら�
   - 龍卷の竜巻の筒が昼の空の前でほとんど見えなかった → 外の筒を砂ぼこりの濃い灰緑・内の筒を明るい風の色にし、濃くした。渦の筋は細く淡く本数を多く（白い破線に見えた）
   - 天翔射・凌雲は矢が多い（矢は 1 本で描画命令が 3〜4 つ。刺さった矢は 6 秒残るので、凌雲の後は描画命令が 30 ほど増えた） → 風の矢（el 'wind'）は刺さって 1.2 秒で小さな風の粒になって消える（`combat.js` の `WIND_ARROW_STAY`）。ほかの矢は前のまま 6 秒
   - 鷹眼の撮った絵で、体温の形が相手のいない所に出ていた → 撮る道具が、体温の形を描いた後にカメラを動かしていたため（ゲームの中では起きない）。鷹眼はゲームのカメラのまま撮った
-- 確かめ：作業用の場所の `m34/bowtest.mjs`（計算だけ 60 項目）・m32 の hammertest・m30 の speartest・m27 の swordtest・m26 の arttest・m24 の kittest・chaintest・assisttest2、m25 の jumptest。本物のページは `m34/bowshot.js`（訓練場で技を撮る。ONLY=技）
+- 確かめ：作業用の場所の `m34/bowtest.mjs`（計算だけ 61 項目）・m32 の hammertest・m30 の speartest・m27 の swordtest・m26 の arttest・m24 の kittest・chaintest・assisttest2、m25 の jumptest。本物のページは `m34/bowshot.js`（訓練場で技を撮る。ONLY=技）
 
 ## ❓ 確認が要ること
 
