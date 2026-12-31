@@ -1359,6 +1359,8 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
   const arrowLast = new WeakMap();   // 影矢の飛ぶ矢 → 前のフレームの所
   const airTrail = new Map();        // 宙を飛ぶ人 → [{x, y, z, yaw, t}]
   const leaf = (x, y, z, vx, vy, vz, life) => fx.spark(x, y, z, vx, vy, vz, life, 0.05 + rnd() * 0.04, rnd() < 0.6 ? leafCol() : W2, { grav: 1.5, drag: 0.5 });
+  /** 広がる細い輪（線の輪。r1 m まで life 秒で広がって消える。w は線の太さ） */
+  const waveRing = (x, y, z, r1, life, w, c) => streaks.push({ ring: true, x, y, z, r0: 0.4, r1, t: 0, life, w, c });
   const feather = (x, y, z) => fx.spark(x, y, z, (rnd() - 0.5) * 1.2, 0.4 + rnd() * 0.8, (rnd() - 0.5) * 1.2, 1.2 + rnd() * 0.8, 0.06 + rnd() * 0.03, FEATHER, { grav: 0.6, drag: 1.2 });
   /** まわりへ吹き出す風（輪と木の葉） */
   function windPuff(x, y, z, R, n = 14) {
@@ -1406,9 +1408,9 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       const big = !!e.keen;
       fx.glow(e.x, y + 1.65, e.z, big ? 2.2 : 1.5, 0.35, W2);
       // 広がる見る風の輪（細い輪を 2 つ。太い輪は明るい地面の上で白い帯に見えた）
-      fx.ring(e.x, y + 0.08, e.z, big ? 14 : 9, big ? 0.9 : 0.7, WIND, 1.6);
-      fx.ring(e.x, y + 0.08, e.z, big ? 9 : 6, big ? 0.7 : 0.55, W2, 1.8);
-      if (big) fx.ring(e.x, y + 1.6, e.z, 6, 0.7, W2, 1.4);
+      waveRing(e.x, y + 0.1, e.z, big ? 14 : 9, big ? 0.9 : 0.7, 0.16, WIND);
+      waveRing(e.x, y + 0.1, e.z, big ? 9 : 6, big ? 0.7 : 0.55, 0.1, W2);
+      if (big) waveRing(e.x, y + 1.6, e.z, 6, 0.7, 0.08, W2);
       for (let i = 0; i < (big ? 22 : 12); i++) { const th = rnd() * 6.28, r = 0.6 + rnd() * 1.6; feather(e.x + Math.cos(th) * r, y + 1.2 + rnd() * 1.4, e.z + Math.sin(th) * r); }
       return;
     }
@@ -1461,8 +1463,8 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         const p = artTwisters.find((it) => !it.busy);
         if (p) { p.busy = true; p.a.e.enabled = true; p.b.e.enabled = true; }
         twistActs.push({ p, id: e.id, x: e.x, y, z: e.z, R: e.radius || 5, t: 0, life: e.life || 4.5, end: -1 });
-        fx.ring(e.x, y + 0.1, e.z, (e.radius || 5) + 1.5, 0.5, WIND, 2.6);
-        fx.ring(e.x, y + 0.1, e.z, (e.radius || 5) * 0.7, 0.4, W2, 2.2);
+        waveRing(e.x, y + 0.1, e.z, (e.radius || 5) + 1.5, 0.5, 0.2, WIND);
+        waveRing(e.x, y + 0.1, e.z, (e.radius || 5) * 0.7, 0.4, 0.12, W2);
         fx.glow(e.x, y + 2, e.z, 4, 0.35, W2);
         for (let i = 0; i < 40; i++) { const th = rnd() * 6.28, r = rnd() * (e.radius || 5); leaf(e.x + Math.cos(th) * r, y + 0.2, e.z + Math.sin(th) * r, -Math.sin(th) * 7, 3 + rnd() * 6, Math.cos(th) * 7, 1 + rnd() * 0.8); }
         dust?.burst({ x: e.x, y, z: e.z, lift: 0.35 });
@@ -1570,15 +1572,16 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         const last = tr[tr.length - 1];
         if (!last || time - last.t > 0.04) tr.push({ x: f.x, y: hy, z: f.z, yaw: f.yaw, t: time });
         if (!fp) {
-          // 吹き上げる風（地面から体の下まで、回りながら昇る 3 本）。高さ 1 m で 1 回り弱、点を細かく
-          //   （前は点が 12 で、高く飛ぶと 1 本の線が長くまっすぐになり、稲妻のように見えた）
-          const H = Math.max(0.2, (f.lift || 0) - 0.1), N = Math.min(40, Math.max(12, Math.round(H * 6)));
-          for (let j = 0; j < 3; j++) {
+          // 吹き上げる風：地面から体の下へ駆け上がる短い風の筋 8 本（下は広く、上は細く）。
+          //   （前は地面から体まで続く 3 本のらせんで、稲妻 → 縄のように見えた。短い筋が昇っていくと、風が吹き上がって見える）
+          const H = Math.max(0.2, (f.lift || 0) - 0.1);
+          for (let j = 0; j < 8; j++) {
+            const v0 = ((time * 1.6 + j * 0.125) % 1) * 0.85, a0 = j * 2.39 + time * 3;
             let px = 0, py = 0, pz = 0;
-            for (let n = 0; n <= N; n++) {
-              const v = n / N, th = time * 9 + v * H * 5.5 + j * 2.094, r = (0.95 - v * 0.55) * (1 + 0.15 * Math.sin(time * 5 + j + v * 6));
-              const x = f.x + Math.cos(th) * r, yy = y + v * H, z = f.z + Math.sin(th) * r;
-              if (n) { const k = 0.4 * Math.sin(v * Math.PI) * (j ? 0.7 : 1); segment(px, py, pz, x, yy, z, 0.05, WIND[0] * k, WIND[1] * k, WIND[2] * k); }
+            for (let n = 0; n <= 6; n++) {
+              const v = v0 + n * 0.025, th = a0 + n * 0.22, r = 1.3 - 0.95 * v;
+              const x = f.x + Math.cos(th) * r, yy = y + 0.1 + v * H, z = f.z + Math.sin(th) * r;
+              if (n) { const k = 0.38 * Math.sin((n / 6) * Math.PI) * Math.max(0.2, Math.sin((v0 / 0.85) * Math.PI)); segment(px, py, pz, x, yy, z, 0.04 + 0.03 * (1 - v), WIND[0] * k, WIND[1] * k, WIND[2] * k); }
               px = x; py = yy; pz = z;
             }
           }
@@ -1607,11 +1610,20 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       const back = Math.min(2.2, Math.hypot(p.x - p.x0, p.y - p.y0, p.z - p.z0));
       segment(p.x - dx * back, p.y - dy * back, p.z - dz * back, p.x, p.y, p.z, 0.12, WIND[0] * 0.5, WIND[1] * 0.5, WIND[2] * 0.5);
     }
-    // 通った跡の筋
+    // 通った跡の筋（ring：広がる細い輪＝線の輪。共通の輪の帯は半径の 3 割の幅で、大きい輪だと白い帯に見えた）
     for (let i = streaks.length - 1; i >= 0; i--) {
       const S = streaks[i];
       S.t += dt;
       const k = Math.max(0, 1 - S.t / S.life);
+      if (S.ring) {
+        const u = Math.min(1, S.t / S.life), r = S.r0 + (S.r1 - S.r0) * (1 - (1 - u) * (1 - u) * (1 - u)), c = k * k, M = 40;
+        for (let j = 0; j < M; j++) {
+          const a0 = (j / M) * 6.283, a1 = ((j + 1) / M) * 6.283;
+          segment(S.x + Math.cos(a0) * r, S.y, S.z + Math.sin(a0) * r, S.x + Math.cos(a1) * r, S.y, S.z + Math.sin(a1) * r, S.w * (0.5 + 0.5 * k), S.c[0] * c, S.c[1] * c, S.c[2] * c);
+        }
+        if (S.t >= S.life) streaks.splice(i, 1);
+        continue;
+      }
       for (let j = 1; j < S.pts.length; j++) {
         const a = S.pts[j - 1], b = S.pts[j], c = k * (0.5 + 0.5 * (j / S.pts.length));
         segment(a.x, a.y, a.z, b.x, b.y, b.z, S.w * (0.4 + 0.6 * k), S.c[0] * c + 0.15 * c, S.c[1] * c + 0.15 * c, S.c[2] * c + 0.15 * c);
