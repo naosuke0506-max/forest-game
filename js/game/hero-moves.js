@@ -208,6 +208,8 @@ export function createHeroMoves(c) {
     if (fx.flames) emit('fireArt', { fighter: f, art: 'flames', phase: fx.flames, x: f.x, z: f.z, dir: f.yaw, reach: stats.reach, arc: stats.arc, n, wide: fin === 'wide', charge: a.charge ?? 0 });
     // 風（天翔弓聖の風穿・旋斬。2026-12-30 の 12 回目）：突いた所の風の渦・回る体のまわりの風の輪
     if (fx.gust) emit('windArt', { fighter: f, art: 'gust', phase: fx.gust, x: f.x, z: f.z, dir: f.yaw, reach: stats.reach, n, lift: f.lift || 0 });
+    // 聖の光（天啓聖者の光躍・天槌・聖溜・光輪・聖柱・光掌・背光。2026-12-31 の 14 回目）：叩いた所・体のまわり・拳の先の光
+    if (fx.light) emit('holyArt', { fighter: f, art: 'light', phase: fx.light, x: f.x, z: f.z, dir: f.yaw, reach: stats.reach, n, wide: fin === 'wide', charge: a.charge ?? 0, lift: f.lift || 0 });
     if (fx.cast) castFx(f, a, fx);
     if (a.finish && last) emit('comboFinish', { fighter: f, combo: a.finish.name, fin: a.finish.fin, landed });
   }

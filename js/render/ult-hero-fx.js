@@ -22,7 +22,7 @@ import { ELEMENT_KINDS, ULT_SPECS, WEAPONS, ULTIMATES } from '../game/data.js';
 import { ARTS } from '../game/kits.js';
 import { createWeaponModel } from './weapons.js';
 
-const LINES = 560, DEBRIS = 160, SPIKES = 240;   // 岩の槍は岩壁（操）の分も足した。線は紫電劍聖の雷籠・雷獄の柵の分も足した（2026-12-29）。岩城・大地割の分で 96 → 240（2026-12-30）
+const LINES = 640, DEBRIS = 160, SPIKES = 240;   // 岩の槍は岩壁（操）の分も足した。線は紫電劍聖の雷籠・雷獄の柵の分も足した（2026-12-29）。岩城・大地割の分で 96 → 240（2026-12-30）
 const rnd = Math.random;
 const ULTIMATE_EL = Object.fromEntries(Object.entries(ULTIMATES).map(([k, u]) => [k, u.element]));   // 英雄 → 属性
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -1640,6 +1640,201 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
   }
 
   /** 毎フレーム：技の間の体に付いた物・残る筋・水龍・水たまり */
+  // ---- 天啓聖者の技・特殊・特式（2026-12-31 の 14 回目。game/hero-arts.js と hero-moves.js の holyArt）----
+  //   技の光（技の表の light）：slam＝光躍・聖溜の叩いた所の光の割れ目と輪・smite＝天槌のまわりへ広がる光の輪と短い光の柱・ring＝光輪の胸の高さの光の輪・
+  //   pillar＝聖柱の前に立つ光の柱・palm＝光掌の拳の先の光の弾け・back＝背光の後ろへの光の弾け／
+  //   斷罪・大斷罪＝左の拳から伸びる光の鎖（飛ぶ間・捕らえた間）と、捕らえた相手を巻く光の輪・駆け込む間の光の筋・打った所の光の弾けと天からの光の線。
+  //   描画命令：光の柱は立っている間だけ 2 つ（同じ時に 2 本まで）。鎖・筋・輪は線、粒は render/ult-fx.js の粒。見た目は出来事で動かす（親と子で同じに見える）
+  const HOLY2 = [1, 0.97, 0.84];
+  const holyPillars = Array.from({ length: 2 }, () => ({ a: makeEnt(pillarMesh, fireMat([1.0, 0.8, 0.4], 0.8), 'art-holy-a'),
+    b: makeEnt(pillarMesh, fireMat([1.0, 0.95, 0.78], 0.6), 'art-holy-b'), busy: false }));
+  const holyCols = [];   // { p, x, y, z, t, life, R, H }
+  const chains = [];     // { f, target, n, t, speed, bound, bt }：光の鎖
+  const dashTrails = new Map();   // 駆け込む人 → { pts, t, done }
+  const fistTmp = new pc.Vec3();
+  /** 光の柱（R m の太さ・H m の高さ・life 秒） */
+  function holyColumn(x, y, z, R, H, life) {
+    const p = holyPillars.find((it) => !it.busy);
+    if (!p) return;
+    p.busy = true; p.a.e.enabled = true; p.b.e.enabled = true;
+    holyCols.push({ p, x, y, z, t: 0, life, R, H });
+  }
+  /** 光の弾け（光と粒） */
+  function holyBurst(x, y, z, n, sp, R = 1.4) {
+    fx.glow(x, y, z, R, 0.22, HOLY);
+    for (let i = 0; i < n; i++) burstSpark(x, y, z, i % 2 ? HOLY : HOLY2, sp);
+  }
+  /** 向きに立つ光の輪（拳の先で押し出す輪。fx0・fz0 は前） */
+  function holyHoop(cx, cy, cz, fx0, fz0, r, life, w) {
+    const pts = [];
+    for (let n = 0; n <= 16; n++) { const th = (n / 16) * 6.283; pts.push({ x: cx - fz0 * Math.cos(th) * r, y: cy + Math.sin(th) * r, z: cz + fx0 * Math.cos(th) * r }); }
+    streaks.push({ pts, t: 0, life, w, c: HOLY });
+  }
+  combat.on('holyArt', (e) => {
+    const f = e.fighter, y = e.y ?? yOf(f), ph = e.phase, yaw = e.dir ?? f.yaw;
+    const fx0 = -Math.sin(yaw * DEGR), fz0 = -Math.cos(yaw * DEGR);
+    if (e.art === 'light') {
+      const R = e.reach || 2, hy = y + (e.lift || 0);
+      if (ph === 'slam') {
+        // 光躍・聖溜：鎚矛が落ちた所（1.3 m ほど前）に光の割れ目と輪。溜めるほど大きい。短い光が立ち昇る
+        const k = 1 + (e.charge || 0) * 0.7, d = Math.min(R, 1.3), x = e.x + fx0 * d, z = e.z + fz0 * d;
+        crack(x, y, z, 5, 1.5 * k, HOLY, 1.0);
+        fx.ring(x, y + 0.05, z, 1.7 * k, 0.3, HOLY, 1.8);
+        holyBurst(x, y + 0.3, z, 14, 4, 1.8 * k);
+        streaks.push({ pts: [{ x, y, z }, { x, y: y + 3.2 * k, z }], t: 0, life: 0.3, w: 0.36 * k, c: HOLY2 });
+        dust?.burst({ x, y, z, lift: 0.15 });
+      } else if (ph === 'smite') {
+        // 天槌：宙返りから叩きつけた所から、まわりへ光の輪が広がり、短い光の柱が立つ
+        const x = e.x + fx0 * 0.9, z = e.z + fz0 * 0.9, RR = R * (e.wide ? 1.5 : 1);
+        waveRing(e.x, y + 0.08, e.z, RR + 1, 0.5, 0.22, HOLY);
+        waveRing(e.x, y + 0.08, e.z, RR * 0.7, 0.4, 0.14, HOLY2);
+        holyColumn(x, y, z, 0.7, 7, 0.7);
+        crack(x, y, z, 8, RR, HOLY, 1.2);
+        holyBurst(x, y + 0.4, z, 20, 6, 2.6);
+        dust?.burst({ x, y, z, lift: 0.3 });
+      } else if (ph === 'ring') {
+        // 光輪：回り終わりに両腕から胸の高さの光の輪が広がる
+        waveRing(e.x, hy + 1.0, e.z, R + 0.5, 0.45, 0.26, HOLY);
+        waveRing(e.x, hy + 1.0, e.z, R * 0.75, 0.35, 0.14, HOLY2);
+        fx.ring(e.x, y + 0.05, e.z, R, 0.3, HOLY, 1.6);
+        fx.glow(e.x, hy + 1.1, e.z, 2.4, 0.25, HOLY);
+        for (let n = 0; n < 24; n++) {
+          const th = (n / 24) * 6.28, c = Math.cos(th), sn = Math.sin(th);
+          fx.spark(e.x + c * 0.6, hy + 1.0, e.z + sn * 0.6, c * 8, rnd() * 1.5, sn * 8, 0.35 + rnd() * 0.2, 0.05, n % 2 ? HOLY : HOLY2, { drag: 1.5 });
+        }
+      } else if (ph === 'pillar') {
+        // 聖柱：鎚矛を突き立てた前に、光の柱が立つ
+        const d = Math.min(R, 1.6), x = e.x + fx0 * d, z = e.z + fz0 * d;
+        holyColumn(x, y, z, 1.0, 10, 1.2);
+        fx.ring(x, y + 0.05, z, 2.2, 0.4, HOLY, 2.0);
+        crack(x, y, z, 6, 2.0, HOLY, 1.4);
+        holyBurst(x, y + 0.5, z, 18, 5, 2.4);
+      } else if (ph === 'palm') {
+        // 光掌：突き出した拳の先で光が弾け、押し出す輪が立つ
+        const x = e.x + fx0 * 1.0, z = e.z + fz0 * 1.0;
+        holyBurst(x, hy + 1.3, z, 12, 3, 1.3);
+        holyHoop(x + fx0 * 0.3, hy + 1.3, z + fz0 * 0.3, fx0, fz0, 0.45, 0.3, 0.12);
+        holyHoop(x + fx0 * 0.9, hy + 1.3, z + fz0 * 0.9, fx0, fz0, 0.75, 0.35, 0.08);
+        for (let i = 0; i < 10; i++) fx.spark(x, hy + 1.3, z, fx0 * (5 + rnd() * 5) + (rnd() - 0.5) * 2, (rnd() - 0.5) * 2, fz0 * (5 + rnd() * 5) + (rnd() - 0.5) * 2, 0.25 + rnd() * 0.15, 0.04, HOLY2, { drag: 2 });
+      } else if (ph === 'back') {
+        // 背光：後ろへ突き出した拳の先で光が弾け、足もとに光の輪
+        const x = e.x - fx0 * 0.9, z = e.z - fz0 * 0.9;
+        holyBurst(x, hy + 1.2, z, 16, 5, 1.6);
+        holyHoop(x - fx0 * 0.3, hy + 1.2, z - fz0 * 0.3, fx0, fz0, 0.6, 0.3, 0.12);
+        fx.ring(e.x, y + 0.05, e.z, R, 0.3, HOLY, 1.4);
+      }
+      return;
+    }
+    if (e.art !== 'judge' && e.art !== 'judge2') return;
+    if (ph === 'start') {
+      fx.glow(e.x, y + 1.2, e.z, 1.2, 0.2, HOLY);
+    } else if (ph === 'throw') {
+      // 光の鎖を投げる：拳が光り、鎖が相手へ伸びる（毎フレーム。updateHolyArts）
+      for (let i = chains.length - 1; i >= 0; i--) if (chains[i].f === f) chains.splice(i, 1);
+      chains.push({ f, target: e.target, n: e.n, t: 0, speed: e.speed || 60, bound: false, bt: 0 });
+      fx.glow(e.x, e.y, e.z, 0.9, 0.15, HOLY);
+    } else if (ph === 'bind') {
+      // 捕らえた：鎖が張り、相手のまわりに光の輪が巻く
+      const C = chains.find((it) => it.f === f);
+      if (C) { C.bound = true; C.bt = 0; }
+      holyBurst(e.x, e.y, e.z, 12, 4, 1.2);
+    } else if (ph === 'lost') {
+      for (let i = chains.length - 1; i >= 0; i--) if (chains[i].f === f) chains.splice(i, 1);
+      for (let i = 0; i < 10; i++) fx.spark(e.x, e.y, e.z, (rnd() - 0.5) * 3, rnd() * 2, (rnd() - 0.5) * 3, 0.4 + rnd() * 0.3, 0.04, HOLY2, { drag: 1 });
+    } else if (ph === 'dash') {
+      // 鎖に引かれて駆ける：足もとに光の輪、通った所に光の筋
+      dashTrails.set(f, { pts: [{ x: f.x, y: yOf(f), z: f.z }], t: 0, done: false });
+      fx.ring(e.x, y + 0.05, e.z, 1.2, 0.3, HOLY, 1.4);
+      dust?.burst({ x: e.x, y, z: e.z, lift: 0.1 });
+    } else if (ph === 'arrive') {
+      for (let i = chains.length - 1; i >= 0; i--) if (chains[i].f === f) chains.splice(i, 1);
+      const T = dashTrails.get(f);
+      if (T) T.done = true;
+      fx.glow(e.x, y + 1, e.z, 1.2, 0.18, HOLY);
+    } else if (ph === 'smite' && e.target) {
+      // 後頭部へ打った：光が弾け、天から光の線が落ちる
+      const t = e.target, hx = t.x, hy = yOf(t) + 1.5, hz = t.z;
+      holyBurst(hx, hy, hz, 22, 6, 2.0);
+      streaks.push({ pts: [{ x: hx, y: hy + 9, z: hz }, { x: hx, y: hy - 1.4, z: hz }], t: 0, life: 0.4, w: 0.5, c: HOLY2 });
+      fx.ring(hx, yOf(t) + 0.05, hz, 2.0, 0.35, HOLY, 1.8);
+    } else if (ph === 'stab' && e.target) {
+      const t = e.target;
+      fx.glow(t.x, yOf(t) + 1.4, t.z, 1.4, 0.2, HOLY);
+      fx.ring(t.x, yOf(t) + 0.05, t.z, 1.4, 0.3, HOLY, 1.4);
+    }
+  });
+  /** 毎フレーム：光の柱・光の鎖・駆け込む間の光の筋 */
+  function updateHolyArts(dt) {
+    for (let i = holyCols.length - 1; i >= 0; i--) {
+      const P = holyCols[i];
+      P.t += dt;
+      // 一気に立つ（0.18 秒）→ 半ばから細く薄くなって消える
+      const up = ease(Math.min(1, P.t / 0.18)), out = Math.max(0, (P.t - P.life * 0.5) / (P.life * 0.5)), fade = 1 - ease(Math.min(1, out));
+      const H = lerp(1, P.H, up), sc = P.R * lerp(0.5, 1, up) * (1 - 0.5 * out);
+      for (const [it, dir, sp, k] of [[P.p.a, 1, 300, 1], [P.p.b, -1, 200, 0.55]]) {
+        it.e.setPosition(P.x, P.y - 0.05, P.z);
+        it.e.setLocalScale(sc * k, H * (dir > 0 ? 1 : 1.1), sc * k);
+        it.e.setEulerAngles(0, time * sp * dir, 0);
+        it.mat.emissiveMapOffset.set(0, -time * 2); it.mat.opacityMapOffset.set(0, -time * 2);
+        it.mat.opacity = (dir > 0 ? 0.8 : 0.6) * fade * Math.min(1, P.t / 0.06);
+        it.mat.update();
+      }
+      if (fade > 0.05 && dt > 0 && rnd() < 0.6) fx.spark(P.x + (rnd() - 0.5) * sc, P.y + rnd() * H * 0.5, P.z + (rnd() - 0.5) * sc, 0, 2 + rnd() * 3, 0, 0.6, 0.05, rnd() < 0.5 ? HOLY : HOLY2, { drag: 0.4 });
+      if (P.t >= P.life) { P.p.a.e.enabled = false; P.p.b.e.enabled = false; P.p.busy = false; holyCols.splice(i, 1); }
+    }
+    // 光の鎖：左の拳から相手の胸へ。飛ぶ間は先が伸び、捕らえた後はゆるみが取れて張る。輪の形に太い所と細い所を交互に
+    for (let i = chains.length - 1; i >= 0; i--) {
+      const C = chains[i], f = C.f, t = C.target;
+      C.t += dt;
+      if (!f.alive || !t || C.t > 1.6) { chains.splice(i, 1); continue; }
+      if (C.bound) C.bt += dt;
+      const from = views.get(f)?.fistPos?.(fistTmp) || fistTmp.set(f.x, yOf(f) + 1.3, f.z);
+      const ax = from.x, ay = from.y, az = from.z;
+      const gx = t.x, gy = yOf(t) + 1.2 + (t.lift || 0), gz = t.z;
+      const L = Math.hypot(gx - ax, gy - ay, gz - az) || 1;
+      const reach = C.bound ? 1 : Math.min(1, (C.t * C.speed) / L);
+      const hx = ax + (gx - ax) * reach, hy = ay + (gy - ay) * reach, hz = az + (gz - az) * reach;
+      const n = Math.max(4, Math.min(30, Math.round((L * reach) / 0.3)));
+      const slack = C.bound ? Math.max(0, 0.3 - C.bt * 1.6) : 0.18;
+      let px = ax, py = ay, pz = az;
+      for (let k = 1; k <= n; k++) {
+        const u = k / n, sag = Math.sin(u * Math.PI) * slack + Math.sin(u * 14 - time * 30) * 0.03 * (1 - u * 0.5);
+        const x = ax + (hx - ax) * u, yy = ay + (hy - ay) * u - sag, z = az + (hz - az) * u;
+        segment(px, py, pz, x, yy, z, k % 2 ? 0.1 : 0.05, HOLY[0] * 0.85, HOLY[1] * 0.85, HOLY[2] * 0.85);
+        segment(px, py, pz, x, yy, z, 0.025, 1, 1, 0.92);
+        px = x; py = yy; pz = z;
+      }
+      if (!C.bound) fx.glow(hx, hy, hz, 0.5, 1e-3, HOLY);
+      else {
+        // 捕らえた相手を巻く光の輪（2 つ。逆へ回る）
+        for (const [h, r, s] of [[0.85, 0.55, 1], [1.35, 0.48, -1]]) {
+          const th0 = time * 5 * s, yy = yOf(t) + h + (t.lift || 0);
+          for (let k = 0; k < 10; k++) {
+            const a0 = th0 + (k / 10) * 6.283, a1 = th0 + ((k + 0.7) / 10) * 6.283;
+            segment(t.x + Math.cos(a0) * r, yy, t.z + Math.sin(a0) * r, t.x + Math.cos(a1) * r, yy, t.z + Math.sin(a1) * r, 0.07, HOLY[0] * 0.9, HOLY[1] * 0.9, HOLY[2] * 0.9);
+          }
+        }
+      }
+    }
+    // 駆け込む間の光の筋：通った所を覚えて線にする（着いたら筋に残して消す）
+    for (const [f, T] of dashTrails) {
+      T.t += dt;
+      if (!T.done && f.alive && T.t < 1.0) {
+        const last = T.pts[T.pts.length - 1];
+        if (Math.hypot(f.x - last.x, f.z - last.z) > 0.25) T.pts.push({ x: f.x, y: yOf(f), z: f.z });
+        if (dt > 0 && rnd() < 0.7) fx.spark(f.x + (rnd() - 0.5) * 0.4, yOf(f) + 0.1, f.z + (rnd() - 0.5) * 0.4, 0, 1 + rnd(), 0, 0.4, 0.04, HOLY2, { drag: 1 });
+      }
+      for (let k = 1; k < T.pts.length; k++) {
+        const p = T.pts[k - 1], q = T.pts[k], c = 0.3 + 0.7 * (k / T.pts.length);
+        segment(p.x, p.y + 1.0, p.z, q.x, q.y + 1.0, q.z, 0.14, HOLY[0] * c, HOLY[1] * c, HOLY[2] * c);
+      }
+      if (T.done || !f.alive || T.t >= 1.0) {
+        if (T.pts.length > 1) streaks.push({ pts: T.pts.map((p) => ({ x: p.x, y: p.y + 1.0, z: p.z })), t: 0, life: 0.45, w: 0.16, c: HOLY });
+        dashTrails.delete(f);
+      }
+    }
+  }
+
   function updateArts(dt) {
     for (const f of fighters) {
       const a = f.action;
@@ -2009,6 +2204,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       updateEarthArts(dt);     // 巖嶽槍王の特殊・特式（飛ぶ斧槍・岩の鎖・降る岩の槍）
       updateFireArts(dt);      // 紅焔鎚王の特殊・特式（天焔の炎の柱・咆焔の炎・炎の尾）
       updateWindArts(dt);      // 天翔弓聖の特殊・特式（龍卷の竜巻・影矢の飛ぶ矢・風になった体・宙の風）
+      updateHolyArts(dt);      // 天啓聖者の技・特殊・特式（光の柱・光の鎖・駆け込む光の筋）
 
       // ---- 風（颶風一矢） ----
       for (const f of fighters) {

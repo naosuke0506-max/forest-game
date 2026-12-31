@@ -1138,7 +1138,7 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
         whip: 1.0, step: 1.1, rockWall: 1.4, rockHit: 0.6, rockBreak: 1.2, blast: 1.4, gale: 1.2, galeDeflect: 0.6, ctrlNot: 0.35,
         diveIn: 0.9, diveOut: 1.2, mirrorOpen: 0.7, waterParry: 0.9, surf: 1.0, dragonLash: 1.3, sphereIn: 0.9, sphereBurst: 1.4, tideCall: 1.2, tideSlam: 1.6,
         boltCage: 1.4, bladeThrow: 0.9, earthCrack: 1.3, spearThrow: 1.0, chainPull: 0.9, quakeSlam: 1.8, fireRoar: 1.7, fireDash: 1.2,
-        windShot: 0.7, windDash: 1.0, windRise: 1.2, twister: 1.6, hawkEye: 0.6 }[kind] ?? 1;
+        windShot: 0.7, windDash: 1.0, windRise: 1.2, twister: 1.6, hawkEye: 0.6, holyChain: 0.8, holyBind: 0.7, holyBell: 1.2 }[kind] ?? 1;
       const d = at(src, loud, { ref: 25, max: 200 });
       if (!d) return;
       const c = audio.ctx;
@@ -1308,6 +1308,23 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
         // 投槍・岩槍雨：重い斧槍が風を切って飛ぶ
         noiseHit(d, { t: 0, dur: 0.45, type: 'bandpass', freq: 500, freqEnd: 1800, q: 1.2, attack: 0.02, gain: 0.55 });
         toneHit(d, { t: 0, dur: 0.4, f0: 220, f1: 120, type: 'sawtooth', attack: 0.01, gain: 0.04 });
+      } else if (kind === 'holyChain') {
+        // 天啓聖者の斷罪（2026-12-31 の 14 回目）：光の鎖を投げる（じゃらっと伸びる輪と、高いきらめき）
+        for (let i = 0; i < 10; i++) noiseHit(d, { t: i * 0.022 + R() * 0.01, dur: 0.03, type: 'bandpass', freq: 2600 + R() * 1800, q: 3, attack: 0.001, gain: 0.12 });
+        toneHit(d, { t: 0, dur: 0.35, f0: 1900, f1: 2900, type: 'sine', attack: 0.01, gain: 0.05 });
+        noiseHit(d, { t: 0, dur: 0.25, type: 'bandpass', freq: 900, freqEnd: 2400, q: 1.2, attack: 0.01, gain: 0.3 });
+      } else if (kind === 'holyBind') {
+        // 光の鎖が相手を捕らえる：澄んだ鈴の音が 2 つ重なる
+        verb(0.5);
+        toneHit(d, { t: 0, dur: 0.7, f0: 1568, f1: 1568, type: 'sine', attack: 0.002, gain: 0.12 });
+        toneHit(d, { t: 0.01, dur: 0.6, f0: 2093, f1: 2093, type: 'sine', attack: 0.002, gain: 0.08 });
+        noiseHit(d, { t: 0, dur: 0.05, type: 'highpass', freq: 3000, attack: 0.001, gain: 0.25 });
+      } else if (kind === 'holyBell') {
+        // 光で打つ（斷罪の一撃・天槌・聖柱）：重い打撃と、長く響く鐘の音
+        verb(0.8);
+        toneHit(d, { t: 0, dur: 0.35, f0: 110, f1: 55, type: 'sine', attack: 0.002, gain: 0.5 });
+        noiseHit(d, { t: 0, dur: 0.12, type: 'lowpass', freq: 1600, freqEnd: 300, attack: 0.001, gain: 0.55 });
+        for (const [fq, g] of [[523, 0.12], [784, 0.07], [1046, 0.05], [1318, 0.03]]) toneHit(d, { t: 0.005, dur: 1.6, f0: fq, f1: fq * 0.995, type: 'sine', attack: 0.003, gain: g });
       } else if (kind === 'chainPull') {
         // 岩の鎖を引く：ざらざらと鳴る岩の輪
         for (let i = 0; i < 12; i++) noiseHit(d, { t: i * 0.03 + R() * 0.02, dur: 0.04, type: 'bandpass', freq: 700 + R() * 900, q: 2, attack: 0.001, gain: 0.16 });
@@ -1630,6 +1647,17 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
     else if ((art === 'shadow' || art === 'shadow2') && (phase === 'stick' || phase === 'thrust') && target) sfx.ultHero('auraBurst', null, here);
     else if ((art === 'soar' || art === 'glide') && phase === 'start') sfx.ultHero('windRise', f, { dur: art === 'glide' ? 1.0 : 0.7 });
     else if (art === 'tornado' && phase === 'rise') sfx.ultHero('twister', null, { dur: life || 4.5, ...here });
+  });
+  // 天啓聖者の技の光と斷罪・大斷罪（2026-12-31 の 14 回目。game/hero-arts.js・hero-moves.js の holyArt）
+  combat.on('holyArt', ({ fighter: f, art, phase, x, y, z, target }) => {
+    const here = { x, y: (y ?? f?.y ?? 0) + 0.8, z };
+    if (art === 'light') {
+      if (phase === 'smite' || phase === 'pillar') sfx.ultHero('holyBell', f);
+      else sfx.ultHero('holyImpact', f);
+    } else if (phase === 'throw') sfx.ultHero('holyChain', f);
+    else if (phase === 'bind') sfx.ultHero('holyBind', null, here);
+    else if (phase === 'dash') sfx.ultHero('step', f);
+    else if (phase === 'smite' && target) sfx.ultHero('holyBell', null, here);
   });
   combat.on('controlDenied', ({ fighter }) => { if (fighter.isPlayer) sfx.ultHero('ctrlNot', fighter); });
   combat.on('ignite', ({ fighter }) => sfx.miracle('ignite', fighter));
