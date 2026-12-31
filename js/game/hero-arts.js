@@ -1713,14 +1713,16 @@ export function createHeroArts(c) {
       emit('holyArt', { fighter: f, art: a.art, phase: 'dash', n: i, x: f.x, y: c.yOf(f), z: f.z, target: t });
     }
     if (a.sub === 'dash') {
-      // 鎖に引かれるように、相手のまわりを回って背中の behind m 後ろへ（半ばで swing m 外へふくらむ）
+      // 鎖に引かれるように、まず相手へまっすぐ寄り（道のりの 55% で近くまで）、寄りながら相手のまわりを回って背中の behind m 後ろへ（回る間は swing m 外へふくらむ）。
+      // 前は寄るのと回るのを同じ割合で進めたので、10 m 先の相手だと半径 5 m ほどの大きな弧になり、横へ大きく回っていた（2026-12-31。訓練場で撮って直した）
       a.moving = true;
-      const u = Math.min(1, (a.t - d0) / Math.max(0.05, d1 - d0)), e = u * u * (3 - 2 * u);
+      const u = Math.min(1, (a.t - d0) / Math.max(0.05, d1 - d0)), sm = (v) => (v <= 0 ? 0 : v >= 1 ? 1 : v * v * (3 - 2 * v));
+      const er = sm(u / 0.55), et = sm((u - 0.25) / 0.75);
       const [bx, bz] = fwd(a.backYaw), r1 = c.hitRadius(t) + A.behind;
       const th1 = Math.atan2(-bz, -bx);   // 相手から見た背中の向き
       let dth = th1 - a.th0;
       dth = Math.atan2(Math.sin(dth), Math.cos(dth));   // 近い回り方
-      const th = a.th0 + dth * e, r = a.r0 + (r1 - a.r0) * e + (A.swing ?? 0) * Math.sin(Math.PI * e);
+      const th = a.th0 + dth * et, r = a.r0 + (r1 - a.r0) * er + (A.swing ?? 0) * Math.sin(Math.PI * et);
       const px = t.x + Math.cos(th) * r, pz = t.z + Math.sin(th) * r;
       const mx = px - f.x, mz = pz - f.z;
       if (Math.hypot(mx, mz) > 0.01) { f.yaw = yawTo(mx, mz); c.shove(f, mx, mz); }

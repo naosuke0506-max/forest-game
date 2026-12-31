@@ -1646,8 +1646,9 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
   //   斷罪・大斷罪＝左の拳から伸びる光の鎖（飛ぶ間・捕らえた間）と、捕らえた相手を巻く光の輪・駆け込む間の光の筋・打った所の光の弾けと天からの光の線。
   //   描画命令：光の柱は立っている間だけ 2 つ（同じ時に 2 本まで）。鎖・筋・輪は線、粒は render/ult-fx.js の粒。見た目は出来事で動かす（親と子で同じに見える）
   const HOLY2 = [1, 0.97, 0.84];
-  const holyPillars = Array.from({ length: 2 }, () => ({ a: makeEnt(pillarMesh, fireMat([1.0, 0.8, 0.4], 0.8), 'art-holy-a'),
-    b: makeEnt(pillarMesh, fireMat([1.0, 0.95, 0.78], 0.6), 'art-holy-b'), busy: false }));
+  // 色は金。白に近い色だと、昼の空の前で白く飛び、氷の柱のように見えた（2026-12-31。訓練場で撮って直した）
+  const holyPillars = Array.from({ length: 2 }, () => ({ a: makeEnt(pillarMesh, fireMat([1.0, 0.66, 0.2], 0.65), 'art-holy-a'),
+    b: makeEnt(pillarMesh, fireMat([1.0, 0.86, 0.5], 0.4), 'art-holy-b'), busy: false }));
   const holyCols = [];   // { p, x, y, z, t, life, R, H }
   const chains = [];     // { f, target, n, t, speed, bound, bt }：光の鎖
   const dashTrails = new Map();   // 駆け込む人 → { pts, t, done }
@@ -1677,26 +1678,27 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       const R = e.reach || 2, hy = y + (e.lift || 0);
       if (ph === 'slam') {
         // 光躍・聖溜：鎚矛が落ちた所（1.3 m ほど前）に光の割れ目と輪。溜めるほど大きい。短い光が立ち昇る
+        //   （立ち昇る光を 1 本の線で描いたら白い棒に見えたので、昇る光の粒にした。地面の輪は細い線の輪＝共通の輪は太い帯に見えた）
         const k = 1 + (e.charge || 0) * 0.7, d = Math.min(R, 1.3), x = e.x + fx0 * d, z = e.z + fz0 * d;
-        crack(x, y, z, 5, 1.5 * k, HOLY, 1.0);
-        fx.ring(x, y + 0.05, z, 1.7 * k, 0.3, HOLY, 1.8);
+        crack(x, y, z, 5, 1.2 * k, HOLY, 0.9);
+        waveRing(x, y + 0.08, z, 2.0 * k, 0.4, 0.14, HOLY);
         holyBurst(x, y + 0.3, z, 14, 4, 1.8 * k);
-        streaks.push({ pts: [{ x, y, z }, { x, y: y + 3.2 * k, z }], t: 0, life: 0.3, w: 0.36 * k, c: HOLY2 });
+        for (let i = 0; i < 12 * k; i++) fx.spark(x + (rnd() - 0.5) * 0.8, y + 0.1 + rnd() * 0.4, z + (rnd() - 0.5) * 0.8, (rnd() - 0.5) * 0.6, 3 + rnd() * 4 * k, (rnd() - 0.5) * 0.6, 0.45 + rnd() * 0.3, 0.05 + rnd() * 0.04, rnd() < 0.5 ? HOLY : HOLY2, { drag: 1.2 });
         dust?.burst({ x, y, z, lift: 0.15 });
       } else if (ph === 'smite') {
         // 天槌：宙返りから叩きつけた所から、まわりへ光の輪が広がり、短い光の柱が立つ
         const x = e.x + fx0 * 0.9, z = e.z + fz0 * 0.9, RR = R;   // 聖裁の広がった分は reach に入っている
         waveRing(e.x, y + 0.08, e.z, RR + 1, 0.5, 0.22, HOLY);
         waveRing(e.x, y + 0.08, e.z, RR * 0.7, 0.4, 0.14, HOLY2);
-        holyColumn(x, y, z, 0.7, 7, 0.7);
-        crack(x, y, z, 8, RR, HOLY, 1.2);
+        holyColumn(x, y, z, 0.6, 5, 0.6);
+        crack(x, y, z, 7, RR * 0.55, HOLY, 1.0);   // 割れ目が届く遠さいっぱいだと、太く白い線が長く伸びて見えた
         holyBurst(x, y + 0.4, z, 20, 6, 2.6);
         dust?.burst({ x, y, z, lift: 0.3 });
       } else if (ph === 'ring') {
         // 光輪：回り終わりに両腕から胸の高さの光の輪が広がる
         waveRing(e.x, hy + 1.0, e.z, R + 0.5, 0.45, 0.26, HOLY);
         waveRing(e.x, hy + 1.0, e.z, R * 0.75, 0.35, 0.14, HOLY2);
-        fx.ring(e.x, y + 0.05, e.z, R, 0.3, HOLY, 1.6);
+        waveRing(e.x, y + 0.08, e.z, R, 0.35, 0.12, HOLY);
         fx.glow(e.x, hy + 1.1, e.z, 2.4, 0.25, HOLY);
         for (let n = 0; n < 24; n++) {
           const th = (n / 24) * 6.28, c = Math.cos(th), sn = Math.sin(th);
@@ -1705,9 +1707,9 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       } else if (ph === 'pillar') {
         // 聖柱：鎚矛を突き立てた前に、光の柱が立つ
         const d = Math.min(R, 1.6), x = e.x + fx0 * d, z = e.z + fz0 * d;
-        holyColumn(x, y, z, 1.0, 10, 1.2);
-        fx.ring(x, y + 0.05, z, 2.2, 0.4, HOLY, 2.0);
-        crack(x, y, z, 6, 2.0, HOLY, 1.4);
+        holyColumn(x, y, z, 0.85, 8, 1.1);
+        waveRing(x, y + 0.08, z, 2.6, 0.45, 0.16, HOLY);
+        crack(x, y, z, 6, 1.6, HOLY, 1.2);
         holyBurst(x, y + 0.5, z, 18, 5, 2.4);
       } else if (ph === 'palm') {
         // 光掌：突き出した拳の先で光が弾け、押し出す輪が立つ
@@ -1721,7 +1723,8 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         const x = e.x - fx0 * 0.9, z = e.z - fz0 * 0.9;
         holyBurst(x, hy + 1.2, z, 16, 5, 1.6);
         holyHoop(x - fx0 * 0.3, hy + 1.2, z - fz0 * 0.3, fx0, fz0, 0.6, 0.3, 0.12);
-        fx.ring(e.x, y + 0.05, e.z, R, 0.3, HOLY, 1.4);
+        holyHoop(x - fx0 * 0.8, hy + 1.2, z - fz0 * 0.8, fx0, fz0, 0.9, 0.35, 0.08);
+        waveRing(e.x, y + 0.08, e.z, R + 0.4, 0.35, 0.12, HOLY);
       }
       return;
     }
@@ -1744,7 +1747,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
     } else if (ph === 'dash') {
       // 鎖に引かれて駆ける：足もとに光の輪、通った所に光の筋
       dashTrails.set(f, { pts: [{ x: f.x, y: yOf(f), z: f.z }], t: 0, done: false });
-      fx.ring(e.x, y + 0.05, e.z, 1.2, 0.3, HOLY, 1.4);
+      waveRing(e.x, y + 0.08, e.z, 1.4, 0.3, 0.12, HOLY);
       dust?.burst({ x: e.x, y, z: e.z, lift: 0.1 });
     } else if (ph === 'arrive') {
       for (let i = chains.length - 1; i >= 0; i--) if (chains[i].f === f) chains.splice(i, 1);
@@ -1752,15 +1755,15 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       if (T) T.done = true;
       fx.glow(e.x, y + 1, e.z, 1.2, 0.18, HOLY);
     } else if (ph === 'smite' && e.target) {
-      // 後頭部へ打った：光が弾け、天から光の線が落ちる
+      // 後頭部へ打った：光が弾け、短い光の柱が立つ（天から落ちる 1 本の線は白い棒に見えた）
       const t = e.target, hx = t.x, hy = yOf(t) + 1.5, hz = t.z;
       holyBurst(hx, hy, hz, 22, 6, 2.0);
-      streaks.push({ pts: [{ x: hx, y: hy + 9, z: hz }, { x: hx, y: hy - 1.4, z: hz }], t: 0, life: 0.4, w: 0.5, c: HOLY2 });
-      fx.ring(hx, yOf(t) + 0.05, hz, 2.0, 0.35, HOLY, 1.8);
+      holyColumn(hx, yOf(t), hz, 0.5, 4, 0.5);
+      waveRing(hx, yOf(t) + 0.08, hz, 2.2, 0.35, 0.14, HOLY);
     } else if (ph === 'stab' && e.target) {
       const t = e.target;
       fx.glow(t.x, yOf(t) + 1.4, t.z, 1.4, 0.2, HOLY);
-      fx.ring(t.x, yOf(t) + 0.05, t.z, 1.4, 0.3, HOLY, 1.4);
+      waveRing(t.x, yOf(t) + 0.08, t.z, 1.6, 0.3, 0.12, HOLY);
     }
   });
   /** 毎フレーム：光の柱・光の鎖・駆け込む間の光の筋 */
@@ -1776,7 +1779,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         it.e.setLocalScale(sc * k, H * (dir > 0 ? 1 : 1.1), sc * k);
         it.e.setEulerAngles(0, time * sp * dir, 0);
         it.mat.emissiveMapOffset.set(0, -time * 2); it.mat.opacityMapOffset.set(0, -time * 2);
-        it.mat.opacity = (dir > 0 ? 0.8 : 0.6) * fade * Math.min(1, P.t / 0.06);
+        it.mat.opacity = (dir > 0 ? 0.65 : 0.4) * fade * Math.min(1, P.t / 0.06);
         it.mat.update();
       }
       if (fade > 0.05 && dt > 0 && rnd() < 0.6) fx.spark(P.x + (rnd() - 0.5) * sc, P.y + rnd() * H * 0.5, P.z + (rnd() - 0.5) * sc, 0, 2 + rnd() * 3, 0, 0.6, 0.05, rnd() < 0.5 ? HOLY : HOLY2, { drag: 0.4 });
@@ -1800,8 +1803,9 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       for (let k = 1; k <= n; k++) {
         const u = k / n, sag = Math.sin(u * Math.PI) * slack + Math.sin(u * 14 - time * 30) * 0.03 * (1 - u * 0.5);
         const x = ax + (hx - ax) * u, yy = ay + (hy - ay) * u - sag, z = az + (hz - az) * u;
-        segment(px, py, pz, x, yy, z, k % 2 ? 0.1 : 0.05, HOLY[0] * 0.85, HOLY[1] * 0.85, HOLY[2] * 0.85);
-        segment(px, py, pz, x, yy, z, 0.025, 1, 1, 0.92);
+        // 輪の形に太い所と細い所を交互に（金の輪と白い芯。細い白だけだと、ただの線に見えた）
+        segment(px, py, pz, x, yy, z, k % 2 ? 0.16 : 0.08, 1.0 * 0.8, 0.7 * 0.8, 0.28 * 0.8);
+        segment(px, py, pz, x, yy, z, 0.035, 1, 0.95, 0.8);
         px = x; py = yy; pz = z;
       }
       if (!C.bound) fx.glow(hx, hy, hz, 0.5, 1e-3, HOLY);
@@ -1826,10 +1830,10 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       }
       for (let k = 1; k < T.pts.length; k++) {
         const p = T.pts[k - 1], q = T.pts[k], c = 0.3 + 0.7 * (k / T.pts.length);
-        segment(p.x, p.y + 1.0, p.z, q.x, q.y + 1.0, q.z, 0.14, HOLY[0] * c, HOLY[1] * c, HOLY[2] * c);
+        segment(p.x, p.y + 1.0, p.z, q.x, q.y + 1.0, q.z, 0.1, HOLY[0] * c, HOLY[1] * c, HOLY[2] * c);
       }
       if (T.done || !f.alive || T.t >= 1.0) {
-        if (T.pts.length > 1) streaks.push({ pts: T.pts.map((p) => ({ x: p.x, y: p.y + 1.0, z: p.z })), t: 0, life: 0.45, w: 0.16, c: HOLY });
+        if (T.pts.length > 1) streaks.push({ pts: T.pts.map((p) => ({ x: p.x, y: p.y + 1.0, z: p.z })), t: 0, life: 0.4, w: 0.1, c: HOLY });
         dashTrails.delete(f);
       }
     }

@@ -1829,7 +1829,9 @@ export async function startPracticeMatch({ app, config, terrain, obstacles, play
       // 操（雷步の稲妻）も同じ
       // 魔物（耕屍）の拘束攻撃の踏み込みも同じ（2026-12-05。写さないと、本物のページでは踏み込まずに空振りした）
       // 寄せの踏み込みも同じ（2026-12-28）
-      if (me.alive && (me.action?.kind === 'dodge' || me.action?.kind === 'ult' || me.action?.kind === 'control' || me.action?.kind === 'art' || pushed || lunging || clawLunge(me) || assistLunge(me))) { player.position.x = me.x; player.position.z = me.z; player.position.y = me.y; }
+      // 聖火彈の後ろへの跳びも同じ（2026-12-31。写さないと、本物のページでは跳ぶだけで下がらなかった）
+      const hopping = me.action?.kind === 'miracle' && me.action.moving;
+      if (me.alive && (me.action?.kind === 'dodge' || me.action?.kind === 'ult' || me.action?.kind === 'control' || me.action?.kind === 'art' || hopping || pushed || lunging || clawLunge(me) || assistLunge(me))) { player.position.x = me.x; player.position.z = me.z; player.position.y = me.y; }
       // 致命攻撃の動きなど：体の位置と向きを、プレイヤーの操作へ合わせる（動きが終わった時の、体の移った所と向きも）
       const scriptedNow = SCRIPTED.has(me.action?.kind);
       const viewBefore = player.viewYaw;
