@@ -234,7 +234,7 @@
     - **14 回目：天啓聖者をゲームへ**（2026-12-31。版 2026-12-31.1。利用者の「次行きましょう」。`docs/DESIGN.md` の「14 回目：天啓聖者をゲームへ」）：tk2_ を模型に焼き込み（`"moves2": "seisai_moves"`）、`KITS.cleric` と奇跡（`MIRACLES` の clip・time）を新しい動きに替えた。
       技の光は技の表の `fx.light`（見た目だけの知らせ `holyArt` の art 'light'）。斷罪・大斷罪は `hero-arts.js` の `judge`（光の鎖 → 捕らえる `pin` → 弧を描いて背後へ → 背刺か光で打つ。数は `ARTS.judge`・`judge2`）。
       聖火彈の後ろへ跳ぶのは `MIRACLES.fireball.hop`（`combat.js` の `miracleHop`。体を運ぶ間は `match-session.js` の `combatDriven` が計算の位置を写す）。護符は tk2_ の技の間も左の拳へ移す（`placeTalisman`）。
-      見た目は `ult-hero-fx.js` の「天啓聖者の技・特殊・特式」（光の鎖の根もとは `character-view.js` の `fistPos`）、音は `sfx.js` の holyChain・holyBind・holyBell。確かめは作業用の場所の `m36/clerictest.mjs`（計算だけ 52 項目）と `m36/clericshot.js`（訓練場で撮る。ONLY=技）
+      見た目は `ult-hero-fx.js` の「天啓聖者の技・特殊・特式」（光の鎖の根もとは `character-view.js` の `fistPos`）、音は `sfx.js` の holyChain・holyBind・holyBell。確かめは作業用の場所の `m36/clerictest.mjs`（計算だけ 53 項目）と `m36/clericshot.js`（訓練場で撮る。ONLY=技）
 - **英雄の名前と専用の武器**（2026-12-01。利用者が選んだ）：蒼溟聖騎（前の楯劍騎士）・紫電劍聖（劍騎士）・巖嶽槍王（長柄騎士）・紅焔鎚王（打擊騎士）・天翔弓聖（弓兵）・天啓聖者（祓魔僧）。
   中の名前（shield・sword…）と、注釈・文書の古い所の名前は前のまま（読み替える）。武器は選ばず英雄ごとに 1 つ（`LOADOUTS`・名前は `HERO_ARMS`）：
   片手劍「蒼牙」と中楯「溟淵」・雙劍「霹靂」・斧槍「穿嶽」（新しい模型まで槍の形。中は spear）・戰鎚「灼天」・長弓「天穹」と短劍「疾風」・鎚矛「聖裁」と護符「聖印」。
