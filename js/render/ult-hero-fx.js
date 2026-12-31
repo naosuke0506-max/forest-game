@@ -1685,7 +1685,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
         dust?.burst({ x, y, z, lift: 0.15 });
       } else if (ph === 'smite') {
         // 天槌：宙返りから叩きつけた所から、まわりへ光の輪が広がり、短い光の柱が立つ
-        const x = e.x + fx0 * 0.9, z = e.z + fz0 * 0.9, RR = R * (e.wide ? 1.5 : 1);
+        const x = e.x + fx0 * 0.9, z = e.z + fz0 * 0.9, RR = R;   // 聖裁の広がった分は reach に入っている
         waveRing(e.x, y + 0.08, e.z, RR + 1, 0.5, 0.22, HOLY);
         waveRing(e.x, y + 0.08, e.z, RR * 0.7, 0.4, 0.14, HOLY2);
         holyColumn(x, y, z, 0.7, 7, 0.7);
@@ -2568,7 +2568,7 @@ export function createUltHeroFx(app, { combat, fighters, views, camera, fx, me =
       fx.glow(x, y, z, 2.5, 0.3, [0.85, 1, 0.9]);
     },
     get stats() { return { lines: lineUsed, cages: cages.length, thrown: thrown.length, flyers: flyers.length, falls: falls.length, chips: chips.filter((c) => c.life > 0).length, active: active.length, veils: veilOf.size, spikes: spikes.length, fire: fireActs.length, firePillars: pillarActs.length, gates: gates.length,
-      whips: whips.length, blasts: blasts.length, gales: galeTubes.filter((g) => g.busy).length, twisters: twistActs.length, streaks: streaks.length,
+      whips: whips.length, blasts: blasts.length, gales: galeTubes.filter((g) => g.busy).length, twisters: twistActs.length, streaks: streaks.length, holyCols: holyCols.length, chains: chains.length, dashTrails: dashTrails.size,
       arts: { pools: artPools.filter((x) => x.busy).length, mirrors: artMirrors.filter((x) => x.busy).length, spheres: artSpheres.filter((x) => x.busy).length,
         crests: artCrests.filter((x) => x.busy).length + artCrestBodies.filter((x) => x.busy).length, dragons: dragons.length, wakes: wakes.size } }; },
   };
