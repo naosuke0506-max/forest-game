@@ -20,7 +20,7 @@ export const hitRadius = (f) => (f.creature && CREATURES[f.creature]?.hitR) || C
  *   体の向きを変えない。英雄の通常攻撃・溜め・技の戻り（recover）・楯の技・クリーチャーの技（claw）。弓を引く・奇跡・操・讀經は前のまま（狙える）。
  *   プレイヤーは player/controller.js の holdYaw（カメラだけが回る）、bot とクリーチャーは moveFighter（向きの入力を使わない）
  */
-export const ATTACK_KINDS = new Set(['attack', 'charge', 'charge2', 'recover', 'shield', 'claw', 'leap']);   // leap：英雄の飛びかかり（2026-12-28 の 2 回目）
+export const ATTACK_KINDS = new Set(['attack', 'charge', 'charge2', 'recover', 'shield', 'claw', 'leap', 'art']);   // leap：英雄の飛びかかり（2026-12-28 の 2 回目）・art：体を運ぶ・沈む・映す特殊と特式（2026-12-29。game/hero-arts.js）
 export const holdsFacing = (f) => !!f.alive && ATTACK_KINDS.has(f.action?.kind);
 
 /**

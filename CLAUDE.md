@@ -50,6 +50,7 @@
   2026-11-10：題の画面の作業（11-08）で index.html から楯擊ボタン（btn-shield）が抜け、開戰で止まって遊べなくなっていた。
   index.html を書き換えるときは、js が使う部品（getElementById の名前）が全部残っているかを見る
 - PlayCanvas の `getPosition()`・`getRotation()` は引数を取らない（入れ物を渡しても無視され、中身は変わらない）。返る値は使い回されるので `v.copy(e.getPosition())` と写す（2026-12-04：鎖童の鎖が世界の原点で揺れていた）
+- js を書き換えたら、`node --check` だけでなく、ページでモジュールを読み込んで確かめる（関数の中で同じ名前を 2 度宣言しても `node --check` は見つけない。2026-12-29：ult-hero-fx.js の `trails` がぶつかり、題の画面が出なくなった。作業用の場所の `m26/probe.js` が、ページで主なモジュールを読み込んでエラーを出す）
 - js のファイルを消す・名前を変えるときは、index.html の `<link rel="modulepreload">` の行も直す（2026-11-14：fence.js を消したのに先読みの行が残り、404 が出た）
 - 画面の確かめ方：Playwright と Chromium は入っている。本物のページは森の読み込みが重く、撮るのに時間がかかる。
   題の画面だけを見るときは、`title-scene.js` だけを読み込む小さなページを作業用の場所に作り、リポジトリの直下から配って撮る（そのページはコミットしない）
@@ -187,8 +188,53 @@
       雷步は後ろへ退いて元の所に雷（`controls.js`）・天翔弓聖の特式は龍卷・凌雲・天啓聖者の特殊の待ち時間は 20 秒。教練「特殊」の手順は、向きの並びから技の名前を引く（`tutorial.js` の `fatalSlot`・`otherSlot`）
     - **回る技の決まり**（2026-12-29。利用者の指示「ゆっくり回って攻撃するとダサい」）：その場で回る時は**回る瞬間だけ速く**（溜め → 0.15〜0.25 秒で 1 回転 → 止め）、
       または**跳んで前へ進みながら、体を斜めに傾けて回って切り刻む**。ゆっくり回る動きは作らない。当たりは刃が速く通る時刻に置く
-    - **2 回目：蒼溟聖騎**（2026-12-29。作って、動作監督の画面で見てもらっている所。まだゲームに入れていない）：動きは `tools/characters/soumei_moves.py`（sh2_。飛びかかる構え・通常 5・強 3・副 3）。
-      当たる時刻は `KITS.shield` と同じ。見てもらった後に build_character.py から呼び、`KITS.shield` の `clip`・`lead` を替える。形を見るのは作業用の場所の `m22/quick.py`、動作監督の画面へは `m22/merge/merge.mjs` → base64 の json
+    - **2 回目：蒼溟聖騎**（2026-12-29。版 2026-12-29.2 でゲームに入れた）：動きは `tools/characters/soumei_moves.py`（sh2_。飛びかかる構え・通常 5・強 3・副 3）。
+      `build_character.py` が `characters.json` の `"moves2"` を呼んで模型に焼き込む（**次の英雄も同じ形で足す**＝紫電劍聖なら `"moves2": "shiden_moves"`。作り直したら作業用の場所の `animdiff.mjs` で前の動きが変わっていないか見る）。
+      動きの中で跳ぶ技は技の表の `jump`（踏み切り・着地・高さ・頂の所。`hero-moves.js` の `jumpStep`。水玉・楯落）。形を見るのは作業用の場所の `m22/quick.py`、動作監督の画面へは `m22/merge/merge.mjs` → base64 の json。
+      **跳ぶ技・技の表を変えたら**、作業用の場所の `m25/jumptest.mjs` も回す。本物のページは `m25/jumplive.js`（訓練場で技を出して高さ・当たりを測る）と `m25/sideshot.js`（横から撮る。`app.timeScale` でゆっくりにし、決まった時刻で止めて撮る）
+    - **3 回目：蒼溟聖騎の特殊・特式の動き**（2026-12-29。作って、動作監督の画面で見てもらっている所。まだゲームに入れていない）：水鞭 `sh2_whip`・潜潮と深淵潜 `sh2_dive_in` → `sh2_dive_out`・水鏡 `sh2_mirror`・奔流 `sh2_surf`・
+      水龍鞭 `sh2_dragon`・天水鏡 `sh2_sphere_in` → `sh2_sphere_hold` → `sh2_sphere_out`・大海流 `sh2_tide`（`soumei_moves.py`）。動作監督の画面は、`lift` が負の動きで床より下を描かず水たまりを出す。
+      見てもらって直した後に、模型へ焼き込み、`KITS.shield` の `sp`・`ex` の `planned` を作る
+    - **4 回目：蒼溟聖騎の特殊・特式をゲームへ**（2026-12-29。版 2026-12-29.3。利用者の「次行きましょう」。`docs/DESIGN.md` の「4 回目：蒼溟聖騎の特殊・特式をゲームへ」）：
+      体を運ぶ・沈む・はね返す技は `js/game/hero-arts.js`（行動 `kind: 'art'`・段 `a.phase`・段が替わると `a.seq` が増え、`character-view.js` が動きを流し直す。数は `kits.js` の `ARTS`。技の表の `art` で選ぶ）。
+      沈んでいる人は `f.submerged`（傷・矢・寄せ・致命・新しい捕捉の外）、はね返すのは `combat.js` の `damage` の頭と `returnShot`（矢・飛ぶ奇跡）。見た目は `ult-hero-fx.js` の「蒼溟聖騎の特殊・特式」（知らせ `waterArt`）、音は `sfx.js` の `waterArt`。
+      **次の英雄で体を運ぶ技を作る時も `ARTS` と `hero-arts.js` に足す**（攻撃の行動の種類 `art` は `ATTACK_KINDS` に入れた）。確かめは作業用の場所の `m26/arttest.mjs`（計算だけ 50 項目）と `m26/artshot.js`（訓練場で撮る。ONLY=技）
+    - **5 回目：紫電劍聖の動き**（2026-12-29。作って、動作監督の画面で見てもらっている所。まだゲームに入れていない）：`tools/characters/shiden_moves.py` の `build`（sd2_。飛びかかる構え・通常 5・強 3・副 3（蹴り）・
+      雷籠・投雷・霆投・稲妻から現れる。② の dw2_ は `build_dw2` に残した）。動作監督の画面へ入れる時は、作業用の場所の `m22/quick.py` の SAVE → `merge/merge.mjs`（`tools/` に写して回す＝@gltf-transform がそこにある）→ base64 の json。
+      画面を手元で開いて確かめるのは `m22/artshot.cjs`（全部の人物の json がそろった写し `m22/arttest3/` を配る。視点の名前は front・right・persp など）
+    - **6 回目：紫電劍聖をゲームへ**（2026-12-29。版 2026-12-29.4。利用者の「次行きましょう」。`docs/DESIGN.md` の「6 回目：紫電劍聖をゲームへ」）：sd2_ を模型に焼き込み（`"moves2": "shiden_moves"`）、`KITS.sword` を新しい動きに替えた。
+      雷溜は相手を抜けて先まで突き抜ける（`jump.pass`・溜めるほど遠く `charge.far`）。雷籠・雷獄・投雷・霆投・千雷步・迅雷背・紫電背は `hero-arts.js`（知らせ `thunderArt`）。稲妻で跳ぶ間は `f.boltForm`（技の間は `combat.js` が消さない）、投げた剣は `f.bladeOut`（`character-view.js` が手の剣を隠す）。
+      見た目は `ult-hero-fx.js` の「紫電劍聖の特殊・特式」、音は `sfx.js` の boltCage・bladeThrow。確かめは作業用の場所の `m27/swordtest.mjs`（計算だけ 53 項目）と `m27/swordshot.js`（訓練場で撮る。ONLY=技）
+    - **7 回目：巖嶽槍王の動き**（2026-12-29。作って、動作監督の画面で見てもらっている所。まだゲームに入れていない）：`tools/characters/gangaku_moves.py`（gk2_。斧槍を両手で持つ＝右手は持ち手の点・左手は 0.5 m 穂先の側。
+      斧の刃の向きは `fix_axe`、両手が届く所へ持つ所を動かすのは `reach_fit`。通常 5・強 3・副 3・飛びかかりの構え・特殊と特式 8 本）。左手が柄から離れていないかは、作業用の場所の `m28/gripcheck.py`（Blender。動きごとに一番離れたフレーム）。
+      斧槍は柄のまわりに 180° 回して持つ（`MOUNT = 180`。2026-12-30：利用者の指示「上下逆」で直した）
+    - **8 回目：巖嶽槍王をゲームへ**（2026-12-30。版 2026-12-30.1。利用者の「次行きましょう」。`docs/DESIGN.md` の「8 回目：巖嶽槍王をゲームへ」）：gk2_ を模型に焼き込み（`"moves2": "gangaku_moves"`）、`KITS.polearm` を新しい動きに替えた。
+      ゲームでも斧槍の模型を持ち手の点で握り、柄のまわりに 180° 回して持つ（`character-view.js` の `showWeapon`。0.55 m ずらすのは模型の無い仮の槍だけ）。当たる向きを体の向きから回すのは技の表の `face`（石突の後ろ突き）、地穿・千岩の岩の槍の知らせは `fx.spikes`。
+      地走・越背・越嶽背・投槍・大地割・岩城・岩槍雨は `hero-arts.js`（知らせ `earthArt`）。投げた斧槍は `f.bladeOut`、岩城の壁の輪は `controls.js` の `fortRing`（岩壁と同じ `raiseWall`）。
+      見た目は `ult-hero-fx.js` の「巖嶽槍王の特殊・特式」（飛ぶ斧槍は `createWeaponModel('spear')`・鎖の根もとは `character-view.js` の `handPos`）、音は `sfx.js` の earthCrack・spearThrow・chainPull・quakeSlam。確かめは作業用の場所の `m30/speartest.mjs`（計算だけ 60 項目）と `m30/spearshot.js`（訓練場で撮る。ONLY=技）
+    - **9 回目：紅焔鎚王の動き**（2026-12-30。動作監督の画面で見てもらい、10 回目でゲームに入れた）：`tools/characters/kouen_moves.py`（ko2_。戰鎚を両手で持つ＝右手は持ち手の点・左手は 0.3 m 柄頭の側。
+      鎚の面（灼天の +X の四角い面）はこぶしの甲の側を向くので、叩きつけは柄を寝かせて肘を張る `slam` と、振り下ろす途中の `down` で面を下へ向ける。面の向きは技ごとの `face` と `fix_face`）。
+      面が進む向きを向いて当たるかは作業用の場所の `m31/facecheck.py`（SUM=1 で動きごとの平均）、左手が柄から離れていないかは `m28/gripcheck.py`
+    - **10 回目：紅焔鎚王をゲームへ**（2026-12-30。版 2026-12-30.2。利用者の「次行きましょう」。`docs/DESIGN.md` の「10 回目：紅焔鎚王をゲームへ」）：ko2_ を模型に焼き込み（`"moves2": "kouen_moves"`）、`KITS.blunt` を新しい動きに替えた（灼天の持つ所は前と同じ＝持ち方は変えていない）。
+      技の炎は技の表の `fx.flames`（見た目だけの知らせ）。焦背・灼背は越背と同じ流れ（`ARTS.crush`・知らせ `ARTS.crush.ev`）。咆焔・炎走・焔獄走・大爆炎・天焔は `hero-arts.js`（知らせ `fireArt`）。
+      咆焔の炎の中の矢は `heroArts.burns`（`combat.js` の `stepProjectile`）、焔獄走の炎の壁は `heroArts.step`（`combat.js` の update が毎フレーム呼ぶ）。地面の火は前からある `kindle`。
+      見た目は `ult-hero-fx.js` の「紅焔鎚王の特殊・特式」（天焔の炎の柱は紅蓮崩天と同じ筒）、炎の壁と技の一瞬の炎（`flare`。火の粉だけだと明るい地面で金色の粒に見えた）は `miracle-fx.js` の炎の舌（地面の火と同じ 1 つの形）。音は `sfx.js` の fireRoar・fireDash。
+      確かめは作業用の場所の `m32/hammertest.mjs`（計算だけ 57 項目）と `m32/hammershot.js`（訓練場で撮る。ONLY=技）
+    - **11 回目：天翔弓聖の動き**（2026-12-30。動作監督の画面で見てもらい、12 回目でゲームに入れた）：`tools/characters/hayate_moves.py` の `build`（ts2_。② の dg2_ は `build_dg2` に残した）。
+      短劍の技は右手・弓の技は左手。技の途中で持ち替える時刻は `SWAP`（動作監督の画面も同じ表で武器を替える）。宙返りは `flip_pose`（脚・腕を体と一緒に回す）、宙の間は足を地面へ合わせない（`make` の `air`）。
+      作業用の場所の `m22/quick.py` は、弓をゲームと同じ向き（BOW_HOLD を骨の向きに直した物）で `socket_bow` に付ける。撮った絵を並べるのは `m33/tile.py`、動作監督の画面へは `m33/tools/mkart.py`
+    - **12 回目：天翔弓聖をゲームへ**（2026-12-30。版 2026-12-30.3。利用者の「次に行きましょう」。`docs/DESIGN.md` の「12 回目：天翔弓聖をゲームへ」）：ts2_ を模型に焼き込み（`"moves2": "hayate_moves"`）、`KITS.archer` を新しい動きに替えた。
+      引絞は前の弓を引く仕組みのまま、動きを技の表の `draw`（in・hold・out）に替えた（`character-view.js` の `drawClip`）。技の途中の持ち替えは技の表の `swap`、宙で射る矢は `fx.down`（体の高さ `f.lift` から斜め下へ）、跳ぶ高さの折れ線は `jump.lift`・下がる道のりは `jump.back`。
+      鷹眼・天眼・影矢・影連矢・風翔・龍卷・凌雲は `hero-arts.js`（知らせ `windArt`）。風になって移る間は `f.windForm`（傷を受けない・体を隠す）、2 m より高い間は `f.aloft`（近接が届かない）、天眼の傷 1.2 倍は `f.keenEye`。
+      龍卷は `heroArts.step` が吸い込み・打ち上げ、矢と奇跡をそらすのは `heroArts.twisterAt`（`combat.js` の旋風と同じ所）。見た目は `ult-hero-fx.js` の「天翔弓聖の特殊・特式」、音は `sfx.js` の windShot・windDash・windRise・twister・hawkEye。
+      確かめは作業用の場所の `m34/bowtest.mjs`（計算だけ 61 項目）と `m34/bowshot.js`（訓練場で撮る。ONLY=技）
+    - **13 回目：天啓聖者の動き**（2026-12-31。動作監督の画面で見てもらい、14 回目でゲームに入れた）：`tools/characters/seisai_moves.py` の `build`（tk2_。② の mc2_・cl_back・cl_ring は `build_mc2` に残した）。
+      右手に鎚矛、左の拳に護符の鎖。宙返りは天翔弓聖の `flip_pose`（`hayate_moves.py`）を使い、1 回転した後の姿は `p360`（数を続けて、つなぎで逆に回らない）。膝の向きを書いていない姿は `with_knees` で足す。
+      動作監督の画面は、tk2_ の間だけ護符を左の拳（socket_L2）から真下へ下げる（`placeTalisman`）。画面へ入れるのは作業用の場所の `m35/tools/mkart.py`
+    - **14 回目：天啓聖者をゲームへ**（2026-12-31。版 2026-12-31.1。利用者の「次行きましょう」。`docs/DESIGN.md` の「14 回目：天啓聖者をゲームへ」）：tk2_ を模型に焼き込み（`"moves2": "seisai_moves"`）、`KITS.cleric` と奇跡（`MIRACLES` の clip・time）を新しい動きに替えた。
+      技の光は技の表の `fx.light`（見た目だけの知らせ `holyArt` の art 'light'）。斷罪・大斷罪は `hero-arts.js` の `judge`（光の鎖 → 捕らえる `pin` → 弧を描いて背後へ → 背刺か光で打つ。数は `ARTS.judge`・`judge2`）。
+      聖火彈の後ろへ跳ぶのは `MIRACLES.fireball.hop`（`combat.js` の `miracleHop`。体を運ぶ間は `match-session.js` の `combatDriven` が計算の位置を写す）。護符は tk2_ の技の間も左の拳へ移す（`placeTalisman`）。
+      見た目は `ult-hero-fx.js` の「天啓聖者の技・特殊・特式」（光の鎖の根もとは `character-view.js` の `fistPos`）、音は `sfx.js` の holyChain・holyBind・holyBell。確かめは作業用の場所の `m36/clerictest.mjs`（計算だけ 53 項目）と `m36/clericshot.js`（訓練場で撮る。ONLY=技）
 - **英雄の名前と専用の武器**（2026-12-01。利用者が選んだ）：蒼溟聖騎（前の楯劍騎士）・紫電劍聖（劍騎士）・巖嶽槍王（長柄騎士）・紅焔鎚王（打擊騎士）・天翔弓聖（弓兵）・天啓聖者（祓魔僧）。
   中の名前（shield・sword…）と、注釈・文書の古い所の名前は前のまま（読み替える）。武器は選ばず英雄ごとに 1 つ（`LOADOUTS`・名前は `HERO_ARMS`）：
   片手劍「蒼牙」と中楯「溟淵」・雙劍「霹靂」・斧槍「穿嶽」（新しい模型まで槍の形。中は spear）・戰鎚「灼天」・長弓「天穹」と短劍「疾風」・鎚矛「聖裁」と護符「聖印」。

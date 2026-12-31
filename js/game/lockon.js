@@ -39,7 +39,7 @@ export function createLockOn({ senses, sight = null, heightAt }) {
       const a = viewYaw * DEG, fx = -Math.sin(a), fz = -Math.cos(a), half = Math.cos((LOCK.fov / 2) * DEG);
       let best = null;
       for (const t of fighters) {
-        if (!fair(me, t)) continue;
+        if (!fair(me, t) || t.submerged) continue;   // 潜潮で水に沈んでいる人は、新しく捕まえない（捕まえていたら、そのまま。2026-12-29）
         const dx = t.x - me.x, dz = t.z - me.z, d = Math.hypot(dx, dz);
         if (d > LOCK.range) continue;
         const cos = d > 0.3 ? (fx * dx + fz * dz) / d : 1;

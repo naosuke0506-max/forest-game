@@ -708,29 +708,31 @@ export const ULT_POSE = {
  *   cd：唱えた後の待ち時間（秒）、short：刻の褒美の札に出す短い説明。数字は Claude の案（遊んでみて直す）。effect は game/miracles.js と combat.js が見る
  */
 export const MIRACLES = {
-  heal:   { name: '治癒', short: '体力の 4 割が戻る', type: 'heal', effect: 'heal', clip: 'cl_pray', time: 1.3, at: 0.9, cd: 40, amount: 0.4,
-            desc: '護符を胸に当てて祈り、体力の 4 割が戻る。燃えているのも消える' },
-  revive: { name: '蘇生', short: '倒されても一度だけ蘇る', type: 'heal', effect: 'revive', clip: 'cl_bless', time: 1.6, at: 1.1, cd: 90, life: 90, hp: 0.4, invuln: 3,
-            desc: '片膝をついて祈り、90 秒の間、加護を受ける。その間に倒されると、一度だけ光の中から蘇る（体力 4 割。蘇ってから 3 秒は傷を受けない）' },
-  wall:   { name: '光壁', short: '光の壁で攻撃と矢を防ぐ', type: 'buff', effect: 'wall', clip: 'cl_wall', time: 0.9, at: 0.55, cd: 35, life: 10, guard: 70, width: 3.2, height: 2.6, ahead: 1.5,
+  heal:   { name: '治癒', short: '体力の 4 割が戻る', type: 'heal', effect: 'heal', clip: 'tk2_heal', time: 1.3, at: 0.9, cd: 40, amount: 0.4,
+            desc: '片膝を着き、護符を額へ寄せて祈り、体力の 4 割が戻る。燃えているのも消える' },
+  revive: { name: '蘇生', short: '倒されても一度だけ蘇る', type: 'heal', effect: 'revive', clip: 'tk2_revive', time: 1.7, at: 1.1, cd: 90, life: 90, hp: 0.4, invuln: 3,
+            desc: '胸の前で腕を交差させて身を縮め、天へ両腕を広げて、90 秒の間、加護を受ける。その間に倒されると、一度だけ光の中から蘇る（体力 4 割。蘇ってから 3 秒は傷を受けない）' },
+  wall:   { name: '光壁', short: '光の壁で攻撃と矢を防ぐ', type: 'buff', effect: 'wall', clip: 'tk2_s3', time: 0.9, at: 0.55, cd: 35, life: 10, guard: 70, width: 3.2, height: 2.6, ahead: 1.5,
             desc: '護符を前へ突き出し、前に光の壁（幅 3.2 m・高さ 2.6 m）を 10 秒張る。向こうからの攻撃と矢を、傷 70 の分まで受け止める（超えると砕ける）。人は通り抜けられる' },
-  flame:  { name: '淨炎', short: '鎚矛に炎。当てた相手が燃える', type: 'buff', effect: 'flame', clip: 'cl_flame', time: 1.1, at: 0.7, cd: 45, life: 15, fire: 0.3, buildup: 30,
-            desc: '護符で鎚矛をなでて、15 秒、清めの炎をまとわせる。当たるたびに炎の傷（武器の 3 割。楯でも半分は通る）を足し、少し燃やし、火炎を 30% 溜める' },
+  flame:  { name: '淨炎', short: '鎚矛に炎。当てた相手が燃える', type: 'buff', effect: 'flame', clip: 'tk2_flame', time: 1.1, at: 0.7, cd: 45, life: 15, fire: 0.3, buildup: 30,
+            desc: '護符を鎚矛の柄に沿って滑らせて清め、鋭く振り下ろして、15 秒、清めの炎をまとわせる。当たるたびに炎の傷（武器の 3 割。楯でも半分は通る）を足し、少し燃やし、火炎を 30% 溜める' },
   // 2 回目（2026-11-17。飛ばす・落とす奇跡）
   //   天光柱：range m 以内・前 35 度の中の一番近い敵のまわり（いなければ center m 先）に、dur 秒の間に count 本の光の柱が降る。
   //     1 本ごとに warn 秒前に地面に光の輪が出る（見て避けられる）。半径 radius m に傷 damage と、blind 秒の目くらまし
-  pillar:   { name: '天光柱', short: '空から光の柱が降りそそぐ', type: 'finisher', effect: 'pillar', clip: 'cl_heaven', time: 1.4, at: 1.0, cd: 50,
+  pillar:   { name: '天光柱', short: '空から光の柱が降りそそぐ', type: 'finisher', effect: 'pillar', clip: 'tk2_pillar', time: 1.57, at: 1.0, cd: 50,
               range: 18, center: 9, spread: 3.0, count: 7, dur: 2.0, warn: 0.55, radius: 1.2, damage: 16, blind: 2.5,
-              desc: '護符を天へ掲げて振り下ろす。前の敵のまわり（いなければ 9 m 先）に、2 秒の間に光の柱が 7 本ばらばらに降る（降る少し前に地面に光の輪が出る）。当たると傷 16 と、2.5 秒目がくらむ（聖の力。楯で受けても半分は通る）' },
-  //   聖火彈：speed m/秒で飛ぶ火の玉。seek m 以内・前 50 度の中の一番近い敵を、1 秒に turn 度まで曲がって追う。life 秒で消える。
+              desc: '鎚矛を天へ突き上げて光を呼び、前へ振り下ろす。前の敵のまわり（いなければ 9 m 先）に、2 秒の間に光の柱が 7 本ばらばらに降る（降る少し前に地面に光の輪が出る）。当たると傷 16 と、2.5 秒目がくらむ（聖の力。楯で受けても半分は通る）' },
+  //   （2026-12-31 の 14 回目）奇跡の動きは天啓聖者の新しい動き tk2_。聖火彈は後ろへ跳びながら放つ（hop：at の秒の間に h m 跳び、後ろへ back m。見た目の高さ f.lift）
+//   聖火彈：speed m/秒で飛ぶ火の玉。seek m 以内・前 50 度の中の一番近い敵を、1 秒に turn 度まで曲がって追う。life 秒で消える。
   //     人・壁・木・地面に当たると爆発：半径 radius m に傷 damage（端で minK 倍）・外へ吹き飛ばす（push〜pushMin m）・burn 秒燃える
-  fireball: { name: '聖火彈', short: '敵を追う火の玉。爆発して吹き飛ばす', type: 'finisher', effect: 'fireball', clip: 'cl_cast', time: 0.9, at: 0.5, cd: 35,
+  fireball: { name: '聖火彈', short: '敵を追う火の玉。爆発して吹き飛ばす', type: 'finisher', effect: 'fireball', clip: 'tk2_fireball', time: 1.03, at: 0.42, cd: 35,
+              hop: { at: [0.16, 0.58], h: 0.4, apex: 0.45, back: 3 },
               speed: 11, turn: 95, life: 3.5, seek: 25, radius: 3, damage: 26, minK: 0.4, push: 4, pushMin: 1.2, buildup: 60,
-              desc: '護符を突き出して火の玉を放つ。前の敵を追いかけ（曲がり方には限りがある）、当たると爆発する（周り 3 m に炎の傷 26〜10・外へ吹き飛ばす・少し燃やし、火炎を最大 60% 溜める。楯では半分）' },
+              desc: '後ろへ跳びながら、護符を握った拳を突き出して火の玉を放つ。前の敵を追いかけ（曲がり方には限りがある）、当たると爆発する（周り 3 m に炎の傷 26〜10・外へ吹き飛ばす・少し燃やし、火炎を最大 60% 溜める。楯では半分）' },
   //   神罰雷：speed m/秒でまっすぐ飛ぶ雷の槍（range m まで）。当たると傷 damage と、shock 秒しびれて動けない。楯で受けると傷は半分・しびれは guardShock 秒
-  thunder:  { name: '神罰雷', short: '雷の槍。当たった相手は雷痺する', type: 'finisher', effect: 'thunder', clip: 'cl_throw', time: 1.0, at: 0.62, cd: 40,
+  thunder:  { name: '神罰雷', short: '雷の槍。当たった相手は雷痺する', type: 'finisher', effect: 'thunder', clip: 'tk2_thunder', time: 1.03, at: 0.62, cd: 40,
               speed: 42, range: 45, damage: 28, buildup: 100,
-              desc: '左手を振りかぶり、雷の槍を投げる（まっすぐ速く、45 m まで。上下の向きも狙える）。当たると雷の傷 28・少ししびれ、雷痺を 100% 溜める（そのまま雷痺して無防備になる。楯で受けると傷も溜まりも半分）' },
+              desc: '左の拳を天へ突き上げて雷を受け、雷の槍を担いで投げる（まっすぐ速く、45 m まで。上下の向きも狙える）。当たると雷の傷 28・少ししびれ、雷痺を 100% 溜める（そのまま雷痺して無防備になる。楯で受けると傷も溜まりも半分）' },
 };
 /**
  * 属性と状態異常（利用者の指示 2026-11-18）。炎・雷・聖（天光柱・必殺技の衝撃波）は物理ではない：
@@ -793,11 +795,13 @@ export const ELEMENT_STEPS = [
  *   祓魔僧：ボタンは増やさない（奇跡のボタンがあるため）。奇跡の待ち時間が cdCut だけ短く、攻める奇跡が当たると眩が buildup 溜まる
  */
 export const CONTROL = {
-  shield:  { name: '水鞭', el: 'water', clip: 'sh_whip', time: 1.0, at: 0.42, cd: 22, range: 6, arc: 70, damage: 14, buildup: 40, pull: 1.5 },
+  shield:  { name: '水鞭', el: 'water', clip: 'sh2_whip', time: 1.0, at: 0.42, cd: 22, range: 6, arc: 70, damage: 14, buildup: 40, pull: 1.5 },
   sword:   { name: '雷步', el: 'thunder', clip: null, time: 0.45, at: 0.06, cd: 18, dist: 6, travel: 0.18, width: 1.6, damage: 10, buildup: 30, trap: 2.4, trapDamage: 12, trapBuildup: 45 },   // 後ろへ退く。trap 元いた所に落ちる雷の半径
-  polearm: { name: '岩壁', el: 'earth', clip: 'sp_wall', time: 0.9, at: 0.5, cd: 28, ahead: 2.2, width: 4, height: 2.2, life: 10, hp: 120 },
-  // 打擊騎士は今ある叩きつけの動きを武器ごとに使う（[動き, 叩く秒, 動きの長さ]。鎚矛「地碎」・戰鎚「天墜」・長柄鎚「打落」）
-  blunt:   { name: '爆炎', el: 'fire', clip: { mace: ['mc_c2', 0.32, 1.0], warhammer: ['wh_cut3', 0.92, 1.45], lucerne: ['lc_cut1', 0.38, 0.85] }, cd: 22,
+  // 岩壁の動きは gk2_wall（2026-12-30 の 8 回目。後ろへ跳び退き（back＝[始め, 終わり, m]）、前の地面をすくい上げる。前の sp_wall は残している）
+  polearm: { name: '岩壁', el: 'earth', clip: 'gk2_wall', time: 1.07, at: 0.42, back: [0, 0.24, 1.4], cd: 28, ahead: 2.2, width: 4, height: 2.2, life: 10, hp: 120 },
+  // 打擊騎士は叩きつけの動きを武器ごとに使う（[動き, 叩く秒, 動きの長さ]。鎚矛「地碎」・戰鎚・長柄鎚「打落」）。
+  //   紅焔鎚王の戰鎚「灼天」は ko2_blast（2026-12-30 の 10 回目。右肩へ担いで斜めに叩きつける。前の wh_cut3 は残している）
+  blunt:   { name: '爆炎', el: 'fire', clip: { mace: ['mc_c2', 0.32, 1.0], warhammer: ['ko2_blast', 0.36, 1.1], lucerne: ['lc_cut1', 0.38, 0.85] }, cd: 22,
              ahead: 3, radius: 2.8, damage: 16, buildup: 40, push: 1.6, fires: 3 },
   archer:  { name: '旋風', el: 'wind', clip: 'bw_gale', time: 0.8, at: 0.35, cd: 25, life: 3, radius: 3.2, push: 3, buildup: 40, stun: 0.6 },
   cleric:  { name: '聖化', el: 'holy', passive: true, cdCut: 0.2, buildup: 30 },

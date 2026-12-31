@@ -127,22 +127,42 @@ export function createControls(ctx) {
 
   // ===================== 長柄騎士「岩壁」 =====================
   function rockWall(f) {
-    const S = CONTROL.polearm, [fx, fz] = fwdOf(f.yaw), rx = Math.cos(f.yaw * DEG), rz = -Math.sin(f.yaw * DEG);
-    for (const w of [...ctx.walls]) if (w.owner === f && w.kind === 'rock') ctx.breakWall(w, false);   // 1 人 1 枚
+    const S = CONTROL.polearm, [fx, fz] = fwdOf(f.yaw);
+    for (const w of [...ctx.walls]) if (w.owner === f && w.kind === 'rock' && !w.fort) ctx.breakWall(w, false);   // 1 人 1 枚（岩城の壁は別）
     const x = f.x + fx * S.ahead, z = f.z + fz * S.ahead, y = ctx.floorAt(x, z, yOf(f));
-    const w = { kind: 'rock', solid: true, owner: f, x, z, y, yaw: f.yaw, half: S.width / 2, height: S.height, left: S.life, life: S.life,
-      guard: S.hp, id: rnd(), obs: [], box: null };
+    const w = raiseWall(f, x, z, y, f.yaw, S.width, S.height, S.life, S.hp);
+    emit('ctrlFx', { fighter: f, kind: 'wall', x, y, z, yaw: f.yaw, wall: w });
+  }
+  /** 岩の壁を 1 枚立てる（岩壁・岩城。人も矢も通さない。受けすぎると崩れる） */
+  function raiseWall(f, x, z, y, yaw, width, height, life, hp, extra = {}) {
+    const rx = Math.cos(yaw * DEG), rz = -Math.sin(yaw * DEG);
+    const w = { kind: 'rock', solid: true, owner: f, x, z, y, yaw, half: width / 2, height, left: life, life, guard: hp, id: rnd(), obs: [], box: null, ...extra };
     // 人が通れない：壁に沿って円を並べる（その高さの人だけ。下の洞窟の人には当てない）。bot の目・三人称のカメラ・太陽もさえぎる
-    const n = Math.ceil(S.width / 0.7) + 1;
+    const n = Math.ceil(width / 0.7) + 1;
     for (let i = 0; i < n; i++) {
-      const v = -w.half + (i / (n - 1)) * S.width;
-      const o = ctx.obstacles.add?.(x + rx * v, z + rz * v, 0.42, true, { y0: y - 1.2, y1: y + S.height });
+      const v = -w.half + (i / (n - 1)) * width;
+      const o = ctx.obstacles.add?.(x + rx * v, z + rz * v, 0.42, true, { y0: y - 1.2, y1: y + height });
       if (o) w.obs.push(o);
     }
-    w.box = ctx.sight?.addYawBox?.(x, y - 0.2, z, S.width, 0.7, S.height + 0.2, f.yaw) || null;
+    w.box = ctx.sight?.addYawBox?.(x, y - 0.2, z, width, 0.7, height + 0.2, yaw) || null;
     ctx.walls.push(w);
     emit('wallUp', { wall: w });
-    emit('ctrlFx', { fighter: f, kind: 'wall', x, y, z, yaw: f.yaw, wall: w });
+    return w;
+  }
+  /**
+   * 岩城（巖嶽槍王の特式。2026-12-30）：(cx, cz) のまわり R m を n 枚の岩の壁で囲む（すき間ができないよう、となりと少し重ねる）。
+   * 前に張った岩城の壁は崩す（1 人 1 つ）。立てた壁の並びを返す
+   */
+  function fortRing(f, cx, cz, R, n, height, life, hp) {
+    for (const w of [...ctx.walls]) if (w.owner === f && w.fort) ctx.breakWall(w, false);
+    const cy = yOf(f), width = 2 * R * Math.tan(Math.PI / n) + 0.5, list = [];
+    for (let i = 0; i < n; i++) {
+      const th = (i / n) * Math.PI * 2, x = cx + Math.cos(th) * R, z = cz + Math.sin(th) * R;
+      // 壁の向き：輪の外を向く（yaw の前＝-Z の向きが、真ん中から外への向き）
+      const yaw = Math.atan2(-(x - cx), -(z - cz)) / DEG;
+      list.push(raiseWall(f, x, z, ctx.floorAt(x, z, cy), yaw, width, height, life, hp, { fort: true }));
+    }
+    return list;
   }
 
   // ===================== 打擊騎士「爆炎」 =====================
@@ -211,8 +231,16 @@ export function createControls(ctx) {
         else if (f.char === 'archer') gale(f);
       }
       if (a.bolt && !a.bolt.done) boltStep(f, a, dt);
+      // 跳び退く（岩壁の gk2_wall。back＝[始め, 終わり, m]。始めは速く、だんだん遅く）
+      if (S?.back && a.t >= S.back[0]) {
+        const [t0, t1, m] = S.back, u = Math.min(1, (a.t - t0) / Math.max(0.05, t1 - t0)), e = 1 - (1 - u) * (1 - u), k = m * (e - (a.backDone || 0));
+        a.backDone = e;
+        a.moving = u < 1;
+        if (k > 0) { const [fx, fz] = fwdOf(f.yaw); ctx.shove(f, -fx * k, -fz * k); }
+      }
       return a.t >= a.time;
     },
+    fortRing,
     /** 終わった・途切れた（稲妻の姿を戻す） */
     end(f, a) { if (a?.bolt) boltEnd(f, a); if (f.boltForm && f.action?.kind !== 'ult') f.boltForm = false; },
     /** 毎フレーム：待ち時間と旋風の残り */

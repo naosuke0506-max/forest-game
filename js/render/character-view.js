@@ -7,7 +7,7 @@ import { WEAPONS, DODGE, STANCE_TIME, TECHNIQUES, CRITICAL, ULT_POSE, ULT_BURST,
 import { attackStats } from '../game/combat.js';
 import { techSetOf } from '../game/techniques.js';
 import { stanceShape } from '../game/stance.js';
-import { createWeaponModel, createShieldModel, createArrowModel } from './weapons.js';
+import { createWeaponModel, createShieldModel, createArrowModel, hasWeaponModel } from './weapons.js';
 import { COVER_SPEED } from '../game/cover.js';
 import { ATTACK_KINDS } from '../game/movement.js';
 import { KITS, JUST } from '../game/kits.js';
@@ -210,8 +210,12 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     if (WEAPONS[id].kind === 'bow') {
       weaponHolder = attach('socket_bow', model, null, [0, 0, 0], BOW_HOLD);
     } else {
-      // 武器は -Z の向きへ伸びているので、+Y（刃先）へ起こす。槍は後ろ寄りを持つ
-      weaponHolder = attach('socket_R', model, [90, 0, 0], id === 'spear' ? [0, 0, 0.55] : [0, 0, 0]);
+      // 武器は -Z の向きへ伸びているので、+Y（刃先）へ起こす。仮の形の槍は後ろ寄りを持つ
+      // 斧槍「穿嶽」の模型（2026-12-30。8 回目）：柄のまわりに 180° 回して持つ（利用者の指示「ハルバートの持っている向きが上下逆」。
+      //   前は刃が上・鉤が下だった）。右手は模型の持ち手の点（石突きから 0.625 m）を握る＝新しい動き gk2_ はこの握りで作った（tools/characters/gangaku_moves.py の MOUNT）
+      const halberd = id === 'spear' && hasWeaponModel(id);
+      weaponHolder = attach('socket_R', model, [90, 0, 0], id === 'spear' && !halberd ? [0, 0, 0.55] : [0, 0, 0]);
+      if (halberd) model.setLocalEulerAngles(0, 0, 180);
       // 二刀流（雙劍）：左手にもう 1 本（模型の socket_L2。右手の持ち手の点を映した所。tools/characters/build_character.py）
       if (WEAPONS[id].dual) leftHolder = attach('socket_L2', createWeaponModel(id), [90, 0, 0]);
     }
@@ -279,13 +283,19 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   const hand = new pc.Vec3(), bob = new pc.Vec3(), bobPrev = new pc.Vec3(), tv = new pc.Vec3(), tAxX = new pc.Vec3(), tAxY = new pc.Vec3(), tAxZ = new pc.Vec3();
   const tMat = new pc.Mat4(), tQuat = new pc.Quat(), cPos = new pc.Vec3(), cQuat = new pc.Quat();
   let bobReady = false, glowShown = -1;
-  let held = 0, heldWant = 0;   // 0＝胸・1＝左の拳（間は飛んでいる途中）
+  let held = 0, wasMiracle = false;   // held：0＝胸・1＝左の拳（間は飛んでいる途中）
+  let tkLeft = 0;   // 新しい技（tk2_）が終わってからも、この秒の間は拳に持ったまま（連擊の段の間で胸へ戻らないように）
   function placeTalisman(dt) {
     if (!talisman) return;
     // 唱えている間（圖鑑で奇跡の動きを流している間も）は拳へ
-    const want = (directed ? MIRACLE_CLIPS.has(directed) : fighter.alive && fighter.action?.kind === 'miracle') ? 1 : 0;
-    if (want !== heldWant) {
-      heldWant = want;
+    const miracle = directed ? MIRACLE_CLIPS.has(directed) : fighter.alive && fighter.action?.kind === 'miracle';
+    // 天啓聖者の新しい技（tk2_。2026-12-31 の 14 回目）：左の拳に護符の鎖を握って振るう技なので、技の間も拳へ（光るのは奇跡だけ）
+    const tk = directed ? directed.startsWith('tk2_') : fighter.alive && !!fighter.action && current.startsWith('tk2_');
+    if (tk) tkLeft = 0.35;
+    else if (dt > 0) tkLeft = Math.max(0, tkLeft - dt);
+    const want = miracle || tk || tkLeft > 0 ? 1 : 0;
+    if (miracle !== wasMiracle) {
+      wasMiracle = miracle;
       if (!directed && !paused) fighter.talismanFlash = Math.max(fighter.talismanFlash || 0, 0.6);   // 光りながら移る
     }
     if (directed || !chestHolder) held = want;
@@ -400,7 +410,8 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     if (spinePath && body.anim.addLayer) {
       upper = body.anim.addLayer('upper', 0, { [spinePath]: { children: true } }, pc.ANIM_LAYER_OVERWRITE);
       for (const [name, c] of Object.entries(clipMeta)) {
-        if (!(name === 'guard' || name === 'draw' || name === 'door' || name === KITS[fighter.char]?.guardClip || /(^|_)(idle|walk|run)$/.test(name))) continue;   // guardClip：楯も guard の動きも無い英雄の構え
+        const D = KITS[fighter.char]?.draw;   // 天翔弓聖（2026-12-30 の 12 回目）：引絞の動き（ts2_h1_in・ts2_h1_hold）も歩きながら上半身に
+        if (!(name === 'guard' || name === 'draw' || name === 'door' || name === KITS[fighter.char]?.guardClip || name === D?.in || name === D?.hold || /(^|_)(idle|walk|run)$/.test(name))) continue;   // guardClip：楯も guard の動きも無い英雄の構え
         const track = tracks.get(name);
         if (track) body.anim.assignAnimation(name, track, 'upper', 1, c.loop);
       }
@@ -417,11 +428,19 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   };
   // 両手で持つ武器（戰鎚・長柄鎚。data.js の stance）は、待機・歩き・後ろ歩き・走りも両手で持つ動き（wh_idle など）にする
   const loco = (name) => { const st = WEAPONS[fighter.weapon]?.stance; return st && has(`${st}_${name}`) ? `${st}_${name}` : name; };
+  // 弓を引く動き（天翔弓聖は 2026-12-30 の 12 回目から技の表の draw＝ts2_h1_in・ts2_h1_hold・ts2_h1_out。無い模型は前の draw・shoot）
+  const drawClip = (part) => {
+    const n = KITS[fighter.char]?.draw?.[part];
+    if (n && has(n)) return n;
+    return part === 'out' ? 'shoot' : part === 'in' ? 'draw' : null;
+  };
   // 姿勢の動き（tools/characters/make_motions.py）：しゃがみ（その場）・しゃがみ歩き・伏せる・伏せ・這う・起き上がる
   const stanceClips = ['crouch', 'crouch_walk', 'prone_down', 'prone', 'crawl', 'prone_up'].every(has);
-  let current = '', lastAction = null, lastPhase = '', swingIndex = 0, deathStarted = false;
+  let current = '', lastAction = null, lastPhase = '', swingIndex = 0, deathStarted = false, lastArtSeq = -1;
   let stopLeft = 0;                    // ヒットストップの残り（秒）
   let boltHidden = false;              // 稲妻の姿（雷霆一閃・雷の衣の回避と疾驅）：体と武器を隠している
+  let bladeOutShown = 0;               // 投雷・霆投で手から離れている剣（fighter.bladeOut。1 右・2 左）：描かずにいる剣
+  let boltCtl = null;                  // 雷步：稲妻の姿だった操の行動（解けたら、姿を現す動きを流す）
   let bowScale = 1;                    // 大弓（颶風一矢）：長弓を大きくして持つ
   let ultPose = null, ultPhase = '', ultAt = ULT_BURST.at, ultTime = ULT_BURST.time;   // 必殺技の動き（data.js の ULT_POSE）と、溜め（pre）・放つ（go）のどちらか、放つ時刻と長さ
   // 英雄ごとの必殺技の専用の動き（2 回目。tools/characters/*_moves.py）：その英雄の技の長さに合わせて作ってある（放つ時刻も同じ）
@@ -840,7 +859,8 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
   // カメラから遠い（cape.js の SIM.far より先）マントは揺らさず、背骨に付いた形のまま（軽くするため）
   function updateCape(dt) {
     if (!capeView) return;
-    const show = !firstPerson && !fighter.hidden;
+    // 潜潮・深淵潜で水に沈んでいる間（体が地面より下）は出さない（2026-12-29：マントだけが地面に平らに残っていた）
+    const show = !firstPerson && !fighter.hidden && !(fighter.submerged || (fighter.lift || 0) < -0.6);
     capeView.setVisible(show);
     if (!show) return;
     const cam = app.systems.camera.cameras.find((c) => c.enabled && c.entity.enabled);
@@ -858,8 +878,22 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       for (const h of thrownTools) h.enabled = !fighter.axeOut;   // 斧屍：投げた手斧を拾うまで、手は空
       placeTalisman(paused || directed ? 0 : dt);   // 祓魔僧の護符（時間が止まっている間・圖鑑では揺らさない）
       // 稲妻の姿（雷霆一閃の稲妻・雷の衣の回避と疾驅）：体と武器を隠す（動きは進める。見た目は render/ult-fx.js の稲妻）
-      const bolt = !directed && (!!fighter.boltForm || (fighter.aura?.kind === 'thunder' && (fighter.action?.kind === 'dodge' || !!fighter.sprinting)));
-      if (bolt !== boltHidden) { boltHidden = bolt; for (const r of root.findComponents('render')) r.enabled = !bolt; }
+      const bolt = !directed && (!!fighter.boltForm || (fighter.aura?.kind === 'thunder' && (fighter.action?.kind === 'dodge' || !!fighter.sprinting))
+        // 潜潮・深淵潜で深く沈んでいる間も隠す（2026-12-29：頭の上に掲げた楯だけが地面から出て、落ちている物に見えた。水は render/ult-hero-fx.js）
+        || (!!fighter.submerged && (fighter.lift || 0) < -0.9)
+        // 影矢・影連矢（2026-12-30 の 12 回目）：風になって相手の背後へ移る間も隠す（風の筋は render/ult-hero-fx.js）
+        || !!fighter.windForm);
+      const boltChanged = bolt !== boltHidden;
+      if (boltChanged) { boltHidden = bolt; for (const r of root.findComponents('render')) r.enabled = !bolt; }
+      // 投雷・霆投（2026-12-29 の 6 回目）：雷にして投げた剣は手に描かない（飛ぶ剣は render/ult-hero-fx.js の雷の剣）
+      const out = fighter.bladeOut || 0;
+      if (boltChanged || out !== bladeOutShown) {
+        bladeOutShown = out;
+        if (!boltHidden) {
+          for (const r of weaponHolder?.findComponents('render') || []) r.enabled = !(out & 1);
+          for (const r of leftHolder?.findComponents('render') || []) r.enabled = !(out & 2);
+        }
+      }
       // 大弓（颶風一矢）：長弓を ULT_SPECS.archer.bow 倍へ大きくして持ち、収めると戻す
       const bowWant = fighter.greatBow ? ULT_SPECS.archer.bow : 1;
       if (weaponHolder && WEAPONS[shownWeapon]?.kind === 'bow' && Math.abs(bowScale - bowWant) > 1e-3) {
@@ -978,6 +1012,10 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
     talismanPos(out) { return talisman && talisman.enabled ? talisman.getWorldTransform().transformPoint(DISC_AT, out) : null; },
     /** 弓の持ち手の所（颶風一矢の大弓に巻く風）。模型が映っていなければ null */
     bowPos(out) { return root.enabled && sockBow ? out.copy(sockBow.getPosition()) : null; },
+    /** 右手の持ち手の所（投槍の岩の鎖の根もと。2026-12-30）。模型が映っていなければ null */
+    handPos(out) { return root.enabled && sockR ? out.copy(sockR.getPosition()) : null; },
+    /** 左の拳の所（天啓聖者の光の鎖の根もと。2026-12-31）。描いていなければ null */
+    fistPos(out) { return root.enabled && sockL2 ? out.copy(sockL2.getPosition()) : null; },
     weaponHead(out, reach = 0.5) {
       if (!root.enabled || !sockR) return null;
       return out.copy(sockR.up).mulScalar(reach).add(sockR.getPosition());
@@ -1275,6 +1313,24 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
         rideDropped = a;
         if (has(a.clip)) restart(a.clip, 1, a.drop + Math.max(0, a.t - a.off));
       }
+      // 雷步の終わり（2026-12-29 の 6 回目）：稲妻の姿が解けた所から、稲妻から姿を現す動き（sd2_flash）を少し速く流す（操の行動が終われば、歩き・待機へ混ざる）
+      if (a?.kind === 'control' && fighter.char === 'sword' && has('sd2_flash')) {
+        if (fighter.boltForm) boltCtl = a;
+        else if (boltCtl === a) { boltCtl = null; restart('sd2_flash', 1.4); }
+      }
+      // 体を運ぶ・沈む・映す特殊と特式（game/hero-arts.js。2026-12-29）：段（phase）が替わるたびに、その段の動きを dur 秒に合わせて流す。
+      // 保つ動き（天水鏡の sh2_sphere_hold）は繰り返す。動きの無い段（潜潮の水の下を泳ぐ間）は、前の動きの最後の姿のまま
+      if (a?.kind === 'art') {
+        if (a !== lastAction || a.seq !== lastArtSeq) {
+          lastAction = a; lastArtSeq = a.seq;
+          if (a.clip && has(a.clip)) {
+            if (clip(a.clip)?.loop) play(a.clip, 1, 0.12);
+            else if (a.from != null) restart(a.clip, 1, a.from);   // 動きの途中から作った速さで（影矢：刺す所から）
+            else restart(a.clip, clip(a.clip).duration / Math.max(0.1, a.dur));
+          }
+        }
+        return;
+      }
       if (a && a !== lastAction) {
         lastAction = a;
         if (a.kind === 'claw') {
@@ -1325,9 +1381,10 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
           const name = a.heavy && has('heavy') ? 'heavy' : ['a1', 'a2', 'a3'][swingIndex++ % 3];
           if (has(name)) restart(name, clip(name).duration / (st.windup + st.recovery));   // 動きの無い模型では何もしない
         } else if (a.kind === 'draw') {
-          restart('draw', clip('draw').duration / WEAPONS[fighter.weapon].drawTime);
+          const din = drawClip('in');
+          restart(din, clip(din).duration / WEAPONS[fighter.weapon].drawTime);
         } else if (a.kind === 'release') {
-          restart('shoot', 1);
+          restart(drawClip('out'), 1);
         } else if (a.kind === 'ult') {
           // 必殺技（2026-11-25 の 1 回目は仮の動き：今ある大きな技。data.js の ULT_POSE。2 回目で英雄ごとの動きに替える）。
           // 溜めの動き（pre）があれば溜めの間それを流し、無ければ放つ動きをゆっくり流して、放つ時刻に当たる所が来るようにする
@@ -1379,16 +1436,21 @@ export function createCharacterView(app, fighter, terrain, { asset, meta, cape =
       const sc = meta.scale * size;   // 動きの足の運び（模型の大きさ）を世界の m に（鎖童は体が小さい分、歩幅も小さい）
       // 弓を引いている間に歩く：脚は歩き・後ろ歩き・横歩き、上半身は引く動き（引いた時間に合わせた所。満ちたら引ききった姿のまま）。
       // 止まれば、全身の引く動きへ戻る
-      if (a?.kind === 'draw' && upper && has('draw') && fighter.stance !== 'prone') {
-        const dur = clip('draw').duration, at = Math.min(dur - 0.02, (a.t * dur) / WEAPONS[fighter.weapon].drawTime);
+      const din = drawClip('in'), dhold = drawClip('hold');
+      if (a?.kind === 'draw' && upper && has(din) && fighter.stance !== 'prone') {
+        const drawTime = WEAPONS[fighter.weapon].drawTime;
+        const dur = clip(din).duration, at = Math.min(dur - 0.02, (a.t * dur) / drawTime);
         if (vel > 0.25) {
           const L = legs(sc, false);
           play(L.name, L.rate, 0.15);
-          if (setUpper('draw', 0.1)) upper.activeStateCurrentTime = at;
-        } else if (current !== 'draw') {
-          setSpeed(dur / WEAPONS[fighter.weapon].drawTime);
-          body.anim.baseLayer.transition('draw', 0.15, at);
-          current = 'draw';
+          if (setUpper(din, 0.1)) upper.activeStateCurrentTime = at;
+        } else if (dhold && a.t >= drawTime) {
+          // 引ききった：保つ動き（天翔弓聖の ts2_h1_hold。弓を構えたまま息づく）を繰り返す
+          if (current !== dhold) play(dhold, 1, 0.12);
+        } else if (current !== din) {
+          setSpeed(dur / drawTime);
+          body.anim.baseLayer.transition(din, 0.15, at);
+          current = din;
         }
         return;
       }

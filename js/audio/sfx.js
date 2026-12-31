@@ -1135,7 +1135,10 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
       const loud = { flash: 1.6, bolt: 1.4, pierce: 0.9, stance: 0.9, dash: 1.5, auraStrike: 1.0, draw: 1.2, release: 1.9, wallBreak: 1.5, deflect: 0.8,
         rockRing: 1.4, bigSpike: 1.8, fireRise: 1.3, fireJump: 1.3, auraBurst: 0.9, gate: 1.6, spear: 0.8, holyImpact: 0.7, reflect: 0.8,
         ailWater: 0.9, ailEarth: 1.0, ailWind: 1.0, ailHoly: 0.8, enchant: 0.45, comboShock: 1.0, comboFan: 1.0,
-        whip: 1.0, step: 1.1, rockWall: 1.4, rockHit: 0.6, rockBreak: 1.2, blast: 1.4, gale: 1.2, galeDeflect: 0.6, ctrlNot: 0.35 }[kind] ?? 1;
+        whip: 1.0, step: 1.1, rockWall: 1.4, rockHit: 0.6, rockBreak: 1.2, blast: 1.4, gale: 1.2, galeDeflect: 0.6, ctrlNot: 0.35,
+        diveIn: 0.9, diveOut: 1.2, mirrorOpen: 0.7, waterParry: 0.9, surf: 1.0, dragonLash: 1.3, sphereIn: 0.9, sphereBurst: 1.4, tideCall: 1.2, tideSlam: 1.6,
+        boltCage: 1.4, bladeThrow: 0.9, earthCrack: 1.3, spearThrow: 1.0, chainPull: 0.9, quakeSlam: 1.8, fireRoar: 1.7, fireDash: 1.2,
+        windShot: 0.7, windDash: 1.0, windRise: 1.2, twister: 1.6, hawkEye: 0.6, holyChain: 0.8, holyBind: 0.7, holyBell: 1.2 }[kind] ?? 1;
       const d = at(src, loud, { ref: 25, max: 200 });
       if (!d) return;
       const c = audio.ctx;
@@ -1281,6 +1284,146 @@ export function createSfx({ terrain, zones = null, plazas = [] }) {
       } else if (kind === 'reflect') {
         metal(d, { t: 0, base: 2200, ratios: [1, 1.5, 2.4], dur: 0.4, gain: 0.07 });
         noiseHit(d, { t: 0, dur: 0.15, type: 'bandpass', freq: 3500, freqEnd: 1200, q: 2, attack: 0.002, gain: 0.25 });
+      } else if (kind === 'boltCage') {
+        // 紫電劍聖の雷籠・雷獄（2026-12-29 の 6 回目）：剣を突き立てた所から雷の柵が立つ（はじける音と、籠が残る間のうなり）
+        verb(0.6);
+        noiseHit(d, { t: 0, dur: 0.07, type: 'highpass', freq: 2000, attack: 0.0005, gain: 0.85 });
+        noiseHit(d, { t: 0.02, dur: 0.8, type: 'lowpass', freq: 600, freqEnd: 110, attack: 0.01, gain: 0.5 });
+        toneHit(d, { t: 0, dur: dur, f0: 120, f1: 95, type: 'sawtooth', attack: 0.05, gain: 0.045 });   // 柵のうなり
+        const n = Math.round(6 + dur * 8);
+        for (let i = 0; i < n; i++) noiseHit(d, { t: R() * dur, dur: 0.04, type: 'highpass', freq: 2600 + R() * 2000, attack: 0.001, gain: 0.18 });   // ぱちぱち
+      } else if (kind === 'bladeThrow') {
+        // 投雷・霆投：雷をまとった剣が唸って飛ぶ
+        noiseHit(d, { t: 0, dur: 0.35, type: 'bandpass', freq: 900, freqEnd: 3400, q: 1.4, attack: 0.01, gain: 0.5 });
+        toneHit(d, { t: 0, dur: 0.3, f0: 1500, f1: 500, type: 'sawtooth', attack: 0.003, gain: 0.05 });
+        for (let i = 0; i < 4; i++) noiseHit(d, { t: R() * 0.3, dur: 0.035, type: 'highpass', freq: 3000 + R() * 1500, attack: 0.001, gain: 0.2 });
+      } else if (kind === 'earthCrack') {
+        // 巖嶽槍王の地走（2026-12-30 の 8 回目）：石突きで突いた低い音と、前へ走っていく割れる音（dur 秒）
+        verb(0.5);
+        toneHit(d, { t: 0, dur: 0.45, f0: 90, f1: 40, type: 'sine', attack: 0.003, gain: 0.55 });
+        noiseHit(d, { t: 0, dur: dur + 0.3, type: 'lowpass', freq: 700, freqEnd: 160, attack: 0.02, gain: 0.45 });
+        const n = Math.round(8 + dur * 14);
+        for (let i = 0; i < n; i++) noiseHit(d, { t: (i / n) * dur, dur: 0.05, type: 'bandpass', freq: 500 + R() * 900, q: 1.4, attack: 0.001, gain: 0.14 });
+      } else if (kind === 'spearThrow') {
+        // 投槍・岩槍雨：重い斧槍が風を切って飛ぶ
+        noiseHit(d, { t: 0, dur: 0.45, type: 'bandpass', freq: 500, freqEnd: 1800, q: 1.2, attack: 0.02, gain: 0.55 });
+        toneHit(d, { t: 0, dur: 0.4, f0: 220, f1: 120, type: 'sawtooth', attack: 0.01, gain: 0.04 });
+      } else if (kind === 'holyChain') {
+        // 天啓聖者の斷罪（2026-12-31 の 14 回目）：光の鎖を投げる（じゃらっと伸びる輪と、高いきらめき）
+        for (let i = 0; i < 10; i++) noiseHit(d, { t: i * 0.022 + R() * 0.01, dur: 0.03, type: 'bandpass', freq: 2600 + R() * 1800, q: 3, attack: 0.001, gain: 0.12 });
+        toneHit(d, { t: 0, dur: 0.35, f0: 1900, f1: 2900, type: 'sine', attack: 0.01, gain: 0.05 });
+        noiseHit(d, { t: 0, dur: 0.25, type: 'bandpass', freq: 900, freqEnd: 2400, q: 1.2, attack: 0.01, gain: 0.3 });
+      } else if (kind === 'holyBind') {
+        // 光の鎖が相手を捕らえる：澄んだ鈴の音が 2 つ重なる
+        verb(0.5);
+        toneHit(d, { t: 0, dur: 0.7, f0: 1568, f1: 1568, type: 'sine', attack: 0.002, gain: 0.12 });
+        toneHit(d, { t: 0.01, dur: 0.6, f0: 2093, f1: 2093, type: 'sine', attack: 0.002, gain: 0.08 });
+        noiseHit(d, { t: 0, dur: 0.05, type: 'highpass', freq: 3000, attack: 0.001, gain: 0.25 });
+      } else if (kind === 'holyBell') {
+        // 光で打つ（斷罪の一撃・天槌・聖柱）：重い打撃と、長く響く鐘の音
+        verb(0.8);
+        toneHit(d, { t: 0, dur: 0.35, f0: 110, f1: 55, type: 'sine', attack: 0.002, gain: 0.5 });
+        noiseHit(d, { t: 0, dur: 0.12, type: 'lowpass', freq: 1600, freqEnd: 300, attack: 0.001, gain: 0.55 });
+        for (const [fq, g] of [[523, 0.12], [784, 0.07], [1046, 0.05], [1318, 0.03]]) toneHit(d, { t: 0.005, dur: 1.6, f0: fq, f1: fq * 0.995, type: 'sine', attack: 0.003, gain: g });
+      } else if (kind === 'chainPull') {
+        // 岩の鎖を引く：ざらざらと鳴る岩の輪
+        for (let i = 0; i < 12; i++) noiseHit(d, { t: i * 0.03 + R() * 0.02, dur: 0.04, type: 'bandpass', freq: 700 + R() * 900, q: 2, attack: 0.001, gain: 0.16 });
+        toneHit(d, { t: 0, dur: 0.3, f0: 130, f1: 70, type: 'sine', attack: 0.01, gain: 0.25 });
+      } else if (kind === 'fireRoar') {
+        // 紅焔鎚王の咆焔（2026-12-30）：低い雄叫びと、体から吹き上がる炎の唸り
+        verb(0.5);
+        toneHit(d, { t: 0, dur: 0.9, f0: 95, f1: 70, type: 'sawtooth', attack: 0.04, gain: 0.22 });
+        toneHit(d, { t: 0, dur: 0.9, f0: 142, f1: 104, type: 'sawtooth', attack: 0.05, gain: 0.12 });
+        noiseHit(d, { t: 0, dur: 1.1, type: 'bandpass', freq: 220, freqEnd: 1100, q: 0.7, attack: 0.08, gain: 0.75 });
+        noiseHit(d, { t: 0, dur: 0.6, type: 'lowpass', freq: 1600, freqEnd: 250, attack: 0.002, gain: 0.5 });
+        for (let i = 0; i < 12; i++) noiseHit(d, { t: R() * 0.9, dur: 0.02, type: 'highpass', freq: 2400, attack: 0.001, gain: 0.1 });
+      } else if (kind === 'windShot') {
+        // 天翔弓聖（2026-12-30 の 12 回目）：風をまとう矢を放つ（弦の音と、ひゅうっと抜ける風）
+        noiseHit(d, { t: 0, dur: 0.05, type: 'bandpass', freq: 900, q: 2, attack: 0.001, gain: 0.35 });
+        noiseHit(d, { t: 0.01, dur: 0.35, type: 'bandpass', freq: 3200, freqEnd: 1400, q: 2.2, attack: 0.01, gain: 0.4 });
+      } else if (kind === 'windDash') {
+        // 影矢：風になって相手の背後へ（短い突風が通り抜ける）
+        verb(0.3);
+        noiseHit(d, { t: 0, dur: 0.3, type: 'bandpass', freq: 1200, freqEnd: 3800, q: 1.4, attack: 0.01, gain: 0.55 });
+        noiseHit(d, { t: 0.15, dur: 0.25, type: 'bandpass', freq: 3000, freqEnd: 900, q: 1.6, attack: 0.01, gain: 0.35 });
+      } else if (kind === 'windRise') {
+        // 風翔・凌雲：足もとから吹き上がる風（低い唸りが高く昇る）
+        verb(0.45);
+        noiseHit(d, { t: 0, dur: dur, type: 'bandpass', freq: 350, freqEnd: 2200, q: 1.2, attack: 0.04, gain: 0.6 });
+        noiseHit(d, { t: 0, dur: 0.25, type: 'lowpass', freq: 600, attack: 0.003, gain: 0.45 });
+      } else if (kind === 'twister') {
+        // 龍卷：竜巻が立ち、うなり続ける（dur 秒。ゆっくり揺れる）
+        verb(0.6);
+        noiseHit(d, { t: 0, dur: 0.6, type: 'bandpass', freq: 3000, freqEnd: 500, q: 1.0, attack: 0.005, gain: 0.7 });
+        for (let i = 0; i < 4; i++) noiseHit(d, { t: 0.1 + (i * dur) / 4, dur: dur / 4 + 0.3, type: 'bandpass', freq: 450 + R() * 300, freqEnd: 700 + R() * 400, q: 1.5, attack: 0.25, gain: 0.4 });
+        toneHit(d, { t: 0, dur: dur, f0: 70, f1: 55, type: 'sine', attack: 0.3, gain: 0.25 });
+      } else if (kind === 'hawkEye') {
+        // 鷹眼・天眼：澄んだ高い音と、遠くへ広がる風
+        toneHit(d, { t: 0, dur: 0.6, f0: 1800, f1: 2400, type: 'sine', attack: 0.01, gain: 0.08 });
+        noiseHit(d, { t: 0.05, dur: 0.7, type: 'bandpass', freq: 1500, freqEnd: 600, q: 1.4, attack: 0.08, gain: 0.25 });
+      } else if (kind === 'fireDash') {
+        // 炎走・焔獄走：炎を引いて突っ走る（ごうっと流れる）
+        verb(0.3);
+        noiseHit(d, { t: 0, dur: dur, type: 'bandpass', freq: 400, freqEnd: 1400, q: 0.9, attack: 0.03, gain: 0.6 });
+        noiseHit(d, { t: 0, dur: dur, type: 'lowpass', freq: 500, attack: 0.05, gain: 0.35 });
+        for (let i = 0; i < 8; i++) noiseHit(d, { t: R() * dur, dur: 0.02, type: 'highpass', freq: 2400, attack: 0.001, gain: 0.08 });
+      } else if (kind === 'quakeSlam') {
+        // 大地割：叩きつけた大きな地響きと、まわりへ広がる割れる音
+        verb(0.7);
+        toneHit(d, { t: 0, dur: 1.0, f0: 70, f1: 28, type: 'sine', attack: 0.003, gain: 0.8 });
+        noiseHit(d, { t: 0, dur: 1.1, type: 'lowpass', freq: 1400, freqEnd: 120, attack: 0.002, gain: 0.8 });
+        for (let i = 0; i < 20; i++) noiseHit(d, { t: R() * 0.6, dur: 0.06, type: 'bandpass', freq: 400 + R() * 1100, q: 1.3, attack: 0.001, gain: 0.14 });
+      } else if (kind === 'diveIn') {
+        // 蒼溟聖騎の特殊・特式（2026-12-29。game/hero-arts.js）：潜る＝とぷんと沈む低い水音と泡
+        toneHit(d, { t: 0, dur: 0.35, f0: 220, f1: 70, type: 'sine', attack: 0.005, gain: 0.45 });
+        noiseHit(d, { t: 0, dur: 0.45, type: 'bandpass', freq: 900, freqEnd: 300, q: 1, attack: 0.01, gain: 0.5 });
+        for (let i = 0; i < 6; i++) toneHit(d, { t: 0.15 + R() * 0.4, dur: 0.05, f0: 500 + R() * 700, f1: 900 + R() * 900, type: 'sine', attack: 0.003, gain: 0.05 });
+      } else if (kind === 'diveOut') {
+        // 飛び出す：水柱が噴き上がる
+        verb(0.35);
+        noiseHit(d, { t: 0, dur: 0.7, type: 'bandpass', freq: 600, freqEnd: 2200, q: 0.8, attack: 0.005, gain: 0.7 });
+        toneHit(d, { t: 0, dur: 0.3, f0: 140, f1: 60, type: 'sine', attack: 0.003, gain: 0.4 });
+        for (let i = 0; i < 10; i++) noiseHit(d, { t: 0.2 + R() * 0.6, dur: 0.04, type: 'bandpass', freq: 1800 + R() * 1800, q: 2, attack: 0.003, gain: 0.07 });
+      } else if (kind === 'mirrorOpen') {
+        // 水鏡を張る：水の面が立ち上がるきらめき
+        noiseHit(d, { t: 0, dur: 0.35, type: 'bandpass', freq: 1500, freqEnd: 3200, q: 1.4, attack: 0.02, gain: 0.35 });
+        metal(d, { t: 0.05, base: 1650, ratios: [1, 1.5, 2.25], dur: 0.6, gain: 0.05 });
+      } else if (kind === 'waterParry') {
+        // はね返す：水の面が弾ける高い音と、澄んだ響き
+        verb(0.4);
+        noiseHit(d, { t: 0, dur: 0.06, type: 'highpass', freq: 2600, attack: 0.0005, gain: 0.6 });
+        noiseHit(d, { t: 0, dur: 0.4, type: 'bandpass', freq: 1400, freqEnd: 600, q: 1, attack: 0.005, gain: 0.5 });
+        metal(d, { t: 0, base: 1320, ratios: [1, 1.5, 2.01, 2.76], dur: 0.9, gain: 0.1 });
+      } else if (kind === 'surf') {
+        // 奔流：水が走る音
+        noiseHit(d, { t: 0, dur: 0.9, type: 'bandpass', freq: 700, freqEnd: 1600, q: 0.9, attack: 0.05, gain: 0.55 });
+        noiseHit(d, { t: 0.05, dur: 0.8, type: 'lowpass', freq: 900, freqEnd: 400, attack: 0.04, gain: 0.35 });
+      } else if (kind === 'dragonLash') {
+        // 水龍鞭：太い水がうなって打つ
+        verb(0.35);
+        noiseHit(d, { t: 0, dur: 0.32, type: 'bandpass', freq: 400, freqEnd: 1800, q: 1.1, attack: 0.01, gain: 0.6 });
+        noiseHit(d, { t: 0.14, dur: 0.08, type: 'highpass', freq: 2200, attack: 0.001, gain: 0.5 });
+        toneHit(d, { t: 0.12, dur: 0.35, f0: 160, f1: 60, type: 'sine', attack: 0.004, gain: 0.4 });
+        noiseHit(d, { t: 0.14, dur: 0.6, type: 'bandpass', freq: 1200, freqEnd: 450, q: 0.9, attack: 0.02, gain: 0.5 });
+      } else if (kind === 'sphereIn') {
+        // 天水鏡：水が渦を巻いて包む
+        noiseHit(d, { t: 0, dur: 0.6, type: 'bandpass', freq: 500, freqEnd: 1400, q: 1.2, attack: 0.1, gain: 0.5 });
+        metal(d, { t: 0.2, base: 990, ratios: [1, 1.5, 2.01], dur: 0.8, gain: 0.05 });
+      } else if (kind === 'sphereBurst') {
+        verb(0.5);
+        toneHit(d, { t: 0, dur: 0.7, f0: 110, f1: 40, type: 'sine', attack: 0.003, gain: 0.6 });
+        noiseHit(d, { t: 0, dur: 1.0, type: 'bandpass', freq: 1300, freqEnd: 450, q: 0.8, attack: 0.005, gain: 0.75 });
+        for (let i = 0; i < 12; i++) noiseHit(d, { t: 0.15 + R() * 0.7, dur: 0.04, type: 'bandpass', freq: 1800 + R() * 1800, q: 2, attack: 0.003, gain: 0.07 });
+      } else if (kind === 'tideCall') {
+        // 大海流：足もとから波が盛り上がる（うなる低い水の音）
+        noiseHit(d, { t: 0, dur: 1.4, type: 'lowpass', freq: 500, freqEnd: 1400, attack: 0.3, gain: 0.55 });
+        noiseHit(d, { t: 0.2, dur: 1.2, type: 'bandpass', freq: 800, freqEnd: 1500, q: 0.8, attack: 0.2, gain: 0.35 });
+      } else if (kind === 'tideSlam') {
+        verb(0.7);
+        toneHit(d, { t: 0, dur: 1.0, f0: 85, f1: 30, type: 'sine', attack: 0.003, gain: 0.8 });
+        noiseHit(d, { t: 0, dur: 1.3, type: 'bandpass', freq: 1100, freqEnd: 350, q: 0.7, attack: 0.004, gain: 0.85 });
+        noiseHit(d, { t: 0, dur: 0.12, type: 'highpass', freq: 2200, attack: 0.001, gain: 0.5 });
+        for (let i = 0; i < 16; i++) noiseHit(d, { t: 0.2 + R() * 0.9, dur: 0.04, type: 'bandpass', freq: 1600 + R() * 2000, q: 2, attack: 0.003, gain: 0.07 });
       }
     },
     /**
@@ -1440,6 +1583,82 @@ export function wireSounds(sfx, { combat, match, hiding, me }) {
     else if (e.kind === 'gale' && e.phase === 'start') sfx.ultHero('gale', f, { dur: e.life });
   });
   combat.on('galeDeflect', ({ x, y, z }) => sfx.ultHero('galeDeflect', null, { x, y, z }));
+  // 蒼溟聖騎の特殊・特式（2026-12-29。game/hero-arts.js）
+  combat.on('waterArt', ({ fighter: f, art, phase, x, y, z }) => {
+    const at = { x, y: (y ?? 0) + 0.8, z };
+    const k = {
+      dive: { in: 'diveIn', out: 'diveOut' }, mirror: { open: 'mirrorOpen', parry: 'waterParry' }, sphere: { in: 'sphereIn', parry: 'waterParry', burst: 'sphereBurst' },
+      surf: { start: 'surf' }, dragon: { lash: 'dragonLash' }, tide: { call: 'tideCall', slam: 'tideSlam' },
+    }[art]?.[phase];
+    if (k) sfx.ultHero(k, f, k === 'diveIn' || k === 'diveOut' || k === 'sphereBurst' || k === 'tideSlam' ? at : {});
+  });
+  // 紫電劍聖の特殊・特式（2026-12-29 の 6 回目。game/hero-arts.js の thunderArt）
+  combat.on('thunderArt', ({ fighter: f, art, phase, x, y, z, life, target }) => {
+    const here = { x, y: (y ?? 0) + 1, z };
+    if (phase === 'start') sfx.ultHero(art === 'cage' || art === 'prison' ? 'stance' : 'step', f);
+    else if (phase === 'cage') sfx.ultHero('boltCage', f, { dur: life || 1.5, ...here });
+    else if (phase === 'strike') sfx.ultHero('auraStrike', f, here);
+    else if (phase === 'throw') sfx.ultHero('bladeThrow', f);
+    else if (phase === 'stick' || phase === 'hit' || (phase === 'cut' && target) || (phase === 'thrust' && target)) sfx.ultHero('pierce', f, here);
+    else if (phase === 'dash' || phase === 'arrive' || phase === 'leg') sfx.ultHero('step', f, phase === 'dash' ? {} : here);
+    else if (phase === 'appear') sfx.ultHero('auraStrike', f, here);
+  });
+  // 巖嶽槍王の特殊・特式（2026-12-30 の 8 回目。game/hero-arts.js の earthArt）と、地穿・千岩の岩の槍
+  combat.on('earthArt', ({ fighter: f, art, phase, x, y, z, len, speed, target }) => {
+    const here = { x, y: (y ?? 0) + 0.6, z };
+    if (art === 'spikes') sfx.ultHero('rockWall', null, here);
+    else if (art === 'crack' && phase === 'crack') sfx.ultHero('earthCrack', null, { dur: (len || 10) / (speed || 24), ...here });
+    else if ((art === 'crack' && phase === 'hit') || (art === 'sky' && phase === 'drop')) sfx.ultHero('rockHit', null, here);
+    else if (art === 'vault' && (phase === 'plant' || phase === 'land')) sfx.ultHero('rockHit', f, here);
+    else if (art === 'vault' && phase === 'thrust' && target) sfx.ultHero('pierce', f, here);
+    else if ((art === 'spear' || art === 'sky') && phase === 'throw') sfx.ultHero('spearThrow', f);
+    else if (art === 'spear' && phase === 'stick') sfx.ultHero('pierce', f, here);
+    else if (art === 'spear' && phase === 'pull') sfx.ultHero('chainPull', f);
+    else if (art === 'quake' && phase === 'slam') sfx.ultHero('quakeSlam', null, here);
+    else if (art === 'fort' && phase === 'raise') { sfx.ultHero('rockWall', null, here); sfx.ultHero('rockBreak', null, here); }
+  });
+  // 紅焔鎚王の特殊・特式（2026-12-30 の 10 回目。game/hero-arts.js と hero-moves.js の fireArt）
+  const wallSounds = new Set();   // 焔獄走の炎の壁：燃え上がる音は 1 枚に 1 回
+  combat.on('fireArt', ({ fighter: f, art, phase, x, y, z, id, target, n }) => {
+    const here = { x, y: (y ?? f?.y ?? 0) + 0.6, z };
+    if (art === 'flames') {
+      if (phase === 'burst' || phase === 'ring') sfx.ultHero('auraBurst', f);
+      else if (phase === 'pillars') sfx.ultHero('fireRise', f, { dur: 0.5 });
+    } else if (art === 'crush' && phase === 'start') sfx.ultHero('fireJump', f);
+    else if (art === 'crush' && phase === 'land') sfx.ultHero('blast', null, here);
+    else if (art === 'roar' && phase === 'burst') sfx.ultHero('fireRoar', f);
+    else if (art === 'roar' && phase === 'burnShot') sfx.ultHero('auraBurst', null, here);
+    else if ((art === 'rush' || art === 'hell') && phase === 'start') sfx.ultHero('fireDash', f, { dur: art === 'hell' ? 1.1 : 0.8 });
+    else if ((art === 'rush' || art === 'hell') && phase === 'upper') sfx.ultHero('blast', null, here);
+    else if ((art === 'rush' || art === 'hell') && phase === 'pass' && target) sfx.ultHero('auraBurst', null, here);
+    else if (art === 'wall' && phase === 'grow' && !wallSounds.has(id)) { wallSounds.add(id); sfx.ultHero('fireRise', f, { dur: 1.0 }); }
+    else if (art === 'wall' && phase === 'end') wallSounds.delete(id);
+    else if (art === 'wall' && phase === 'burn') sfx.ultHero('auraBurst', null, here);
+    else if (art === 'blast3' && phase === 'boom') { sfx.ultHero('blast', null, here); if (n === 2) sfx.ultHero('quakeSlam', null, here); }
+    else if (art === 'pillar' && phase === 'rise') { sfx.ultHero('fireRise', null, { dur: 1.4, ...here }); sfx.ultHero('blast', null, here); }
+  });
+  // 天翔弓聖の特殊・特式と技の風（2026-12-30 の 12 回目。game/hero-arts.js・hero-moves.js の windArt）
+  combat.on('windArt', ({ fighter: f, art, phase, x, y, z, target, life }) => {
+    const here = { x, y: (y ?? f?.y ?? 0) + 0.6, z };
+    if (art === 'gust') sfx.ultHero('galeDeflect', f);
+    else if (art === 'hawk' && phase === 'open') sfx.ultHero('hawkEye', f);
+    else if ((art === 'shadow' || art === 'shadow2' || art === 'soar' || art === 'glide') && phase === 'shot') sfx.ultHero('windShot', f);
+    else if ((art === 'shadow' || art === 'shadow2') && phase === 'dash') sfx.ultHero('windDash', f);
+    else if ((art === 'shadow' || art === 'shadow2') && (phase === 'stick' || phase === 'thrust') && target) sfx.ultHero('auraBurst', null, here);
+    else if ((art === 'soar' || art === 'glide') && phase === 'start') sfx.ultHero('windRise', f, { dur: art === 'glide' ? 1.0 : 0.7 });
+    else if (art === 'tornado' && phase === 'rise') sfx.ultHero('twister', null, { dur: life || 4.5, ...here });
+  });
+  // 天啓聖者の技の光と斷罪・大斷罪（2026-12-31 の 14 回目。game/hero-arts.js・hero-moves.js の holyArt）
+  combat.on('holyArt', ({ fighter: f, art, phase, x, y, z, target }) => {
+    const here = { x, y: (y ?? f?.y ?? 0) + 0.8, z };
+    if (art === 'light') {
+      if (phase === 'smite' || phase === 'pillar') sfx.ultHero('holyBell', f);
+      else sfx.ultHero('holyImpact', f);
+    } else if (phase === 'throw') sfx.ultHero('holyChain', f);
+    else if (phase === 'bind') sfx.ultHero('holyBind', null, here);
+    else if (phase === 'dash') sfx.ultHero('step', f);
+    else if (phase === 'smite' && target) sfx.ultHero('holyBell', null, here);
+  });
   combat.on('controlDenied', ({ fighter }) => { if (fighter.isPlayer) sfx.ultHero('ctrlNot', fighter); });
   combat.on('ignite', ({ fighter }) => sfx.miracle('ignite', fighter));
   combat.on('miracleBroken', ({ fighter }) => sfx.miracle('broken', fighter));

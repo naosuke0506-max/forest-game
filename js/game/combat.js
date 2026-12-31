@@ -11,7 +11,8 @@ import { keepInside, BODY_RADIUS, radiusOf, hitRadius } from './movement.js';
 import { setStance, updateStance, stanceShape, resetStance } from './stance.js';
 import { techSetOf, controlTech, updateTech, interruptTech } from './techniques.js';
 import { createHeroMoves, moveGuard } from './hero-moves.js';
-import { kitOf, specialSlot, JUST } from './kits.js';
+import { createHeroArts } from './hero-arts.js';
+import { kitOf, specialSlot, JUST, ARTS } from './kits.js';
 import { reactKind, startReact, updateReact } from './reactions.js';
 import { createCritical, meleeWeapon } from './critical.js';
 import { createHideActs } from './hide-acts.js';
@@ -114,7 +115,20 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       }
     }
     if (target.invuln > 0) return;   // 蘇ったばかり（蘇生の奇跡）・必殺技の間：傷を受けない
+    if (target.submerged) return;    // 潜潮・深淵潜で水に沈んでいる（game/hero-arts.js）：当たらない
+    if (target.windForm) return;     // 影矢・影連矢で風になって移っている（game/hero-arts.js）：当たらない
+    if (target.aloft && kind === 'melee' && attacker !== target) return;   // 風翔・凌雲で高く舞っている：近接は届かない（矢・奇跡は当たる）
+    // 水鏡・天水鏡（2026-12-29。game/hero-arts.js）：開いている間に来た攻撃は、はね返す（近接は攻めた人がよろめく）。燃えている傷は通る
+    if (kind !== 'burn' && attacker !== target) {
+      const how = heroArts.reflects(target, fromX ?? attacker?.x ?? target.x, fromZ ?? attacker?.z ?? target.z);
+      if (how) {
+        heroArts.parry(target, kind === 'melee' ? attacker : null, how, !!attacker && armorOf(attacker) === 'super');
+        lastHit = { amount: 0, guarded: true, just: true, mirror: how };
+        return;
+      }
+    }
     let amount = (raw * (attacker ? attacker.stats.attack : 1) * target.armor) / target.stats.defense;
+    if (attacker?.keenEye > 0 && attacker !== target) amount *= attacker.keenMul || 1.2;   // 天眼（天翔弓聖の特式）：見えた敵の弱い所を突く
     if (firm(target)) amount *= 1 - target.aura.cut;   // 水の衣（大海嘯の後）・岩の鎧（千岩槍獄の後）：受ける傷が半分
     // 叢鬼（2026-12-06）：地中にいる間と、飛び出す瞬間（emerge.cutTime 秒まで）は傷が減る（利用者の指示「その瞬間 50% カット」）
     const BU = target.creature ? CREATURES[target.creature]?.burrow : null;
@@ -194,7 +208,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (ta && ((ta.kind === 'attack' && !ta.hit) || (ta.kind === 'shield' && !ta.hit) || ta.kind === 'charge' || ta.kind === 'charge2' || ta.kind === 'leap' || (ta.kind === 'draw' && ta.kit))) target.action = null;
       // クリーチャーの攻撃（振りかぶりの間）と讀經（誦屍）：斬られると途切れる
       if (ta && ((ta.kind === 'claw' && !ta.hit) || ta.kind === 'chant')) { target.action = null; if (ta.kind === 'chant') emit('chantBroken', { fighter: target }); }
-      if (ta?.kind === 'control' && !ta.fired) { target.action = null; emit('controlBroken', { fighter: target }); }   // 操が効く前に斬られた：途切れる（待ち時間は始まらない）
+      if (ta?.kind === 'control' && !ta.fired) { target.action = null; emit('controlBroken', { fighter: target }); }
+      if (ta?.kind === 'art') target.action = null;   // 英雄の特殊・特式（game/hero-arts.js）：鎧の無い技は斬られると途切れる（沈んだ体・浮いた体は tick が戻す）   // 操が効く前に斬られた：途切れる（待ち時間は始まらない）
       // 奇跡を唱えている途中（効き目が出る前）：途切れる（待ち時間は始まらない）
       if (ta?.kind === 'miracle' && !ta.done) { target.action = null; emit('miracleBroken', { fighter: target, id: ta.id }); }
       interruptTech(target);
@@ -245,6 +260,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     const k = t.action?.kind;
     if (k === 'ult' || k === 'critical' || k === 'critted' || k === 'ride' || firm(t) || t.zeal > 0 || t.toughness === 'super') return 'super';   // ride：鎖童が肩に乗っている間
     if (k === 'claw' && t.action.move?.armor === 'super') return 'super';
+    if (k === 'art' && ARTS[t.action.art]?.armor) return ARTS[t.action.art].armor;   // 英雄の特殊・特式（game/kits.js の ARTS）
     if (k === 'charge' && t.action.kit) return 'heavy';   // 英雄の強の溜め（2026-12-28 の 2 回目）：溜めている間は、弱い一撃ではひるまない
     if (t.toughness === 'heavy' || t.heavyArmor > 0) return 'heavy';
     return null;
@@ -338,16 +354,16 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     t.burn = { left: Math.max(t.burn?.left || 0, EF.slip), dps: EF.slipDps, by };
     if (lit) emit('ignite', { fighter: t, by });
   }
-  /** 雷：少ししびれる（動けない。振り・唱えるのも止まる。楯で受けたらしびれない） */
-  function jolt(t, by, guarded) {
-    if (guarded || t.paralyzed > 0 || firm(t)) return;   // 水の衣・岩の鎧はひるまない
+  /** 雷：少ししびれる（動けない。振り・唱えるのも止まる。楯で受けたらしびれない）。secs：しびれる秒（雷籠などは長い。2026-12-29 の 6 回目） */
+  function jolt(t, by, guarded, secs = ET.jolt) {
+    if (!t.alive || guarded || t.paralyzed > 0 || firm(t)) return;   // 水の衣・岩の鎧はひるまない
     const ta = t.action;
     if (ta && !LOCKED.has(ta.kind) && ta.kind !== 'dodge') { if (ta.kind === 'miracle' && !ta.done) emit('miracleBroken', { fighter: t, id: ta.id }); t.action = null; }
     t.guarding = false;
     interruptTech(t);
-    t.stun = Math.max(t.stun, ET.jolt);
-    t.shock = Math.max(t.shock || 0, ET.jolt);
-    emit('shocked', { fighter: t, time: ET.jolt, by });
+    t.stun = Math.max(t.stun, secs);
+    t.shock = Math.max(t.shock || 0, secs);
+    emit('shocked', { fighter: t, time: secs, by });
   }
   /** 状態異常を溜める（0〜100%）。100% で発動する */
   function afflict(t, el, amount, by) {
@@ -760,6 +776,23 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   }
 
   /** 奇跡の効き目（唱える動きの at 秒に出る） */
+  /**
+   * 奇跡を唱えながら跳ぶ（MIRACLES の hop。聖火彈は後ろへ跳びながら放つ）：at の秒の間に見た目の高さ f.lift を h m まで上げ下げし
+   * （頂は apex）、後ろへ back m 下がる（始めは速く、だんだん遅く）。途切れたら game/hero-moves.js の tick が高さを戻す
+   */
+  function miracleHop(f, a, H) {
+    const [t0, t1] = H.at;
+    if (a.t < t0) return;
+    const u = Math.min(1, (a.t - t0) / Math.max(0.05, t1 - t0)), ap = H.apex ?? 0.5;
+    const y = u < ap ? 1 - (1 - u / ap) ** 2 : 1 - ((u - ap) / (1 - ap)) ** 2;
+    f.lift = u < 1 ? H.h * Math.max(0, y) : 0;
+    f._hopLift = u < 1;
+    a.moving = u < 1;
+    const e = 1 - (1 - u) * (1 - u), k = (H.back || 0) * (e - (a.hopDone || 0));
+    a.hopDone = e;
+    if (k > 0) { const r = f.yaw * DEG; shove(f, Math.sin(r) * k, Math.cos(r) * k); }
+  }
+
   function castMiracle(f, id) {
     const M = MIRACLES[id];
     startCool(f, id);
@@ -820,11 +853,11 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
    */
   function assistPick(f, A) {
     const fy = yOf(f), L = f._assist;
-    if (L && L !== f && L.alive && !L.hidden && Math.abs(yOf(L) - fy) < 1.6 && Math.hypot(L.x - f.x, L.z - f.z) - hitRadius(L) <= A.reach * ASSIST.lock) return L;
+    if (L && L !== f && L.alive && !L.hidden && !L.submerged && Math.abs(yOf(L) - fy) < 1.6 && Math.hypot(L.x - f.x, L.z - f.z) - hitRadius(L) <= A.reach * ASSIST.lock) return L;
     const pref = f._aimYaw ?? f.yaw;
     let best = null, bs = Infinity;
     for (const t of fighters) {
-      if (t === f || !t.alive || t.hidden || kin(f, t)) continue;
+      if (t === f || !t.alive || t.hidden || t.submerged || kin(f, t)) continue;   // submerged：潜潮で水に沈んでいる
       if (Math.abs(yOf(t) - fy) > 1.6) continue;
       const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz), edge = d - hitRadius(t);
       if (edge > A.reach || (t.under && d > 3)) continue;   // 地中の叢鬼は近くだけ
@@ -966,12 +999,13 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (sp.kind === 'fireball') fireballBoom(sp); else emit('thunderHit', { x: ox, y: oy, z: oz, spell: sp, wall: true });
       return false;
     }
-    // 旋風（弓兵の操）：飛ぶ奇跡をそらす（横へ曲がり、もう追わない。旋風の人には当たらない）
-    const gv = !sp.galeBy && ctrl.galeAt(sp.x, sp.y, sp.z, owner);
+    // 旋風（弓兵の操）・龍卷の竜巻（天翔弓聖の特式）：飛ぶ奇跡をそらす（横へ曲がり、もう追わない。旋風の人には当たらない）
+    const tw = !sp.galeBy && heroArts.twisterAt(sp.x, sp.y, sp.z, owner);
+    const gv = !sp.galeBy && (ctrl.galeAt(sp.x, sp.y, sp.z, owner) || tw?.owner);
     if (gv) {
       sp.galeBy = gv;
       sp.target = null;
-      turnAside(sp, gv);
+      turnAside(sp, tw || gv);
       emit('galeDeflect', { fighter: gv, x: sp.x, y: sp.y, z: sp.z, spell: sp });
     }
     // 人に当たる：線分（前の位置 → 今の位置）と、体の円柱（聖火彈は少し太い）
@@ -983,6 +1017,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       const sx = sp.x - ox, sz = sp.z - oz, len2 = sx * sx + sz * sz || 1e-6;
       const kk = Math.max(0, Math.min(1, ((v.x - ox) * sx + (v.z - oz) * sz) / len2));
       if (Math.hypot(ox + sx * kk - v.x, oz + sz * kk - v.z) > hitRadius(v) + R0) continue;
+      // 水鏡・天水鏡（2026-12-29）：飛ぶ奇跡は唱えた人へ返す
+      const rf = heroArts.reflects(v, ox, oz);
+      if (rf) { returnShot(sp, v, rf); return true; }
       // 水の衣（大海嘯の後）：飛ぶ奇跡（聖火彈・神罰雷）も弾く（水に呑まれて消える）
       if (v.aura?.kind === 'water') { emit('deflect', { target: v, x: sp.x, y: sp.y, z: sp.z, spell: sp }); return false; }
       if (sp.kind === 'fireball') { fireballBoom(sp); return false; }
@@ -1138,6 +1175,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
    */
   function updateAura(f, dt) {
     if (f.hawkEye > 0) f.hawkEye = Math.max(0, f.hawkEye - dt);
+    if (f.keenEye > 0) f.keenEye = Math.max(0, f.keenEye - dt);
     const A = f.aura;
     if (!A) return;
     A.left -= dt;
@@ -1175,7 +1213,19 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     kindle: (spot, y, owner) => kindle(spot, y, owner),
   });
   // 英雄の技（2026-12-28 の 2 回目。game/hero-moves.js・kits.js・chains.js）：3 つのボタンの連擊・飛びかかり・特殊・特式・ジャストの強化版
+  // 体を運ぶ・沈む・映す特殊と特式（2026-12-29。game/hero-arts.js。蒼溟聖騎の潜潮・水鏡・奔流・水龍鞭・深淵潜・天水鏡・大海流）
+  const heroArts = createHeroArts({
+    now: () => clock, emit, shove, fighters, hitRadius, yOf, kin,
+    pick: (f, reach) => assistPick(f, { reach }), critical, critGuard, afflict, knock, slamDown: (f, t) => slamDown(f, t),
+    hurt: (t, raw, f, opts) => { damage(t, raw, f, opts); return lastHit; },
+    numb: (t, by, secs, guarded) => jolt(t, by, guarded, secs),
+    pin, floorAt, fortRing: ctrl.fortRing,   // 巖嶽槍王（2026-12-30）：地走で足を止める・割れ目を床に沿わせる・岩城の壁の輪
+    fire: (f, w, power, opts) => fire(f, w, power, opts),   // 天翔弓聖（2026-12-30 の 12 回目）：風翔・凌雲の宙からの矢
+    kindle: (spot, y, owner) => kindle(spot, y, owner), launch: (t, h) => launch(t, h),   // 紅焔鎚王（2026-12-30）：通った道・叩いた所の地面の火・かち上げ
+    clear: (f, t) => !sight || !sight.blocked([f.x, yOf(f) + 1.1, f.z], [t.x, yOf(t) + 1.1, t.z], { wallsOnly: true }),
+  });
   const heroMoves = createHeroMoves({
+    arts: heroArts,
     now: () => clock, emit, spend: spendStamina, scale: SA, strike: (f, w) => meleeHit(f, w), shove, fighters, hitRadius,
     pick: (f, reach) => assistPick(f, { reach }), critical, critGuard, ctrl, afflict, guardBreak, slamDown, launch,
     fire: (f, w, power, opts) => fire(f, w, power, opts), cast: (f, id) => castMiracle(f, id), stopTech: interruptTech,
@@ -1883,12 +1933,12 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     const fy = yOf(f);
     let hits = 0, landed = null;
     for (const t of fighters) {
-      if (t === f || !t.alive || t.hidden) continue;
+      if (t === f || !t.alive || t.hidden || t.submerged) continue;   // submerged：潜潮で水に沈んでいる
       if (kin(f, t)) continue;   // クリーチャー同士は当たらない（鎖童の重りを振り回しても、仲間には当たらない）
       const dx = t.x - f.x, dz = t.z - f.z, d = Math.hypot(dx, dz);
       if (d > w.reach + hitRadius(t)) continue;
       if (Math.abs(yOf(t) - fy) > 1.6) continue;
-      if (d > 0.6 && angleTo(f.yaw, dx, dz) > w.arc / 2) continue;
+      if (d > 0.6 && angleTo(f.yaw + (w.face || 0), dx, dz) > w.arc / 2) continue;   // face：当たる向き（巖嶽槍王の石突は真後ろ）
       // 耕屍の鍬（クリーチャー。data.js の CREATURES の drain）：楯・防禦で受けた相手は、鍬で引っ掛けられてスタミナを大きく削られる（尽きると崩れる）
       if (w.drain && t.guarding && angleTo(t.yaw, f.x - t.x, f.z - t.z) <= COMBAT.guardArc / 2) { spendStamina(t, w.drain); emit('hooked', { fighter: f, target: t }); }
       // impact：ひるませる強さ（耕屍の強攻撃はヘビーアーマーでもひるむ）・grab：楯では受けられない（耕屍の拘束攻撃）
@@ -2097,9 +2147,14 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     return false;
   }
 
-  /** 矢を放つ。power：引いた割合（0〜1） */
+  /**
+   * 矢を放つ。power：引いた割合（0〜1）。opts：yaw 横へ回す度・mul 傷の倍率・
+   *   天翔弓聖の技（2026-12-30 の 12 回目）：at この相手へ向ける（疾風の締め・bot の宙からの矢）・pitch 見る向きの代わりの上下の度（宙から前の下へ）・
+   *   lift 矢の出る所を上げる m（浮いた体の高さ）・el と buildup 当たると属性を溜める・wind 風の矢（見た目）
+   */
+  const WIND_ARROW_STAY = 1.2;   // 風の矢が刺さってから消えるまでの秒
   function fire(f, w, power, opts = null) {
-    const yaw = f.yaw * DEG, pitch = (f.pitch || 0) * DEG;
+    const yaw = f.yaw * DEG, pitch = (opts?.pitch != null ? opts.pitch : f.pitch || 0) * DEG, up = opts?.lift || 0;
     // 貫く矢（f.pierceArrow が付いているときの 1 本）：人も木も壁も貫く（傷 2 倍・防禦できない。速く飛ぶ）。
     // 前は鷹目で使った。2 回目で弓兵の必殺技「颶風一矢」の大きな矢に使う
     const piercing = !!f.pierceArrow;
@@ -2109,9 +2164,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     let dir = [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
     // 捕捉している時（2026-12-28。利用者が選んだ）：相手の胸へ。走っている相手には着く頃に居る所、落ちる分は上へ足す。
     // 捕捉していなければ、今までどおり見ている向きへまっすぐ
-    const lockT = lockShot(f, ASSIST.bowRange);
+    const lockT = opts?.at && opts.at.alive && !opts.at.hidden ? opts.at : lockShot(f, ASSIST.bowRange);
     if (lockT) {
-      const sx = f.x + dir[0] * 0.5, sy = yOf(f) + 1.5, sz = f.z + dir[2] * 0.5;
+      const sx = f.x + dir[0] * 0.5, sy = yOf(f) + 1.5 + up, sz = f.z + dir[2] * 0.5;
       let q = shotPoint(lockT, 0), T = 0;
       for (let i = 0; i < 2; i++) { T = Math.hypot(q.x - sx, q.z - sz) / speed; q = shotPoint(lockT, T); }
       const ax = q.x - sx, az = q.z - sz, ay = q.y - sy + (piercing ? 0 : 0.5 * COMBAT.gravity * T * T), al = Math.hypot(ax, ay, az) || 1;
@@ -2124,13 +2179,14 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     }
     const p = {
       owner: f,
-      x: f.x + dir[0] * 0.5, y: yOf(f) + 1.5, z: f.z + dir[2] * 0.5,
+      x: f.x + dir[0] * 0.5, y: yOf(f) + 1.5 + up, z: f.z + dir[2] * 0.5,
       vx: dir[0] * speed, vy: dir[1] * speed, vz: dir[2] * speed,
+      el: opts?.el || null, buildup: opts?.buildup || 0, wind: !!opts?.wind,
       damage: w.damage * (0.35 + 0.65 * power) * (piercing ? H.damage : 1) * (opts?.mul ?? 1),
       power: piercing || power >= 0.9 ? 'h' : 'l',   // 引き切った矢は重い一撃
       life: piercing ? H.life : 5,
       pierce: piercing, struck: piercing ? new Set() : null,   // 貫く矢：当たった人（同じ人には 1 度だけ）
-      x0: f.x + dir[0] * 0.5, y0: yOf(f) + 1.5, z0: f.z + dir[2] * 0.5,   // 放った所（貫く矢が最初の一歩で通り抜けた壁にも穴を開ける）
+      x0: f.x + dir[0] * 0.5, y0: yOf(f) + 1.5 + up, z0: f.z + dir[2] * 0.5,   // 放った所（貫く矢が最初の一歩で通り抜けた壁にも穴を開ける）
       stuck: 0,               // 刺さってからの時間（見た目用。刺さった矢は少し残す）
       id: Math.random(),
     };
@@ -2138,6 +2194,25 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     emit('fire', { fighter: f, projectile: p });
   }
 
+  /**
+   * 水鏡・天水鏡で返す（2026-12-29。game/hero-arts.js）：飛ぶ物 o（矢・飛ぶ奇跡）を、撃った人の胸へ向け直す。返した物は、返した人の物になる
+   * （撃った人に当たる。返した人には当たらない）。撃った人がいなければ、来た向きへ戻す
+   */
+  function returnShot(o, by, how) {
+    const from = o.owner, sp = Math.hypot(o.vx, o.vy, o.vz) || 20;
+    let dx = -o.vx, dy = -o.vy, dz = -o.vz;
+    if (from && from.alive && from !== by) { dx = from.x - o.x; dy = yOf(from) + 1.2 - o.y; dz = from.z - o.z; }
+    const l = Math.hypot(dx, dy, dz) || 1;
+    o.vx = (dx / l) * sp; o.vy = (dy / l) * sp + (o.straight || o.kind === 'fireball' || o.kind === 'thunder' ? 0 : COMBAT.gravity * (l / sp) * 0.5); o.vz = (dz / l) * sp;
+    o.owner = by;
+    if (o.target !== undefined) o.target = from && from.alive ? from : null;   // 聖火彈：返した先を追う
+    if (o.struck) o.struck.clear();
+    if (typeof o.life === 'number') o.life = Math.max(o.life, l / sp + 0.6);
+    o.galeBy = null;
+    o.reflected = true;
+    heroArts.parry(by, null, how, false);
+    emit('shotReturned', { fighter: by, by: from, x: o.x, y: o.y, z: o.z, projectile: o.kind === 'fireball' || o.kind === 'thunder' ? undefined : o, spell: o.kind === 'fireball' || o.kind === 'thunder' ? o : undefined });
+  }
   /** 旋風でそらす：飛ぶ物 o の向きを、旋風の人 g から外れる横向きへ曲げる（少し遅くなる） */
   function turnAside(o, g) {
     const sp = Math.hypot(o.vx, o.vz) || 1;
@@ -2150,7 +2225,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
   }
 
   function stepProjectile(p, dt) {
-    if (p.stuck) { p.stuck += dt; return p.kind === 'axe' ? axeOnGround(p) : p.stuck < 6; }   // 斧屍の手斧は、拾うまで残る
+    // 斧屍の手斧は、拾うまで残る。天翔弓聖の風の矢（el 'wind'）は刺さって 1.2 秒で風にほどけて消える
+    //   （矢は 1 本で描画命令が 3〜4 つ。凌雲・天翔射は矢が多く、6 秒残すと描画命令が 30 ほど増えた）
+    if (p.stuck) { p.stuck += dt; return p.kind === 'axe' ? axeOnGround(p) : p.stuck < (p.el === 'wind' ? WIND_ARROW_STAY : 6); }
     p.life -= dt;
     if (p.life <= 0) return false;
     const ox = p.x, oz = p.z;
@@ -2168,19 +2245,25 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
     }
     // 旋風（弓兵の操）：ふつうの矢はそらされて、誰にも当たらない（貫く矢・嵐の大矢はそらせない）
     if (!p.pierce && !p.deflected) {
-      const g = ctrl.galeAt(p.x, p.y, p.z, p.owner);
+      const tw = heroArts.twisterAt(p.x, p.y, p.z, p.owner);   // 龍卷の竜巻の中を通る矢も
+      const g = ctrl.galeAt(p.x, p.y, p.z, p.owner) || tw?.owner;
       if (g) {
         p.deflected = true;
-        turnAside(p, g);
+        turnAside(p, tw || g);
         p.vy = Math.abs(p.vy) * 0.3 + 2;
         emit('galeDeflect', { fighter: g, x: p.x, y: p.y, z: p.z, projectile: p });
         return true;
       }
     }
+    // 咆焔（紅焔鎚王の特殊。2026-12-30）：雄叫びの炎の中へ飛んで来た矢は燃え落ちる（嵐の大矢・手斧は燃えない）
+    if (!p.storm && !p.deflected && p.kind !== 'axe') {
+      const g = heroArts.burns(p.x, p.y, p.z, p.owner);
+      if (g) { emit('fireArt', { fighter: g, art: 'roar', phase: 'burnShot', x: p.x, y: p.y, z: p.z }); return false; }
+    }
     // 人に当たる：線分（前の位置 → 今の位置）と、体の円柱
     for (const t of fighters) {
       if (p.deflected) break;   // 水の衣に弾かれた矢は、もう誰にも当たらない
-      if (t === p.owner || !t.alive || (t.hidden && !p.pierce)) continue;   // 隠れている人には当たらない（貫く矢は、隠れ場所ごと貫く）
+      if (t === p.owner || !t.alive || (t.hidden && !p.pierce) || t.submerged) continue;   // submerged：潜潮で水に沈んでいる（矢は上を通る）   // 隠れている人には当たらない（貫く矢は、隠れ場所ごと貫く）
       if (p.kind === 'axe' && kin(p.owner, t)) continue;   // 斧屍の手斧は、ほかのクリーチャーに当たらない（クリーチャー同士は争わない）
       const g = yOf(t), wide = p.width || 0;
       if (p.y < g - wide * 0.5 || p.y > g + stanceShape(t).height + wide * 0.5) continue;   // しゃがむ・伏せると体が低い（嵐の大矢は太い）
@@ -2188,6 +2271,13 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       const k = Math.max(0, Math.min(1, ((t.x - ox) * sx + (t.z - oz) * sz) / len2));
       const lx = ox + sx * k - t.x, lz = oz + sz * k - t.z;
       if (Math.hypot(lx, lz) <= hitRadius(t) + wide) {
+        // 水鏡・天水鏡（2026-12-29）：矢は撃った人へ返す（嵐の大矢は返せない）。手斧は足もとへ落とす
+        const rf = !p.storm ? heroArts.reflects(t, ox, oz) : null;
+        if (rf) {
+          if (p.kind === 'axe') { p.x = t.x; p.z = t.z; p.y = floorAt(t.x, t.z, p.y) + 0.05; p.vx = p.vz = p.vy = 0; p.stuck = 1e-4; p.dropped = true; heroArts.parry(t, null, rf, false); return true; }
+          returnShot(p, t, rf);
+          return true;
+        }
         // 水の衣（大海嘯の後）：ふつうの矢は弾く（跳ね返って落ちる。誰にも当たらない）。貫く矢・嵐の大矢は弾けない（傷は半分）
         if (!p.pierce && t.aura?.kind === 'water') {
           p.deflected = true;
@@ -2208,6 +2298,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         }
         if (p.kind === 'axe') { axeHit(p, t, ox, oz); return true; }   // 斧屍の手斧：当たった後は足もとへ落ちて、拾われるのを待つ
         damage(t, p.damage, p.owner, { fromX: ox, fromZ: oz, kind: 'arrow', power: p.power });
+        // 天翔弓聖の三連・天翔射（2026-12-30 の 12 回目）：当たると属性（風＝崩）を溜める（楯で受けたら半分）
+        if (p.el && p.buildup && t.alive && lastHit && !lastHit.just) afflict(t, p.el, p.buildup * (lastHit.guarded ? 0.5 : 1), p.owner);
         enchantHit(t, p.owner, p.damage, ox, oz);   // 纏（属性強化）：矢にも属性
         emit('projectileHit', { projectile: p, target: t });
         return false;
@@ -2458,7 +2550,8 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       if (K) {
         // 英雄の技（game/hero-moves.js）：特殊（押した時のスティックの向きで 4 つ）・通常・強・副
         const slot = input.specialSlot ?? specialSlot(input.moveX || 0, input.moveY || 0);
-        heroMoves.control(f, { n: pressed, h: heavyPressed, hHeld: heavyHeld, s: subPressed, sp: ctrlPressed, slot });
+        heroMoves.control(f, { n: pressed, h: heavyPressed, hHeld: heavyHeld, s: subPressed, sp: ctrlPressed, slot, side: Math.sign(input.moveX || 0),
+          mx: input.moveX || 0, my: input.moveY || 0, view: input.viewYaw ?? null });
         // つなぎ：当てた攻撃の戻りは、防禦（押した時）で切れる
         if (leftPressed && cancelable(f)) { interruptTech(f); f.action = null; f._stop = 0; }
         const was = f.guarding;
@@ -2514,7 +2607,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
         if (!f.alive) { if (f.boltForm || f.greatBow || f.lift) moves.cancel(f); f.aura = null; f.launch = null; f.pinned = 0; f.under = false; f.huggedBy = null; if (f.gale) ctrl.tick(f, dt); continue; }   // 倒れた：稲妻の姿・大弓・浮いた体（叢鬼の地中も）・纏う物を外す
         updateAura(f, dt);
         ctrl.tick(f, dt);   // 操の待ち時間・旋風の残り
-        if (f.boltForm && f.action?.kind !== 'control' && f.action?.kind !== 'ult') f.boltForm = false;   // 雷步が途切れた   // 必殺技の後に纏う物（水の衣・雷の衣・岩の鎧・紅蓮の衣・光輪）と鷹の目
+        if (f.boltForm && f.action?.kind !== 'control' && f.action?.kind !== 'ult' && f.action?.kind !== 'art') f.boltForm = false;   // 雷步が途切れた（art：紫電劍聖の稲妻の特殊。途切れたら hero-arts.js の tick が戻す）   // 必殺技の後に纏う物（水の衣・雷の衣・岩の鎧・紅蓮の衣・光輪）と鷹の目
         if (f.pinned > 0) f.pinned = Math.max(0, f.pinned - dt);
         // 抱擁で抱えられている：抱えている叢鬼が技をやめた（致命攻撃を受けた・倒れた）なら放される
         if (f.huggedBy && (f.huggedBy.action?.hugged !== f || !f.huggedBy.alive)) { f.huggedBy = null; f.stun = Math.min(f.stun, 0.2); }
@@ -2690,8 +2783,9 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
           } else if (a.kind === 'miracle') {
             // 奇跡を唱える：動きの at 秒に効き目が出る（data.js の MIRACLES）
             const M = MIRACLES[a.id];
+            if (M.hop) miracleHop(f, a, M.hop);   // 聖火彈：後ろへ跳びながら放つ（2026-12-31 の 14 回目）
             if (!a.done && a.t >= M.at) { a.done = true; castMiracle(f, a.id); }
-            if (a.t >= M.time) f.action = null;
+            if (a.t >= M.time) { f.action = null; if (f._hopLift) { f._hopLift = false; f.lift = 0; } }
           } else if (a.kind === 'revive') {
             if (a.t >= REVIVE_TIME) f.action = null;   // 蘇る動き（cl_rise）の間は何もできない
           } else if (a.kind === 'getup') {
@@ -2756,6 +2850,7 @@ export function createCombat({ match, heightAt, obstacles, groundAt = null, hidi
       for (let i = spells.length - 1; i >= 0; i--) if (!stepSpell(spells[i], dt)) spells.splice(i, 1);
       for (let i = strikes.length - 1; i >= 0; i--) if (!stepStrike(strikes[i], dt)) strikes.splice(i, 1);
       updateFires(dt);   // 地面の火（草・木）
+      heroArts.step(dt);   // 英雄の特式が残す物（紅焔鎚王の焔獄走の炎の壁）
       for (let i = waves.length - 1; i >= 0; i--) if (stepWave(waves[i], dt)) waves.splice(i, 1);   // 誦屍の呪詛の衝撃波
       // 光壁：時間が来たら消える（張った人が倒れても消える）
       for (const w of [...walls]) {

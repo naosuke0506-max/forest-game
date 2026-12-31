@@ -74,7 +74,22 @@ def hilt_point(sp_r, axis, spec, K, hh, reach):
     lo = spec['hilt'] * K
     if not spec.get('slide'):
         return sp_r + axis * lo
-    hi = -0.14 * K                                   # 右手にいちばん近づける所（拳 2 つ分ほど離す）
+    if lo > 0:
+        # 左手が右手より頭の側（巖嶽槍王の両手持ち。2026-12-29）：届かないとき、右手の側（拳 2 つ分まで）へ滑らせる
+        near = 0.14 * K
+        R = reach * 0.97 + 0.055 * K
+        s0 = (hh - sp_r).dot(axis)
+        d2 = (hh - sp_r - axis * s0).length_squared
+        s = None
+        if d2 < R * R:
+            w = math.sqrt(R * R - d2)
+            a, b = max(near, s0 - w), min(lo, s0 + w)
+            if a <= b:
+                s = b
+        if s is None:
+            s = max(near, min(lo, s0))
+        return sp_r + axis * s
+    hi = -0.14 * K                                  # 右手にいちばん近づける所（拳 2 つ分ほど離す）
     R = reach * 0.97 + 0.055 * K                     # 手首は柄から肩の側へ 0.055 m 戻すので、その分も足す
     s0 = (hh - sp_r).dot(axis)                       # 肩にいちばん近い柄の点
     d2 = (hh - sp_r - axis * s0).length_squared
