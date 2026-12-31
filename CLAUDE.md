@@ -228,6 +228,9 @@
       鷹眼・天眼・影矢・影連矢・風翔・龍卷・凌雲は `hero-arts.js`（知らせ `windArt`）。風になって移る間は `f.windForm`（傷を受けない・体を隠す）、2 m より高い間は `f.aloft`（近接が届かない）、天眼の傷 1.2 倍は `f.keenEye`。
       龍卷は `heroArts.step` が吸い込み・打ち上げ、矢と奇跡をそらすのは `heroArts.twisterAt`（`combat.js` の旋風と同じ所）。見た目は `ult-hero-fx.js` の「天翔弓聖の特殊・特式」、音は `sfx.js` の windShot・windDash・windRise・twister・hawkEye。
       確かめは作業用の場所の `m34/bowtest.mjs`（計算だけ 61 項目）と `m34/bowshot.js`（訓練場で撮る。ONLY=技）
+    - **13 回目：天啓聖者の動き**（2026-12-31。作って、動作監督の画面で見てもらっている所。まだゲームに入れていない）：`tools/characters/seisai_moves.py` の `build`（tk2_。② の mc2_・cl_back・cl_ring は `build_mc2` に残した）。
+      右手に鎚矛、左の拳に護符の鎖。宙返りは天翔弓聖の `flip_pose`（`hayate_moves.py`）を使い、1 回転した後の姿は `p360`（数を続けて、つなぎで逆に回らない）。膝の向きを書いていない姿は `with_knees` で足す。
+      動作監督の画面は、tk2_ の間だけ護符を左の拳（socket_L2）から真下へ下げる（`placeTalisman`）。画面へ入れるのは作業用の場所の `m35/tools/mkart.py`
 - **英雄の名前と専用の武器**（2026-12-01。利用者が選んだ）：蒼溟聖騎（前の楯劍騎士）・紫電劍聖（劍騎士）・巖嶽槍王（長柄騎士）・紅焔鎚王（打擊騎士）・天翔弓聖（弓兵）・天啓聖者（祓魔僧）。
   中の名前（shield・sword…）と、注釈・文書の古い所の名前は前のまま（読み替える）。武器は選ばず英雄ごとに 1 つ（`LOADOUTS`・名前は `HERO_ARMS`）：
   片手劍「蒼牙」と中楯「溟淵」・雙劍「霹靂」・斧槍「穿嶽」（新しい模型まで槍の形。中は spear）・戰鎚「灼天」・長弓「天穹」と短劍「疾風」・鎚矛「聖裁」と護符「聖印」。
