@@ -141,6 +141,7 @@
       "mace": true,
       "wrath": true,
       "talisman": true,
+      "moves2": "seisai_moves",
       "cape": {
         "source": "cleric_cape.glb",
         "mount": "waist",
