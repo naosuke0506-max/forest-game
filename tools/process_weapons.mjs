@@ -62,6 +62,12 @@ const WEAPONS = {
   //   松明：blade＝火の付く頭の向き・grip＝棒の下から 2 割の所（ゲームでは頭が -Z。頭の先の所は weapons.json の box の Z の端）
   machete:     { kind: 'blade', length: 0.62, tris: 2500, tex: 512, error: 0.06, blade: [0, 1, 0], up: [1, 0, 0], grip: [0.02, 0.14, -0.004] },
   torch:       { kind: 'torch', length: 0.62, tris: 2500, tex: 512, error: 0.06, blade: [0, 1, 0], up: [0, 0, 1], grip: [0.003, 0.2, 0.04] },
+  // 黑霰の二連散弾銃・黑燧の拳銃（2027-01-01。利用者が Tripo で作った模型。FBX で届いたので Blender で GLB にし、decimate_weapon.py で元 4 万、ここへ渡す前に 3000 三角形にした物）。
+  //   向きは書いた通り（鉈・チェーンソーと同じ書き方。元の模型の座標＝glTF）。muzzle：銃口（二連は 2 本の間）。weapons.json の muzzle に、持ち手が原点のゲームの向きで書く（銃口の火を出す所）
+  //   散弾銃：blade＝銃身の向き（銃口が -Z）・up＝銃身の上（引き金の側がその反対＝+X）・grip＝右手で握る銃床の細い所（縄を巻いた所）の真ん中・front＝左手で支える先台（銃身の下の木）
+  //   拳銃：握りが拳を通るので、剣の柄と同じく blade＝握りの向き（握りの底から撃鉄の方へ。銃口の向きから後ろへ 25° 傾いている）・up＝銃口の反対（銃口が +X＝鉈の刃と同じ打つ向き）・grip＝握りの真ん中
+  shotgun:     { kind: 'gun', length: 1.1, tris: 3000, tex: 512, error: 0.06, blade: [0, 0, -1], up: [0, 1, 0], grip: [0, 0.02, 0.19], front: [0, 0.05, -0.04], muzzle: [0, 0.078, -0.489] },
+  revolver:    { kind: 'gun', length: 0.3, tris: 3000, tex: 512, error: 0.06, blade: [0, 0.906, -0.423], up: [0, 0.423, 0.906], grip: [0, -0.12, 0.4], muzzle: [0, 0.18, -0.489] },
   chainsaw:    { kind: 'saw', length: 1.05, tris: 3000, tex: 512, error: 0.06, blade: [1, 0, 0], up: [0, 1, 0], grip: [-0.42, 0.12, 0], front: [-0.08, 0.275, 0] },   // 耕屍の鍬：両手。右手は柄頭から 3 割。刃は頭の片側だけに出ている（その側を +X＝打つ向き）
 };
 
@@ -196,7 +202,7 @@ function orient(id, opt, P) {
     const origin = [...mid]; origin[long] = (lo + hi) / 2; origin[curve] = grip;
     return { m: frame(ex, ey, ez, origin, opt.length / L), note: `弦 ${str > 0 ? '+' : '-'}（先 ${tip.toFixed(3)} / 握り ${grip.toFixed(3)}）` };
   }
-  if (opt.kind === 'saw' || opt.kind === 'blade' || opt.kind === 'torch') {   // 向きを書いた物（チェーンソー・鉈・松明）
+  if (opt.kind === 'saw' || opt.kind === 'blade' || opt.kind === 'torch' || opt.kind === 'gun') {   // 向きを書いた物（チェーンソー・鉈・松明・銃）
     const ez = opt.blade.map((v) => -v), ex = opt.up.map((v) => -v), ey = cross(ez, ex);
     return { m: frame(ex, ey, ez, opt.grip, opt.length / L), note: '向きは書いた通り', axes: { ex, ey, ez, scale: opt.length / L } };
   }
@@ -253,10 +259,10 @@ for (const [id, opt] of Object.entries(WEAPONS)) {
     const P = readPositions(prim);
     const o = orient(id, opt, P);
     note = o.note;
-    if (o.axes && opt.front) {   // チェーンソー：左手で握る所を、ゲームの向き（持ち手が原点）で
-      const d = opt.front.map((v, k) => v - opt.grip[k]), dot = (a) => (a[0] * d[0] + a[1] * d[1] + a[2] * d[2]) * o.axes.scale;
-      opt._front = [dot(o.axes.ex), dot(o.axes.ey), dot(o.axes.ez)].map((v) => +v.toFixed(3));
-    }
+    // チェーンソー・散弾銃の左手で握る所と、銃口を、ゲームの向き（持ち手が原点）で
+    const toGame = (q) => { const d = q.map((v, k) => v - opt.grip[k]), dot = (a) => (a[0] * d[0] + a[1] * d[1] + a[2] * d[2]) * o.axes.scale; return [dot(o.axes.ex), dot(o.axes.ey), dot(o.axes.ez)].map((v) => +v.toFixed(3)); };
+    if (o.axes && opt.front) opt._front = toGame(opt.front);
+    if (o.axes && opt.muzzle) opt._muzzle = toGame(opt.muzzle);
     transformMesh(root.listMeshes()[0], o.m);
   }
 
@@ -282,6 +288,7 @@ for (const [id, opt] of Object.entries(WEAPONS)) {
   const box = [0, 1, 2].map((k) => extent(Q, k).map((v) => +v.toFixed(3)));
   if (!opt.out) meta[id] = { kind: opt.kind, triangles: tris(), box };
   if (opt._front) meta[id].front = opt._front;
+  if (opt._muzzle) meta[id].muzzle = opt._muzzle;
   if (opt.kind === 'bow') {
     // 弓の先（弦を掛ける所）：両端で一番外の点
     const ends = [[Infinity, null], [-Infinity, null]];
